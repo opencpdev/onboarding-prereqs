@@ -1,0 +1,93 @@
+# =============================================================================
+# opencp-iac — MINIMAL configuration.
+# Smallest viable input: network + identity + a private AKS cluster.
+# Optional levels (egress, bastion, access CA, remote-dns) omitted/disabled.
+# Doubles as a test dataset (tests/data/minimal.yaml).
+# =============================================================================
+project:
+  name: opencp-iac
+  stack: opencp-dev-min
+
+backend:
+  type: local
+  local:
+    path: ./.pulumi-state
+
+config:
+  prefix: opencp-dev
+  location: westus2
+  subscriptionId: "<your-subscription-id>"
+  resourceGroup: opencp-dev-control-plane-opencp
+
+network:
+  enabled: true
+  vnet:
+    name: opencp-dev-vnet
+    addressPrefixes:
+      - 10.68.18.0/24
+      - 10.68.19.0/24
+  subnets:
+    - name: opencp-dev-aks-nodepool1
+      addressPrefix: 10.68.18.128/26
+    - name: opencp-dev-snet-apiserver
+      addressPrefix: 10.68.19.0/28
+      delegation: Microsoft.ContainerService/managedClusters
+
+identity:
+  enabled: true
+  controlPlaneUami: opencp-dev-aks-cp-uami
+  kubeletUami: opencp-dev-aks-kubelet-uami
+  roleAssignments:
+    - role: Network Contributor
+      assignee: controlPlaneUami
+      scope: vnet
+
+egress:
+  enabled: false
+
+aks:
+  enabled: true
+  name: opencp-dev-aks
+  dnsPrefix: opencp-dev-aks
+  kubernetesVersion: "1.36.2"
+  nodeCount: 3
+  nodeVmSize: Standard_D4s_v7
+  maxPods: 250
+  zones: [1, 2, 3]
+  tier: standard
+  networkPlugin: azure
+  networkPluginMode: overlay
+  networkDataplane: cilium
+  podCidr: 172.16.0.0/13
+  serviceCidr: 172.24.0.0/14
+  dnsServiceIp: 172.24.0.10
+  nodeSubnet: opencp-dev-aks-nodepool1
+  apiServerSubnet: opencp-dev-snet-apiserver
+  privateCluster: true
+  privateDnsZone: system
+  disableLocalAccounts: true
+  enableAzureRbac: true
+  enableWorkloadIdentity: true
+  enableOidcIssuer: true
+  useUserAssignedIdentity: true
+  aadAdminGroupObjectIds:
+    - f51ea2c6-2e7c-48ea-9dac-6ed2ec215d68
+  autoscaler:
+    enabled: true
+    minCount: 3
+    maxCount: 10
+  upgradeChannel: stable
+  nodeOsUpgradeChannel: NodeImage
+  addons:
+    monitoring: false
+    azureMonitorMetrics: false
+  outboundType: loadBalancer
+
+bastion:
+  enabled: false
+
+access:
+  enabled: false
+
+dnsResolver:
+  enabled: false
