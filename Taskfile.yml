@@ -1,0 +1,74 @@
+version: '3'
+
+# =============================================================================
+# Repo-root Taskfile — DEVELOPMENT WORKSPACE lifecycle ONLY (build/run the container); for devcontainer workspace purpose.
+#
+# This is NOT the IaC pipeline. Each implementation track has its OWN Taskfile
+# that drives preflight / plan / up / test / decommission:
+#   - cloud/azure/pulumi-based-code/Taskfile.yml
+#   - cloud/azure/terraform-based-code/Taskfile.yml
+# Keep the two levels separate: this file only manages the Docker dev image.
+#
+# Usage:  task dev:build   then   task dev:shell
+# =============================================================================
+
+vars:
+  IMAGE: opencp-dev:devcontainer-dev-workspace-latest
+  WORKDIR: /workspaces/onboarding-prereqs
+
+tasks:
+  default:
+    desc: List available tasks
+    cmds:
+      - task --list
+    silent: true
+
+  dev:build:
+    desc: Build the reproducible dev/test container image from .devcontainer/Dockerfile (repo root = build context)
+    cmds:
+      - docker build -f .devcontainer/Dockerfile -t {{.IMAGE}} .
+
+  dev:rebuild:
+    desc: Rebuild the image from scratch (no layer cache)
+    cmds:
+      - docker build --no-cache -f .devcontainer/Dockerfile -t {{.IMAGE}} .
+
+  dev:shell:
+    desc: Open an interactive shell in the dev container (repo mounted, all tools ready)
+    cmds:
+      - >
+        docker run --rm -it
+        -v "{{.ROOT_DIR}}":{{.WORKDIR}}
+        -w {{.WORKDIR}}
+        -v opencp-azure:/home/vscode/.azure
+        -v opencp-gomodcache:/home/vscode/go/pkg
+        {{.IMAGE}} bash
+
+  dev:verify:
+    desc: Run the tool smoke-test (verify-tools.sh) inside the dev container
+    cmds:
+      - >
+        docker run --rm
+        -v "{{.ROOT_DIR}}":{{.WORKDIR}}
+        -w {{.WORKDIR}}
+        {{.IMAGE}} bash .devcontainer/verify-tools.sh
+
+  deps:check:
+    desc: Fast current-vs-latest table for the Dockerfile tool pins (curl+jq). Set GITHUB_TOKEN to raise rate limits.
+    cmds:
+      - >
+        docker run --rm
+        -e GITHUB_TOKEN
+        -v "{{.ROOT_DIR}}":{{.WORKDIR}}
+        -w {{.WORKDIR}}
+        {{.IMAGE}} bash scripts/deps-check.sh
+
+  deps:check:full:
+    desc: Authoritative all-ecosystem dependency report via Renovate (local dry-run, no PRs). Heavier; on-demand only.
+    cmds:
+      - >
+        docker run --rm
+        -e GITHUB_TOKEN
+        -v "{{.ROOT_DIR}}":{{.WORKDIR}}
+        -w {{.WORKDIR}}
+        {{.IMAGE}} bash scripts/deps-check-full.sh

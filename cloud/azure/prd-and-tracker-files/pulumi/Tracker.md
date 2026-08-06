@@ -5,6 +5,7 @@ Agile/Kanban tracker of **atomic** development items. Pairs with `PRD.md`. Use w
 **Workflow states:** `Backlog` → `Todo` → `In Progress` → `Review` → `Done`
 **Estimates:** story points (1 = <2h, 2 = ~half day, 3 = ~1 day, 5 = ~2 days).
 **Convention:** all items start in `Backlog`. Update the Status cell as you go. IDs are stable — reference them in commits (e.g. `feat(net): F-03 subnet delegations`).
+**Code location:** generate all code into `cloud/azure/pulumi-based-code/` (the project root; see PRD §19.1). The specs in `cloud/azure/prd-and-tracker-files/pulumi/` are **read-only references** — never write code there.
 
 ---
 
@@ -36,7 +37,7 @@ Agile/Kanban tracker of **atomic** development items. Pairs with `PRD.md`. Use w
 |---|---|---|---|---|---|
 | A-01 | Init Pulumi project (`Pulumi.yaml`, python runtime) | — | `pulumi about` recognizes project; runtime=python | 1 | Backlog |
 | A-02 | `requirements.txt` with **pinned** `pulumi`, `pulumi_azure_native`, `pulumi_azuread` + dev tools | A-01 | `pip install -r` resolves; versions pinned | 1 | Backlog |
-| A-03 | Package skeleton (`opencp/`, `opencp/levels/`, `tests/unit`, `tests/pulumi`, `tests/data`) with `__init__.py`s | A-01 | imports resolve; layout matches PRD §19.1 | 1 | Backlog |
+| A-03 | Skeleton: `opencp/` + `opencp/levels/` (code), `inputs/` (input YAMLs), `scripts/` (helpers), `tests/{unit,pulumi,data}` with `__init__.py`s | A-01 | imports resolve; four buckets separated; layout matches PRD §19.1 | 1 | Backlog |
 | A-04 | `.gitignore` (`.pulumi/`, `.pulumi-state/`, `venv/`, `__pycache__/`, `*.pyc`) | A-01 | state/venv never committed | 1 | Backlog |
 | A-05 | `README.md` quickstart stub (install, login, preview, up) | A-01 | commands listed; links PRD/Tracker | 1 | Backlog |
 
@@ -47,11 +48,13 @@ Agile/Kanban tracker of **atomic** development items. Pairs with `PRD.md`. Use w
 | B-01 | Typed dataclasses for full schema (`config.py`) | A-03 | dataclasses mirror `input.example.yaml` sections | 3 | Backlog |
 | B-02 | YAML loader (yaml.safe_load → dataclasses) | B-01 | loads example + minimal without error | 2 | Backlog |
 | B-03 | Validate required keys per enabled level | B-02 | missing key → precise error naming the key/level | 2 | Backlog |
-| B-04 | Validate CIDRs parse + non-overlapping within VNet | B-02 | overlap → clear error; uses `ipaddress` stdlib | 2 | Backlog |
+| B-04 | Validate CIDRs: subnets parse + fit a VNet prefix + non-overlapping; **pod/service CIDRs** don't overlap each other or the VNet; `dnsServiceIp` ∈ serviceCidr | B-02 | subnet overlap, pod/svc overlap, and dnsIP-out-of-range each → clear error; uses `ipaddress` stdlib | 3 | Backlog |
 | B-05 | Enforce reserved subnet names unchanged (`AzureFirewallSubnet`/`AzureBastionSubnet`) | B-02 | renamed reserved subnet → error (DL-1) | 1 | Backlog |
-| B-06 | Cross-ref checks: `aks.nodeSubnet`/`apiServerSubnet` exist in subnets; `useUserAssignedIdentity`⇒`identity.enabled` | B-02 | broken ref → error (DL-4/DL-5) | 2 | Backlog |
-| B-07 | Negative test datasets (`bad-*.yaml`) authored | B-01 | 4 fixtures exist (see PRD §14 T3) | 1 | Backlog |
+| B-06 | Cross-ref + cross-level checks: `nodeSubnet`/`apiServerSubnet` exist; `useUserAssignedIdentity`⇒`identity`; `aks`⇒`network`+`identity`; `access`⇒`aks`; `bastion`/`egress`/`dnsResolver`⇒`network`; reject `outboundType=UDR` when `egress.enabled=false` | B-02 | each broken ref/enablement → precise error (DL-4/DL-5/DL-6) | 3 | Backlog |
+| B-07 | Negative test datasets (`bad-*.yaml`) authored | B-01 | fixtures exist incl. `bad-podcidr-overlap`, `bad-outboundtype`, `bad-cross-level` (see PRD §14 T3) | 1 | Backlog |
 | B-08 | **Unit tests** `test_config.py` (valid + all negatives) | B-03..B-07 | pass on valid; each negative asserts specific error | 3 | Backlog |
+| B-09 | **CUE schema** (`inputs/schema.cue`) + `.yamllint` for `input.yaml` (T4) | B-01 | `cue vet` rejects a malformed fixture; `yamllint` clean on valid | 2 | Backlog |
+| B-09 | Validate `config.sshPublicKeyPath` readable + `backend.type` sane + warn on `project.stack` mismatch | B-02 | unreadable key → error; bad `backend.type` → error; stack mismatch → warning | 2 | Backlog |
 
 ## EPIC C — Backend selection (S0)
 
@@ -62,15 +65,17 @@ Agile/Kanban tracker of **atomic** development items. Pairs with `PRD.md`. Use w
 | C-03 | Reject any type != azblob/local with clear error (NG1/B-4) | C-01,C-02 | `sqlite`/`postgres` → explicit "unsupported backend" error | 1 | Backlog |
 | C-04 | **Unit tests** `test_backend.py` (azblob, local, rejected) | C-01..C-03 | all assertions pass | 2 | Backlog |
 | C-05 | `backend:init` Task wiring (`pulumi login <url>`) | C-01..C-03, M-01 | login succeeds per `backend.type` | 1 | Backlog |
+| C-06 | `backend:bootstrap` task: create Blob storage account + container via `az storage` (chicken-egg, R-6) | C-01 | zero→preview possible with `azblob` backend; documented in README | 2 | Backlog |
 
 ## EPIC D — Naming & report utils (S0)
 
 | ID | Task | Deps | Acceptance | Est | Status |
 |---|---|---|---|---|---|
-| D-01 | `naming.py` prefix rules + reserved-name guard (DL-1) | A-03 | prefixes non-reserved names; passes reserved through | 2 | Backlog |
-| D-02 | **Unit tests** `test_naming.py` | D-01 | reserved names untouched; others prefixed | 1 | Backlog |
+| D-01 | `naming.py` prefix **validation** + reserved-name guard (DL-1) | A-03 | asserts non-reserved names already carry the prefix (no double-prefix); passes reserved names through unchanged | 2 | Backlog |
+| D-02 | **Unit tests** `test_naming.py` | D-01 | reserved names untouched; already-prefixed names not double-prefixed | 1 | Backlog |
 | D-03 | `report.py` stack-output JSON → {JSON, aligned table} (DL-13) | A-03 | JSON first then table; uses `tabulate` or manual align | 2 | Backlog |
 | D-04 | **Unit tests** `test_report.py` (sample output json) | D-03 | valid JSON + table asserted | 1 | Backlog |
+| D-05 | **OPA/Rego policy pack** (`policy/*.rego`) over `pulumi preview --json` + `opa test` cases (T3) | E-03 | policies flag non-private cluster / public API / non-report-only CA / unexpected deletes; `opa test` green | 3 | Backlog |
 
 ## EPIC E — Entry / dispatch (S0)
 
@@ -126,7 +131,8 @@ Agile/Kanban tracker of **atomic** development items. Pairs with `PRD.md`. Use w
 | I-09 | `autoUpgradeProfile` (upgradeChannel, nodeOSUpgradeChannel) | I-01 | channels set | 1 | Backlog |
 | I-10 | Cross-level: `outboundType=userDefinedRouting` when `egress.enabled` (DL-6) | I-03, H-05 | UDR only when egress on | 2 | Backlog |
 | I-11 | Export cluster id, `privateFqdn`, oidc issuer url | I-01 | outputs available to access/remote-dns | 1 | Backlog |
-| I-12 | **Pulumi mock test** `test_aks.py` | I-01..I-11 | asserts private+systemDNS+integ+UAMI+RBAC+disableLocal | 3 | Backlog |
+| I-12 | **Pulumi mock test** `test_aks.py` | I-01..I-13 | asserts private+systemDNS+integ+UAMI+RBAC+disableLocal+linuxProfile | 3 | Backlog |
+| I-13 | `linuxProfile` adminUsername + SSH key from `config.sshPublicKeyPath` (DL-7) | I-01 | cluster carries `linuxProfile.ssh` keyData; enables node SSH | 1 | Backlog |
 
 ## EPIC J — Level: bastion (optional) (S3)
 
@@ -171,7 +177,9 @@ Agile/Kanban tracker of **atomic** development items. Pairs with `PRD.md`. Use w
 | M-07 | `output` task (`pulumi stack output --json` → `report.py`) (U3) | D-03, E-03 | JSON then table | 1 | Backlog |
 | M-08 | `refresh` + `destroy` tasks | M-03 | drift refresh; teardown | 1 | Backlog |
 | M-09 | Optional `up:<level>` targeted tasks (`--target`) with `deps:` order (U5) | M-06 | incremental bring-up works; documented caveat | 3 | Backlog |
-| M-10 | CI pipeline example (PR: preflight+test+preview; main: up+output behind approval) (DL-12) | M-01..M-07 | identical local/CI commands | 2 | Backlog |
+| M-10 | CI pipeline example (PR: preflight+lint+test+preview+policy; main: up+output behind approval) (DL-12) | M-01..M-07, M-11, **N-02** | identical local/CI commands; secrets provider resolved (O-1) so non-interactive `up` works | 2 | Backlog |
+| M-11 | `lint` task (yamllint + `cue vet`) + `policy` task (`opa eval`/`conftest` on `pulumi preview --json`) (T3/T4/T7) | B-09, D-05, M-05 | both tasks run locally + CI; fail on violation | 2 | Backlog |
+| M-12 | Enable `.pre-commit-config.yaml` (`pre-commit install`); it runs the offline slice (hygiene + yamllint + ruff-fmt + `cue vet` + `opa check`) on commit | M-11 | `pre-commit run --all-files` green; hooks fire on commit | 1 | Backlog |
 
 ## EPIC N — Docs & hardening (S4)
 
@@ -182,7 +190,23 @@ Agile/Kanban tracker of **atomic** development items. Pairs with `PRD.md`. Use w
 | N-03 | Provider version pinning + **schema verification pass** (R-3) | I-12 | every §8 resource/property verified vs pinned provider | 3 | Backlog |
 | N-04 | Kubelet identity wiring verification (R-5) | I-06 | mock test + live preview confirms shape | 2 | Backlog |
 | N-05 | Idempotency check: re-run `up` = no-change (AC-4) | all levels | second `up` shows no diff | 2 | Backlog |
-| N-06 | Acceptance-criteria checklist pass (AC-1..AC-7) | all | all AC ticked | 2 | Backlog |
+| N-06 | Acceptance-criteria checklist pass (AC-1..AC-10) | all | all AC ticked | 2 | Backlog |
+| N-07 | Author **`end-user-guide.md`** at the project root (operator guide, AC-10) | M-07, N-01 | covers install→configure→up→approve→connect→decommission→troubleshoot | 3 | Backlog |
+
+## EPIC O — Lifecycle & human-in-loop (cross-cutting) (S0/S4)
+
+> Cross-cutting: O-01..O-03 land in S0 with the config/dispatch layer; O-04..O-08 land in S4 with orchestration. Applies to every level, so build the mechanism once.
+
+| ID | Task | Deps | Acceptance | Est | Status |
+|---|---|---|---|---|---|
+| O-01 | `lifecycle.py`: resolve `lifecycle.{create,delete}` per scope (item→level→`defaults`); `enabled` = sugar for `create` (DL-16) | B-01 | correct resolution + precedence; unit-tested | 2 | Backlog |
+| O-02 | Validation: reject `create&&delete` conflict; CI destroy-guard; decommission-dependents check | O-01, B-03 | each violation → clear error | 2 | Backlog |
+| O-03 | Wire `create` into dispatch (register vs not); `retain` via `retain_on_delete`/`pulumi state delete` | O-01, E-02 | present/decommission/retain behave per DL-16 | 3 | Backlog |
+| O-04 | `approval.py`: parse `pulumi preview --json` → per-item rows (op/type/name/diff) | E-03 | rows rendered; JSON-driven (resource-agnostic) | 3 | Backlog |
+| O-05 | Interactive prompts `y/n/a/q` + elevated destroy confirm (U8); `--partial` via `--target` | O-04 | approve/reject/abort works; destroy gated | 3 | Backlog |
+| O-06 | `humanInteraction` routing in `up` (interactive vs `--yes`); `decommission` task | O-05, M-06 | CI skips prompts; local prompts per item | 2 | Backlog |
+| O-07 | Report **retained** resources (R-7) in the run report | O-03, D-03 | retained resources listed | 1 | Backlog |
+| O-08 | **Unit tests** `test_lifecycle.py` + `test_approval.py` (conflict, destroy-guard, retain, prompts) | O-01..O-05 | all assertions pass | 3 | Backlog |
 
 ---
 
@@ -220,8 +244,11 @@ graph TD
 Mirror of PRD §18 — tick when all pass:
 - [ ] AC-1 `task test` green (unit + pulumi mock) on all datasets
 - [ ] AC-2 `task preview` on example = PRD §7 resource set for enabled levels
-- [ ] AC-3 Level toggles add/remove exactly their resources (egress flips `outboundType`)
+- [ ] AC-3 Level toggles add/remove exactly their resources (egress toggle changes `outboundType` → cluster **replacement** per DL-6, not a no-op)
 - [ ] AC-4 Re-run `task up` = no-change diff
 - [ ] AC-5 `task output` = JSON then table
 - [ ] AC-6 Backend `azblob`↔`local` works; `sqlite`/`postgres` rejected
 - [ ] AC-7 Config validation fails clearly on every negative dataset
+- [ ] AC-8 Lifecycle: create+delete conflict rejected; `delete:true` decommissions; `enabled:false`/retain does not destroy (DL-16)
+- [ ] AC-9 Approval: `humanInteraction:true` prompts per item + aborts on reject; `false` applies non-interactively; destroy blocked without `confirmDestroy:true` (DL-18)
+- [ ] AC-10 `end-user-guide.md` exists at the project root (install→configure→up→connect→decommission→troubleshoot)

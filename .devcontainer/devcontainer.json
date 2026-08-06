@@ -1,0 +1,104 @@
+{
+  "name": "onboarding-prereqs (openCP) — dev & test",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": ".."
+  },
+  "workspaceFolder": "/workspaces/onboarding-prereqs",
+  "remoteUser": "vscode",
+
+  // Named volumes keep az-login state and the Go module cache across rebuilds
+  // WITHOUT touching the host machine (no host bind mounts = no host pollution).
+  "mounts": [
+    "source=opencp-azure,target=/home/vscode/.azure,type=volume",
+    "source=opencp-gomodcache,target=/home/vscode/go/pkg,type=volume"
+  ],
+
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        // --- IaC & cloud (project) ---
+        "pulumi.pulumi-vscode-tools",
+        "hashicorp.terraform",
+        "ms-azuretools.vscode-azureterraform",
+        "ms-azuretools.vscode-docker",
+        "ms-azuretools.vscode-containers",
+        "ms-kubernetes-tools.vscode-kubernetes-tools",
+        "ms-kubernetes-tools.vscode-aks-tools",
+        "ms-kubernetes-tools.kind-vscode",
+        // --- policy / testing / security ---
+        "tsandall.opa",
+        "task.vscode-task",
+        "snyk-security.snyk-vulnerability-scanner",
+        "snyk-security.snyk-vulnerability-scanner-preview",
+        "deepsourcecorp.deepsource-vscode",
+        // --- Python & Jupyter ---
+        "ms-python.python",
+        "ms-python.vscode-pylance",
+        "ms-python.debugpy",
+        "ms-python.vscode-python-envs",
+        "ms-toolsai.jupyter",
+        "ms-toolsai.jupyter-keymap",
+        "ms-toolsai.jupyter-renderers",
+        "ms-toolsai.vscode-jupyter-cell-tags",
+        "ms-toolsai.vscode-jupyter-slideshow",
+        // --- Go ---
+        "golang.go",
+        // --- .NET & C/C++ ---
+        "ms-dotnettools.csdevkit",
+        "ms-dotnettools.csharp",
+        "ms-dotnettools.vscode-dotnet-runtime",
+        "ms-vscode.cpptools",
+        "ms-vscode.cpp-devtools",
+        "ms-vscode.cmake-tools",
+        // --- web / JS / preview ---
+        "dbaeumer.vscode-eslint",
+        "esbenp.prettier-vscode",
+        "bradlc.vscode-tailwindcss",
+        "ms-vscode.live-server",
+        "ritwickdey.liveserver",
+        "george-alisson.html-preview-vscode",
+        // --- Ansible & Jinja ---
+        "redhat.ansible",
+        "dhoeric.ansible-vault",
+        "samuelcolvin.jinjahtml",
+        "wholroyd.jinja",
+        // --- YAML / JSON / CSV ---
+        "redhat.vscode-yaml",
+        "zainchen.json",
+        "meezilla.json",
+        "aykutsarac.jsoncrack-vscode",
+        "quicktype.quicktype",
+        "mechatroner.rainbow-csv",
+        // --- Markdown / docs / diagrams ---
+        "davidanson.vscode-markdownlint",
+        "yzhang.markdown-all-in-one",
+        "bierner.markdown-mermaid",
+        "bierner.markdown-checkbox",
+        "bierner.markdown-emoji",
+        "bierner.markdown-preview-github-styles",
+        "bierner.markdown-yaml-preamble",
+        "mermaidchart.vscode-mermaid-chart",
+        "gera2ld.markmap-vscode",
+        "yzane.markdown-pdf",
+        // --- Git & PRs ---
+        "eamodio.gitlens",
+        "donjayamanne.githistory",
+        "github.vscode-pull-request-github",
+        // --- AI ---
+        "anthropic.claude-code",
+        // --- theme & icons ---
+        "catppuccin.catppuccin-vsc",
+        "catppuccin.catppuccin-vsc-icons"
+      ],
+      "settings": {
+        "terminal.integrated.defaultProfile.linux": "bash",
+        "python.defaultInterpreterPath": "/opt/venv/bin/python"
+      }
+    }
+  },
+
+  // Smoke-test the image once it's built: prints every tool's version and
+  // fails if anything is missing (proves the workspace is reproducible).
+  "postCreateCommand": "bash .devcontainer/verify-tools.sh"
+}

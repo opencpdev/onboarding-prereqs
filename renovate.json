@@ -1,0 +1,23 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "description": "Repo-wide Renovate config. Used locally by `task deps:check:full` to REPORT current-vs-latest across every ecosystem (renovate --platform=local --dry-run), and usable as a bot later to open update PRs. The customManager teaches Renovate to read the `# renovate:` annotations above each ARG in .devcontainer/Dockerfile. NOTE: verify option names against your installed Renovate major — some keys (e.g. fileMatch vs managerFilePatterns) get renamed.",
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Tool versions pinned as ARG *_VERSION in the devcontainer Dockerfile",
+      "fileMatch": ["(^|/)\\.devcontainer/Dockerfile$"],
+      "matchStrings": [
+        "#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)(?:\\s+versioning=(?<versioning>\\S+))?\\s*\\nARG\\s+\\w+_VERSION=(?<currentValue>\\S+)"
+      ],
+      "versioningTemplate": "{{#if versioning}}{{{versioning}}}{{else}}semver{{/if}}"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Group all devcontainer tool bumps into one PR when run as a bot",
+      "matchFileNames": [".devcontainer/Dockerfile"],
+      "groupName": "devcontainer tools"
+    }
+  ]
+}

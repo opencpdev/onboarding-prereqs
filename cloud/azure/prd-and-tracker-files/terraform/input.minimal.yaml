@@ -1,23 +1,32 @@
 # =============================================================================
-# opencp-iac — MINIMAL configuration.
+# opencp-iac-tf — MINIMAL configuration · TERRAFORM track
 # Smallest viable input: network + identity + a private AKS cluster.
 # Optional levels (egress, bastion, access CA, remote-dns) omitted/disabled.
-# Doubles as a test dataset (tests/data/minimal.yaml).
+# Doubles as a test dataset (tests/data/minimal.yaml). Uses the LOCAL backend.
 # =============================================================================
+# ---- Project / stack identity ----------------------------------------------
 project:
-  name: opencp-iac
-  stack: opencp-dev-min
+  name: opencp-iac-tf                 # logical project name
+  stack: opencp-dev-min               # environment name; maps to the `terraform workspace`
 
 backend:
   type: local
   local:
-    path: ./.pulumi-state
+    path: ./terraform.tfstate
 
 config:
   prefix: opencp-dev
   location: westus2
   subscriptionId: "<your-subscription-id>"
   resourceGroup: opencp-dev-control-plane-opencp
+  sshPublicKeyPath: ~/.ssh/id_ed25519.pub   # node SSH access (DL-7); generate out-of-band
+
+execution:
+  humanInteraction: true   # per-item approval locally; CI sets false
+  confirmDestroy: false    # delete/replace needs this true (or interactive confirm)
+
+defaults:
+  lifecycle: { create: true, delete: false }   # present by default; see input.example.yaml for the full truth table
 
 network:
   enabled: true
@@ -71,7 +80,7 @@ aks:
   enableOidcIssuer: true
   useUserAssignedIdentity: true
   aadAdminGroupObjectIds:
-    - f51ea2c6-2e7c-48ea-9dac-6ed2ec215d68
+    - 00000000-0000-0000-0000-000000000000   # example — replace with your Entra group object id
   autoscaler:
     enabled: true
     minCount: 3
@@ -81,7 +90,7 @@ aks:
   addons:
     monitoring: false
     azureMonitorMetrics: false
-  outboundType: loadBalancer
+  outboundType: loadBalancer         # DERIVED — locals force userDefinedRouting only when egress.enabled=true
 
 bastion:
   enabled: false

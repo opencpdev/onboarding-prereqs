@@ -1,0 +1,64 @@
+# =============================================================================
+# .dockerignore — trims what Docker sends to the daemon as the build context
+# for .devcontainer/Dockerfile (built with the REPO ROOT as context).
+#
+# The image COPYs nothing today, so this is about two things:
+#   1. Fast builds — don't ship .git history or tool caches to the daemon.
+#   2. Safety — NEVER let IaC state, secrets, or credentials enter a build
+#      context (they'd end up cached in Docker layers/context tarballs).
+# Overlaps with .gitignore on purpose; keep both roughly in sync.
+# NOTE: the Dockerfile passed via `-f` is always read even if listed here.
+# =============================================================================
+
+# --- version control & OS / editor cruft ---
+.git
+.gitignore
+**/.DS_Store
+.vscode
+.idea
+
+# --- Claude Code local session/config (not needed in the image) ---
+.claude
+
+# --- the dev-container definition itself (nothing COPYs it) ---
+.devcontainer
+
+# --- Python (Pulumi track) build/test artifacts ---
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/venv
+**/.venv
+
+# --- Pulumi state / local backend (NEVER ship) ---
+**/.pulumi
+**/.pulumi-state
+
+# --- Terraform / OpenTofu working dirs, state & plans (NEVER ship — hold secrets) ---
+**/.terraform
+**/*.tfstate
+**/*.tfstate.*
+**/*.tfplan
+**/tfplan
+**/crash.log
+**/crash.*.log
+
+# --- Go (Terratest) vendored deps ---
+**/vendor
+
+# --- secrets & local env (NEVER ship) ---
+**/.env
+**/*.env
+**/*.pem
+**/*.key
+**/id_rsa*
+**/id_ed25519*
+**/secrets*.yaml
+**/*.auto.tfvars
+
+# --- logs & scratch ---
+**/*.log
+**/tmp
+**/scratchpad

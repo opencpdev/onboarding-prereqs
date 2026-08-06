@@ -8,8 +8,8 @@
 
 # ---- Pulumi project / stack identity ---------------------------------------
 project:
-  name: opencp-iac
-  stack: opencp-dev
+  name: opencp-iac                    # logical project name
+  stack: opencp-dev                   # Pulumi stack (environment) name
 
 # ---- Self-managed Pulumi state backend -------------------------------------
 # type: azblob (primary) | local. NO sqlite/postgres (not a Pulumi backend).
@@ -27,6 +27,20 @@ config:
   location: westus2
   subscriptionId: "<your-subscription-id>"
   resourceGroup: opencp-dev-control-plane-opencp
+  sshPublicKeyPath: ~/.ssh/id_ed25519.pub   # node SSH-over-Bastion access (DL-7); generate the keypair out-of-band
+
+# ---- Execution & human-in-loop controls ------------------------------------
+execution:
+  humanInteraction: true   # true (default): review & approve EACH planned item locally. CI sets false (or passes --yes).
+  confirmDestroy: false    # safety gate: any delete/replace needs this true (or an interactive elevated confirm). Blocks silent nukes in CI.
+
+# ---- Lifecycle defaults (create/delete intent; per-level override allowed) ---
+# create:true,delete:false  -> present (default)       create:false,delete:true  -> decommission (destroy)
+# create:false,delete:false -> retain (stop managing)  create:true,delete:true   -> CONFLICT (rejected)
+defaults:
+  lifecycle:
+    create: true
+    delete: false
 
 # ---- LEVEL: network ---------------------------------------------------------
 network:
@@ -48,11 +62,11 @@ network:
     - name: opencp-dev-snet-dns-private-resolver-inbound
       addressPrefix: 10.68.18.224/28
       delegation: Microsoft.Network/dnsResolvers
-    - name: opencp-dev-snet-dns-private-resolver-outbound
+    - name: opencp-dev-snet-dns-private-resolver-outbound   # RESERVED ONLY — no outbound endpoint is built (PRD §8.7); remove if unused
       addressPrefix: 10.68.18.240/28
       delegation: Microsoft.Network/dnsResolvers
     - name: opencp-dev-snet-apiserver              # API Server VNet Integration (DL-5)
-      addressPrefix: 10.68.19.0/28
+      addressPrefix: 10.68.19.0/28                 # /28 is Azure's MINIMUM for API Server VNet Integration — do not shrink
       delegation: Microsoft.ContainerService/managedClusters
     - name: opencp-dev-snet-management            # optional GA jumpbox subnet
       addressPrefix: 10.68.19.16/28
@@ -69,7 +83,9 @@ identity:
 
 # ---- LEVEL: egress (OPTIONAL; outbound-type is create-time) -----------------
 egress:
-  enabled: false
+  enabled: false                     # sugar for lifecycle.create:false => RETAIN (does NOT destroy an existing egress)
+  # To DECOMMISSION an existing egress (actually destroy it), replace `enabled` with:
+  # lifecycle: { create: false, delete: true }   # then run `task decommission` (needs approval / confirmDestroy)
   firewallName: opencp-dev-fw
   firewallPublicIp: opencp-dev-fw-pip
   routeTable: opencp-dev-rt-egress
@@ -104,7 +120,7 @@ aks:
   enableOidcIssuer: true
   useUserAssignedIdentity: true      # ties to identity level UAMIs
   aadAdminGroupObjectIds:
-    - f51ea2c6-2e7c-48ea-9dac-6ed2ec215d68
+    - 00000000-0000-0000-0000-000000000000   # example — replace with your Entra group object id
   autoscaler:
     enabled: true
     minCount: 3
@@ -114,7 +130,7 @@ aks:
   addons:
     monitoring: true
     azureMonitorMetrics: true
-  outboundType: loadBalancer         # auto-set to userDefinedRouting when egress.enabled
+  outboundType: loadBalancer         # DERIVED — leave as loadBalancer; config.py forces userDefinedRouting when egress.enabled=true. Do NOT hand-set UDR with egress disabled (validation rejects it).
 
 # ---- LEVEL: bastion (independent; any time after network) -------------------
 bastion:
@@ -129,12 +145,12 @@ access:
   enabled: true
   aksRbacRoleAssignments:
     - role: Azure Kubernetes Service RBAC Cluster Admin
-      groupObjectId: f51ea2c6-2e7c-48ea-9dac-6ed2ec215d68
+      groupObjectId: 00000000-0000-0000-0000-000000000000   # example — replace with your Entra group object id
   conditionalAccess:                 # OPTIONAL; report-only; disabled by default (DL-8)
     enabled: false
     policyName: "openCP-AKS-require-compliant-device"
     state: enabledForReportingButNotEnforced
-    includeGroupObjectId: f51ea2c6-2e7c-48ea-9dac-6ed2ec215d68
+    includeGroupObjectId: 00000000-0000-0000-0000-000000000000   # example — replace with your Entra group object id
     targetAppId: 6dae42f8-4368-4678-94ff-3960e28e3630   # AKS Entra Server app — VERIFY in your tenant
   # Entra Private Access / GSA: NOT required for a single cluster; deferred (DL-7).
 

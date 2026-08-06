@@ -1,0 +1,60 @@
+# =============================================================================
+# pre-commit hooks — Terraform track (self-contained; scoped to THIS folder).
+#
+# Runs the fast, OFFLINE slice of the lint/validate gate on `git commit`:
+# hygiene, YAML lint, `terraform fmt`, tflint, CUE schema validation of
+# input.yaml, and a static Rego compile check. Heavier gates (`terraform test`,
+# Terratest, `terraform show -json` + OPA policy eval) stay in the
+# `test`/`policy` Taskfile tasks + CI.
+#
+# pre-commit runs at the git ROOT, so paths below are repo-root-relative and
+# every hook is scoped to this track's subtree (see top-level `files`). This
+# config references only the Terraform track — it stays decoupled from Pulumi.
+#
+# Enable:  pre-commit install
+# Run now: pre-commit run --all-files -c cloud/azure/terraform-based-code/.pre-commit-config.yaml
+# The dev container already provides terraform, tflint, cue, opa, yamllint.
+# Hook `rev`s are pinned; bump as needed (same policy as the Dockerfile).
+# =============================================================================
+minimum_pre_commit_version: "3.5.0"
+default_stages: [pre-commit]
+files: ^cloud/azure/terraform-based-code/
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-merge-conflict
+      - id: check-added-large-files
+      - id: detect-private-key
+
+  - repo: https://github.com/adrienverge/yamllint
+    rev: v1.35.1
+    hooks:
+      - id: yamllint
+        # once inputs/.yamllint is authored (Tracker B-11), add:
+        # args: ["-c", "cloud/azure/terraform-based-code/.yamllint"]
+
+  - repo: https://github.com/antonbabenko/pre-commit-terraform
+    rev: v1.96.3
+    hooks:
+      - id: terraform_fmt    # `terraform fmt` on *.tf ("fmt")
+      - id: terraform_tflint
+
+  - repo: local
+    hooks:
+      - id: cue-vet
+        name: cue vet — validate input.yaml against schema.cue
+        language: system
+        entry: bash -c 'cue vet cloud/azure/terraform-based-code/inputs/schema.cue cloud/azure/terraform-based-code/inputs/*.yaml'
+        files: ^cloud/azure/terraform-based-code/inputs/.*\.(ya?ml|cue)$
+        pass_filenames: false
+      - id: opa-check
+        name: opa check — compile Rego policies
+        language: system
+        entry: bash -c 'opa check cloud/azure/terraform-based-code/policy/'
+        files: ^cloud/azure/terraform-based-code/policy/.*\.rego$
+        pass_filenames: false
