@@ -56,7 +56,7 @@ ARG USER_GID=1000
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
     GOPATH=/home/${USERNAME}/go \
-    PATH=/opt/venv/bin:/usr/local/go/bin:/usr/local/pulumi:/home/${USERNAME}/go/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+    PATH=/home/${USERNAME}/.local/bin:/opt/venv/bin:/usr/local/go/bin:/usr/local/pulumi:/home/${USERNAME}/go/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 
 # ---- base OS packages ------------------------------------------------------
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -64,6 +64,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       jq make build-essential openssh-client bash-completion less sudo \
       passwd \
       vim \
+      zsh \
       python3 python3-venv python3-pip \
  && rm -rf /var/lib/apt/lists/* \
  && git config --system --add safe.directory '*'
@@ -73,6 +74,16 @@ RUN groupadd --gid ${USER_GID} ${USERNAME} \
  && useradd --uid ${USER_UID} --gid ${USER_GID} -m -s /bin/bash ${USERNAME} \
  && echo "${USERNAME} ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/${USERNAME} \
  && chmod 0440 /etc/sudoers.d/${USERNAME}
+
+# ---- zsh + Oh My Zsh (mirrors host shell: fino theme, git plugin) ----------
+# Reproduces the maintainer's local look & feel inside the container. `fino`
+# uses only plain Unicode box/glyph chars (no Nerd Font needed); LANG=C.UTF-8
+# above is enough to render them. --unattended skips the interactive chsh, so
+# we set the login shell explicitly with usermod.
+RUN usermod --shell /usr/bin/zsh ${USERNAME} \
+ && su - ${USERNAME} -c 'sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)" "" --unattended' \
+ && sed -i 's/^ZSH_THEME=.*/ZSH_THEME="fino"/' /home/${USERNAME}/.zshrc \
+ && sed -i 's/^plugins=.*/plugins=(git)/' /home/${USERNAME}/.zshrc
 
 # ---- Python dev/test tools (global venv on PATH) ---------------------------
 # pytest (Pulumi unit tests), yamllint (YAML lint), pre-commit (hook runner).
@@ -159,5 +170,15 @@ RUN curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh \
  && ln -sf /usr/local/dotnet/dotnet /usr/local/bin/dotnet
 
 USER ${USERNAME}
+
+# ---- Claude Code CLI (native installer; user-local, no root) ----------------
+# Installs to /home/${USERNAME}/.local/bin/claude (already on PATH above). This
+# bakes the latest version at build time; the devcontainer postStartCommand
+# re-runs the installer on every start so it self-updates to latest. Also add
+# it to the zsh profile so `claude` resolves in interactive shells regardless
+# of how PATH is inherited.
+RUN curl -fsSL https://claude.ai/install.sh | bash \
+ && echo 'export PATH="$HOME/.local/bin:$PATH"' >> /home/${USERNAME}/.zshrc
+
 WORKDIR /workspaces/onboarding-prereqs
-CMD ["bash"]
+CMD ["zsh"]

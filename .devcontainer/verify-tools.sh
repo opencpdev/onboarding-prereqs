@@ -17,6 +17,8 @@ check() {
 }
 # shared
 check git --version
+check zsh --version
+check claude --version
 check python3 --version
 check pytest --version
 check yamllint --version

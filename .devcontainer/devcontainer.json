@@ -92,7 +92,7 @@
         "catppuccin.catppuccin-vsc-icons"
       ],
       "settings": {
-        "terminal.integrated.defaultProfile.linux": "bash",
+        "terminal.integrated.defaultProfile.linux": "zsh",
         "python.defaultInterpreterPath": "/opt/venv/bin/python"
       }
     }
@@ -100,5 +100,10 @@
 
   // Smoke-test the image once it's built: prints every tool's version and
   // fails if anything is missing (proves the workspace is reproducible).
-  "postCreateCommand": "bash .devcontainer/verify-tools.sh"
+  "postCreateCommand": "bash .devcontainer/verify-tools.sh",
+
+  // Keep the Claude Code CLI current: re-run the native installer on every
+  // container start so it self-updates to the latest release. `|| true` keeps
+  // startup non-fatal when offline (the build-time version stays in place).
+  "postStartCommand": "curl -fsSL https://claude.ai/install.sh | bash || true"
 }
