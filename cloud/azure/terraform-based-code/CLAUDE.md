@@ -40,5 +40,12 @@ Produce `end-user-guide.md` at this project root (Tracker N-09, AC-10) — a pla
 - **pre-commit** (`.pre-commit-config.yaml` here): run `pre-commit install` once; on each commit it runs the offline slice (hygiene + yamllint + `terraform_fmt`/tflint + `cue vet` + `opa check`). It's scoped to this folder and stays decoupled from the Pulumi track.
 - No secrets in git; state lives in the backend; commit `.terraform.lock.hcl`.
 
+## Session memory (`claude-chat-memory.md`) — REQUIRED, maintain continuously
+Maintain a `claude-chat-memory.md` file at this project root (HERE, in `terraform-based-code/`) as the **living transcript of this track's Claude Code conversation** — every operator prompt, in order, and the full substance of your response (what you found, decided, created, ran, and what you proposed next). Purpose: the operator can resume work on this track from any machine or in a brand-new session without re-explaining context.
+- **One file per track, never shared.** This file belongs only to the Terraform track. Never read, write, or merge content with `../pulumi-based-code/claude-chat-memory.md` — that belongs to the separate, parallel Pulumi session (same isolation as the scope boundary below).
+- **Append-only.** After every exchange that changes context, decisions, or files, add a new dated/numbered entry with the prompt and a full-detail response summary. Never rewrite, compress, or delete prior entries — this file's value is its completeness across sessions.
+- If it doesn't exist yet in this folder, create it the first time this instruction applies (backfill prior turns from your available context if the file is new but the conversation isn't).
+- It's a normal tracked file like any other track deliverable — stage/commit it along with the rest of your work when the operator asks you to commit (don't commit unprompted, per the repo's standing git-safety rules).
+
 ## Scope boundary
 Stay in this folder. **Do NOT** read from or write to `../pulumi-based-code/` or `../prd-and-tracker-files/pulumi/` — that is a separate, parallel session. The optional cross-tool comparison lives in `../prd-and-tracker-files/COMPARISON.md` and is not needed here.
