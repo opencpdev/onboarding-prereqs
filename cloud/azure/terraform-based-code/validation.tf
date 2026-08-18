@@ -173,5 +173,20 @@ resource "terraform_data" "validation" {
       )
       error_message = "aks.dnsServiceIp must lie inside aks.serviceCidr."
     }
+
+    # =========================================================================
+    # B-05 — reserved subnet names (DL-1). Azure requires these two names
+    # verbatim; a rename shows up here as "the reserved name is missing from
+    # network.subnets", which also naturally catches the rename case.
+    # =========================================================================
+    precondition {
+      condition = !try(local.egress.enabled, false) || contains([for s in try(local.network.subnets, []) : s.name], "AzureFirewallSubnet")
+      error_message = "egress.enabled requires a subnet named exactly \"AzureFirewallSubnet\" in network.subnets — this reserved name must not be renamed (DL-1)."
+    }
+
+    precondition {
+      condition = !try(local.bastion.enabled, false) || contains([for s in try(local.network.subnets, []) : s.name], "AzureBastionSubnet")
+      error_message = "bastion.enabled requires a subnet named exactly \"AzureBastionSubnet\" in network.subnets — this reserved name must not be renamed (DL-1)."
+    }
   }
 }
