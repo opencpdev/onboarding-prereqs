@@ -83,3 +83,19 @@ locals {
   cidr_dns_service_ip_valid = local.cidr_dns_service_ip != "" && can(cidrhost("${local.cidr_dns_service_ip}/32", 0))
   cidr_dns_service_ip_int   = local.cidr_dns_service_ip_valid ? sum([for i, o in split(".", local.cidr_dns_service_ip) : tonumber(o) * pow(256, 3 - i)]) : -1
 }
+
+# ---- advisory-check helpers (B-07) ------------------------------------------
+# Feeds the `check {}` blocks in validation.tf — soft, non-blocking warnings
+# only (DL-T3); nothing here ever fails a plan/apply.
+locals {
+  # apiServerSubnet's prefix length, when it references a real subnet.
+  aks_apiserver_subnet_prefix_len = (
+    try(local.aks.apiServerSubnet, "") != "" && contains(keys(local.subnet_cidrs), try(local.aks.apiServerSubnet, ""))
+  ) ? tonumber(split("/", local.subnet_cidrs[local.aks.apiServerSubnet])[1]) : null
+
+  # Last known-current AKS minor version, as of authoring this check — NOT
+  # live data (no data source available offline); bump this periodically.
+  aks_latest_known_minor = 36
+
+  aks_configured_minor = try(tonumber(split(".", local.aks.kubernetesVersion)[1]), null)
+}

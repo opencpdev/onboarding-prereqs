@@ -251,3 +251,28 @@ resource "terraform_data" "validation" {
     }
   }
 }
+
+# =============================================================================
+# B-07 — advisory `check {}` blocks (DL-T3). These NEVER fail a plan/apply —
+# a failed `assert` here surfaces as a warning diagnostic only. Nothing
+# security- or correctness-critical may ever rely on a check block; those
+# stay in the `precondition` gates above.
+# =============================================================================
+check "aks_apiserver_subnet_size" {
+  assert {
+    # /28 is Azure's hard MINIMUM for API Server VNet Integration — warn (not
+    # block) when the configured subnet sits at or below that floor, since it
+    # leaves no headroom to grow.
+    condition     = !try(local.aks.enabled, false) || local.aks_apiserver_subnet_prefix_len == null || local.aks_apiserver_subnet_prefix_len < 28
+    error_message = "aks.apiServerSubnet (${try(local.aks.apiServerSubnet, "")}, /${try(local.aks_apiserver_subnet_prefix_len, "?")}) is at or below Azure's hard minimum (/28) for API Server VNet Integration — consider a larger prefix (e.g. /27) if address space allows."
+  }
+}
+
+check "aks_kubernetes_version_currency" {
+  assert {
+    # aks_latest_known_minor (locals.tf) is a manually-bumped baseline, not
+    # live data — warn when the configured version looks 2+ minors behind it.
+    condition     = !try(local.aks.enabled, false) || local.aks_configured_minor == null || (local.aks_latest_known_minor - local.aks_configured_minor) < 2
+    error_message = "aks.kubernetesVersion (${try(local.aks.kubernetesVersion, "?")}) looks ${try(local.aks_latest_known_minor - local.aks_configured_minor, "?")} minor version(s) behind this config's last-known-current AKS minor (1.${local.aks_latest_known_minor}.x) — verify it isn't nearing EOL before applying."
+  }
+}
