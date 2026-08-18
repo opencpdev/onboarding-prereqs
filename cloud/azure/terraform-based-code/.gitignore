@@ -1,0 +1,43 @@
+# =============================================================================
+# Terraform track .gitignore — state/secrets never committed; the provider
+# lock file IS committed (NFR-6, Tracker A-06).
+# =============================================================================
+
+# Local .terraform directories (provider plugins, modules cache)
+**/.terraform/*
+
+# Terraform state (never in git — lives in the configured backend)
+*.tfstate
+*.tfstate.*
+*.tfstate.backup
+
+# Crash logs
+crash.log
+crash.*.log
+
+# Local CLI overrides
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+
+# Saved plan files (may contain sensitive values)
+*.tfplan
+tfplan
+
+# tfvars can carry secrets — keep only committed *.example.tfvars
+*.tfvars
+!*.example.tfvars
+
+# Real backend config (account/container names are operator-specific) —
+# keep only the committed example
+inputs/backend.hcl
+!inputs/backend.hcl.example
+
+# Do NOT ignore the committed provider lock file
+!.terraform.lock.hcl
+
+# OS / editor cruft
+.DS_Store
