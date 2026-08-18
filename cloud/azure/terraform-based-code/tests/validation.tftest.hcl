@@ -1,0 +1,137 @@
+# =============================================================================
+# tests/validation.tftest.hcl — native terraform test coverage for the
+# validation gates built in B-03..B-09 (PRD §14 T1/T2).
+#
+# No mock_provider needed here: the config's only resource so far is
+# terraform_data.validation (a Terraform-builtin type) — real
+# azurerm/azuread/azapi resources land with the modules in later epics, and
+# will need `mock_provider "azurerm"` etc. at that point (their own
+# *.tftest.hcl files, not this one).
+#
+# expect_failures references the OBJECT carrying the failing
+# precondition/validation — Terraform's test framework confirms THAT object
+# failed, not WHICH precondition inside it did, so every negative run below
+# documents in a comment exactly which rule the fixture is meant to violate.
+# =============================================================================
+
+run "valid_example_plans_clean" {
+  # `terraform test` treats a failed check{} assertion as a run failure (even
+  # though plan/apply only warn) — valid.yaml's apiServerSubnet is /28
+  # on purpose (Azure's documented minimum, "do not shrink" in the YAML's own
+  # comment), so the advisory subnet-size check (B-07) is expected to fire
+  # here. That's not a config defect, so it's explicitly expected rather than
+  # left to fail the run.
+  command = plan
+  variables {
+    input_file = "tests/data/valid.yaml"
+  }
+  expect_failures = [check.aks_apiserver_subnet_size]
+}
+
+run "minimal_plans_clean" {
+  # same expected advisory as above — minimal.yaml also uses the /28 floor.
+  command = plan
+  variables {
+    input_file = "tests/data/minimal.yaml"
+  }
+  expect_failures = [check.aks_apiserver_subnet_size]
+}
+
+run "missing_input_file_fails" {
+  # violates: var.input_file must exist/be readable (B-08)
+  command = plan
+  variables {
+    input_file = "tests/data/does-not-exist.yaml"
+  }
+  expect_failures = [var.input_file]
+}
+
+run "bad_cidr_overlap_fails" {
+  # violates: network.subnets[] must not overlap each other (B-04)
+  command = plan
+  variables {
+    input_file = "tests/data/bad-cidr-overlap.yaml"
+  }
+  # + the same expected /28 advisory as the "clean" runs above — every
+  # fixture here derives from valid.yaml, so it inherits that subnet size.
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+run "bad_podcidr_overlap_fails" {
+  # violates: aks.podCidr and aks.serviceCidr must not overlap (B-04)
+  command = plan
+  variables {
+    input_file = "tests/data/bad-podcidr-overlap.yaml"
+  }
+  # + the same expected /28 advisory as the "clean" runs above — every
+  # fixture here derives from valid.yaml, so it inherits that subnet size.
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+run "bad_missing_identity_fails" {
+  # violates: identity.enabled requires controlPlaneUami/kubeletUami/roleAssignments (B-03)
+  command = plan
+  variables {
+    input_file = "tests/data/bad-missing-identity.yaml"
+  }
+  # + the same expected /28 advisory as the "clean" runs above — every
+  # fixture here derives from valid.yaml, so it inherits that subnet size.
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+run "bad_reserved_renamed_fails" {
+  # violates: reserved subnet name AzureBastionSubnet must appear verbatim (B-05, DL-1)
+  command = plan
+  variables {
+    input_file = "tests/data/bad-reserved-renamed.yaml"
+  }
+  # + the same expected /28 advisory as the "clean" runs above — every
+  # fixture here derives from valid.yaml, so it inherits that subnet size.
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+run "bad_backend_pg_fails" {
+  # violates: backend.type must be azurerm or local (B-08, DL-T2)
+  command = plan
+  variables {
+    input_file = "tests/data/bad-backend-pg.yaml"
+  }
+  # + the same expected /28 advisory as the "clean" runs above — every
+  # fixture here derives from valid.yaml, so it inherits that subnet size.
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+run "bad_outboundtype_fails" {
+  # violates: outboundType=userDefinedRouting requires egress.enabled (B-06, DL-6)
+  command = plan
+  variables {
+    input_file = "tests/data/bad-outboundtype.yaml"
+  }
+  # + the same expected /28 advisory as the "clean" runs above — every
+  # fixture here derives from valid.yaml, so it inherits that subnet size.
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+run "bad_cross_level_fails" {
+  # violates: aks.enabled requires network.enabled + identity.enabled (B-06, DL-4/DL-5)
+  command = plan
+  variables {
+    input_file = "tests/data/bad-cross-level.yaml"
+  }
+  # + the same expected /28 advisory as the "clean" runs above — every
+  # fixture here derives from valid.yaml, so it inherits that subnet size.
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+run "bad_lifecycle_conflict_plans_clean_for_now" {
+  # KNOWN GAP, documented — NOT a bug: create:true+delete:true is not yet
+  # rejected because lifecycle resolution is Epic O's job (O-02), not built
+  # yet. This run pins TODAY's actual behavior on purpose: once O-02 lands,
+  # this run should start failing, which is the signal to add
+  # `expect_failures = [terraform_data.validation]` here.
+  command = plan
+  variables {
+    input_file = "tests/data/bad-lifecycle-conflict.yaml"
+  }
+  expect_failures = [check.aks_apiserver_subnet_size]
+}
