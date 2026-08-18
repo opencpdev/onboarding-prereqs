@@ -45,7 +45,7 @@ Maintain a `claude-chat-memory.md` file at this project root (HERE, in `terrafor
 - **One file per track, never shared.** This file belongs only to the Terraform track. Never read, write, or merge content with `../pulumi-based-code/claude-chat-memory.md` — that belongs to the separate, parallel Pulumi session (same isolation as the scope boundary below).
 - **Append-only.** After every exchange that changes context, decisions, or files, add a new dated/numbered entry with the prompt and a full-detail response summary. Never rewrite, compress, or delete prior entries — this file's value is its completeness across sessions.
 - If it doesn't exist yet in this folder, create it the first time this instruction applies (backfill prior turns from your available context if the file is new but the conversation isn't).
-- It's a normal tracked file like any other track deliverable — stage/commit it along with the rest of your work when the operator asks you to commit (don't commit unprompted, per the repo's standing git-safety rules).
+- **Local-only — never commit it.** `claude-chat-memory.md` is repo-wide `.gitignore`d on purpose (the operator keeps their own backup, e.g. OneDrive, of the whole working tree). Keep maintaining it on disk every session, but never `git add`/stage it, and if you ever see it tracked, untrack it (`git rm --cached`) rather than committing further changes to it.
 
 ## Scope boundary
 Stay in this folder. **Do NOT** read from or write to `../pulumi-based-code/` or `../prd-and-tracker-files/pulumi/` — that is a separate, parallel session. The optional cross-tool comparison lives in `../prd-and-tracker-files/COMPARISON.md` and is not needed here.
