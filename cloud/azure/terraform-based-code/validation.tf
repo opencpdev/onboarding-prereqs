@@ -97,5 +97,81 @@ resource "terraform_data" "validation" {
       )
       error_message = "dnsResolver.enabled requires name, inboundEndpointName, and inboundSubnet."
     }
+
+    # =========================================================================
+    # B-04 — CIDR validation (PRD §9). Ranges computed in locals.tf's
+    # "CIDR arithmetic helpers" block. Every check below is gated on the
+    # relevant level's `enabled` so a disabled/minimal config never trips it.
+    # =========================================================================
+
+    # ---- parse validity -----------------------------------------------------
+    precondition {
+      condition = (
+        (!try(local.network.enabled, false) || (
+          alltrue([for r in local.cidr_vnet_ranges : r.valid]) &&
+          alltrue([for r in local.cidr_subnet_ranges : r.valid])
+        )) &&
+        (!try(local.aks.enabled, false) || (
+          local.cidr_pod_range.valid &&
+          local.cidr_service_range.valid &&
+          local.cidr_dns_service_ip_valid
+        ))
+      )
+      error_message = "One or more CIDRs failed to parse as valid IPv4: check network.vnet.addressPrefixes, network.subnets[].addressPrefix, aks.podCidr, aks.serviceCidr, and aks.dnsServiceIp."
+    }
+
+    # ---- every subnet fits entirely inside a vnet address prefix ------------
+    precondition {
+      condition = !try(local.network.enabled, false) || alltrue([
+        for s in local.cidr_subnet_ranges : !s.valid || anytrue([
+          for v in local.cidr_vnet_ranges : v.valid && s.start >= v.start && s.end <= v.end
+        ])
+      ])
+      error_message = "Every network.subnets[].addressPrefix must fit entirely inside one of network.vnet.addressPrefixes."
+    }
+
+    # ---- no two subnets overlap (pairwise) -----------------------------------
+    precondition {
+      condition = !try(local.network.enabled, false) || alltrue(flatten([
+        for i, a in local.cidr_subnet_ranges : [
+          for j, b in local.cidr_subnet_ranges : (
+            i >= j || !a.valid || !b.valid || a.end < b.start || b.end < a.start
+          )
+        ]
+      ]))
+      error_message = "network.subnets[] must not overlap each other."
+    }
+
+    # ---- podCidr and serviceCidr must not overlap each other ----------------
+    precondition {
+      condition = !try(local.aks.enabled, false) || !local.cidr_pod_range.valid || !local.cidr_service_range.valid || (
+        local.cidr_pod_range.end < local.cidr_service_range.start || local.cidr_service_range.end < local.cidr_pod_range.start
+      )
+      error_message = "aks.podCidr and aks.serviceCidr must not overlap each other."
+    }
+
+    # ---- podCidr must not overlap any vnet address prefix --------------------
+    precondition {
+      condition = !(try(local.aks.enabled, false) && try(local.network.enabled, false)) || !local.cidr_pod_range.valid || alltrue([
+        for v in local.cidr_vnet_ranges : !v.valid || local.cidr_pod_range.end < v.start || v.end < local.cidr_pod_range.start
+      ])
+      error_message = "aks.podCidr must not overlap any network.vnet.addressPrefixes entry."
+    }
+
+    # ---- serviceCidr must not overlap any vnet address prefix ----------------
+    precondition {
+      condition = !(try(local.aks.enabled, false) && try(local.network.enabled, false)) || !local.cidr_service_range.valid || alltrue([
+        for v in local.cidr_vnet_ranges : !v.valid || local.cidr_service_range.end < v.start || v.end < local.cidr_service_range.start
+      ])
+      error_message = "aks.serviceCidr must not overlap any network.vnet.addressPrefixes entry."
+    }
+
+    # ---- dnsServiceIp must lie inside serviceCidr -----------------------------
+    precondition {
+      condition = !try(local.aks.enabled, false) || !local.cidr_service_range.valid || !local.cidr_dns_service_ip_valid || (
+        local.cidr_dns_service_ip_int >= local.cidr_service_range.start && local.cidr_dns_service_ip_int <= local.cidr_service_range.end
+      )
+      error_message = "aks.dnsServiceIp must lie inside aks.serviceCidr."
+    }
   }
 }

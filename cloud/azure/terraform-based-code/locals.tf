@@ -34,3 +34,52 @@ locals {
   # ahead of the network module's own id outputs.
   subnet_cidrs = { for s in local.network.subnets : s.name => s.addressPrefix }
 }
+
+# ---- CIDR arithmetic helpers (B-04) -----------------------------------------
+# Terraform has no native IP<->integer conversion or CIDR-overlap function.
+# This builds [start,end] inclusive integer ranges per octet arithmetic, using
+# cidrhost(cidr, 0) for the network address and cidrhost(cidr, -1) for the
+# last address (Terraform counts negative hostnums from the end of the
+# range). validation.tf's preconditions compare these ranges for containment
+# (subnet inside vnet) and overlap (subnet vs subnet, pod vs service, etc.) —
+# see PRD R-7: pairwise CIDR overlap is awkward in pure HCL, but tractable
+# this way rather than punting entirely to terraform test.
+locals {
+  cidr_vnet_ranges = [
+    for p in try(local.network.vnet.addressPrefixes, []) : {
+      cidr  = p
+      valid = can(cidrhost(p, 0)) && can(cidrhost(p, -1))
+      start = can(cidrhost(p, 0)) ? sum([for i, o in split(".", cidrhost(p, 0)) : tonumber(o) * pow(256, 3 - i)]) : -1
+      end   = can(cidrhost(p, -1)) ? sum([for i, o in split(".", cidrhost(p, -1)) : tonumber(o) * pow(256, 3 - i)]) : -1
+    }
+  ]
+
+  cidr_subnet_ranges = [
+    for s in try(local.network.subnets, []) : {
+      name  = s.name
+      cidr  = s.addressPrefix
+      valid = can(cidrhost(s.addressPrefix, 0)) && can(cidrhost(s.addressPrefix, -1))
+      start = can(cidrhost(s.addressPrefix, 0)) ? sum([for i, o in split(".", cidrhost(s.addressPrefix, 0)) : tonumber(o) * pow(256, 3 - i)]) : -1
+      end   = can(cidrhost(s.addressPrefix, -1)) ? sum([for i, o in split(".", cidrhost(s.addressPrefix, -1)) : tonumber(o) * pow(256, 3 - i)]) : -1
+    }
+  ]
+
+  cidr_pod_cidr       = try(local.aks.podCidr, "")
+  cidr_service_cidr   = try(local.aks.serviceCidr, "")
+  cidr_dns_service_ip = try(local.aks.dnsServiceIp, "")
+
+  cidr_pod_range = {
+    valid = local.cidr_pod_cidr != "" && can(cidrhost(local.cidr_pod_cidr, 0)) && can(cidrhost(local.cidr_pod_cidr, -1))
+    start = (local.cidr_pod_cidr != "" && can(cidrhost(local.cidr_pod_cidr, 0))) ? sum([for i, o in split(".", cidrhost(local.cidr_pod_cidr, 0)) : tonumber(o) * pow(256, 3 - i)]) : -1
+    end   = (local.cidr_pod_cidr != "" && can(cidrhost(local.cidr_pod_cidr, -1))) ? sum([for i, o in split(".", cidrhost(local.cidr_pod_cidr, -1)) : tonumber(o) * pow(256, 3 - i)]) : -1
+  }
+
+  cidr_service_range = {
+    valid = local.cidr_service_cidr != "" && can(cidrhost(local.cidr_service_cidr, 0)) && can(cidrhost(local.cidr_service_cidr, -1))
+    start = (local.cidr_service_cidr != "" && can(cidrhost(local.cidr_service_cidr, 0))) ? sum([for i, o in split(".", cidrhost(local.cidr_service_cidr, 0)) : tonumber(o) * pow(256, 3 - i)]) : -1
+    end   = (local.cidr_service_cidr != "" && can(cidrhost(local.cidr_service_cidr, -1))) ? sum([for i, o in split(".", cidrhost(local.cidr_service_cidr, -1)) : tonumber(o) * pow(256, 3 - i)]) : -1
+  }
+
+  cidr_dns_service_ip_valid = local.cidr_dns_service_ip != "" && can(cidrhost("${local.cidr_dns_service_ip}/32", 0))
+  cidr_dns_service_ip_int   = local.cidr_dns_service_ip_valid ? sum([for i, o in split(".", local.cidr_dns_service_ip) : tonumber(o) * pow(256, 3 - i)]) : -1
+}
