@@ -1,0 +1,181 @@
+// =============================================================================
+// inputs/schema.cue — structural/type schema for input.yaml (PRD §9, §14 T6).
+// Run via: cue vet inputs/schema.cue inputs/*.yaml
+//
+// This is a FAST, DECLARATIVE gate ahead of validation.tf's `precondition`
+// semantic checks (B-03..B-08) — it catches wrong types / malformed
+// structure / missing required top-level sections, not cross-field business
+// rules (CIDR overlap, cross-references, lifecycle conflicts, etc. — those
+// stay in validation.tf, since CUE has no access to Terraform's evaluated
+// locals). Per-level detail fields are OPTIONAL (`?`) because a disabled
+// level may be authored as nothing but `{enabled: false}` (see
+// input.minimal.yaml's bastion/access/egress/dnsResolver blocks).
+// =============================================================================
+
+package inputs
+
+#Lifecycle: {
+	create?: bool
+	delete?: bool
+}
+
+#Subnet: {
+	name:           string
+	addressPrefix:  string
+	delegation?:    string
+}
+
+#RoleAssignment: {
+	role:     string
+	assignee: string
+	scope:    string
+}
+
+#AksRbacRoleAssignment: {
+	role:          string
+	groupObjectId: string
+}
+
+#ConditionalAccess: {
+	enabled:               bool
+	policyName?:           string
+	state?:                string
+	includeGroupObjectId?: string
+	targetAppId?:          string
+}
+
+#Autoscaler: {
+	enabled:   bool
+	minCount?: int
+	maxCount?: int
+}
+
+#Addons: {
+	monitoring?:          bool
+	azureMonitorMetrics?: bool
+}
+
+// ---- top-level sections — all required as KEYS (every level block appears,
+// even if just `{enabled: false}`); their internals are typed but optional.
+project: {
+	name:  string
+	stack: string
+}
+
+backend: {
+	type: "azurerm" | "local"
+	azurerm?: {
+		resourceGroup?:  string
+		storageAccount?: string
+		container?:      string
+		key?:            string
+	}
+	local?: {
+		path?: string
+	}
+}
+
+config: {
+	prefix:           string
+	location:         string
+	subscriptionId:   string
+	resourceGroup:    string
+	sshPublicKeyPath: string
+}
+
+execution: {
+	humanInteraction: bool
+	confirmDestroy:   bool
+}
+
+defaults: {
+	lifecycle: {
+		create: bool
+		delete: bool
+	}
+}
+
+network: {
+	enabled:    bool
+	lifecycle?: #Lifecycle
+	vnet?: {
+		name?:            string
+		addressPrefixes?: [...string]
+	}
+	subnets?: [...#Subnet]
+}
+
+identity: {
+	enabled:           bool
+	lifecycle?:        #Lifecycle
+	controlPlaneUami?: string
+	kubeletUami?:      string
+	roleAssignments?:  [...#RoleAssignment]
+}
+
+egress: {
+	enabled:           bool
+	lifecycle?:        #Lifecycle
+	firewallName?:     string
+	firewallPublicIp?: string
+	routeTable?:       string
+	associateSubnets?: [...string]
+}
+
+aks: {
+	enabled:                  bool
+	lifecycle?:               #Lifecycle
+	name?:                    string
+	dnsPrefix?:               string
+	kubernetesVersion?:       string
+	nodeCount?:               int
+	nodeVmSize?:              string
+	maxPods?:                 int
+	zones?:                   [...int]
+	tier?:                    string
+	networkPlugin?:           string
+	networkPluginMode?:       string
+	networkDataplane?:        string
+	podCidr?:                 string
+	serviceCidr?:             string
+	dnsServiceIp?:            string
+	nodeSubnet?:              string
+	apiServerSubnet?:         string
+	privateCluster?:          bool
+	privateDnsZone?:          string
+	disableLocalAccounts?:    bool
+	enableAzureRbac?:         bool
+	enableWorkloadIdentity?:  bool
+	enableOidcIssuer?:        bool
+	useUserAssignedIdentity?: bool
+	aadAdminGroupObjectIds?:  [...string]
+	autoscaler?:              #Autoscaler
+	upgradeChannel?:          string
+	nodeOsUpgradeChannel?:    string
+	addons?:                  #Addons
+	outboundType?:            string
+}
+
+bastion: {
+	enabled:          bool
+	lifecycle?:       #Lifecycle
+	name?:            string
+	publicIp?:        string
+	sku?:             string
+	enableTunneling?: bool
+}
+
+access: {
+	enabled:                 bool
+	lifecycle?:              #Lifecycle
+	aksRbacRoleAssignments?: [...#AksRbacRoleAssignment]
+	conditionalAccess?:      #ConditionalAccess
+}
+
+dnsResolver: {
+	enabled:              bool
+	lifecycle?:           #Lifecycle
+	name?:                string
+	inboundEndpointName?: string
+	inboundSubnet?:       string
+}

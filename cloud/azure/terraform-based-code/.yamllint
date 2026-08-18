@@ -1,0 +1,20 @@
+# =============================================================================
+# .yamllint — style/syntax lint for input.yaml (PRD §14 T6). Runs in the
+# `lint` task and the pre-commit hook. Scope is YAML hygiene only — schema/
+# type/structure validation is CUE's job (inputs/schema.cue); business-rule
+# validation is validation.tf's job.
+# =============================================================================
+extends: default
+
+rules:
+  document-start: disable # input.yaml files here don't use a leading `---`
+  line-length:
+    max: 220 # inline comments explaining fields run long by design (longest today: 195)
+    allow-non-breakable-words: true
+  truthy:
+    allowed-values: ["true", "false"]
+  comments:
+    min-spaces-from-content: 1
+  comments-indentation: disable # inline comments are hand-aligned for readability
+  braces:
+    max-spaces-inside: 1 # the fixtures use `{ create: true, delete: false }` flow-mapping style
