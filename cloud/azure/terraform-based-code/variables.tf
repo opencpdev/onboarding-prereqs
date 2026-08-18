@@ -9,4 +9,9 @@ variable "input_file" {
   description = "Path to the input.yaml config file (single source of truth, PRD §9)."
   type        = string
   default     = "inputs/input.example.yaml"
+
+  validation {
+    condition     = fileexists(var.input_file)
+    error_message = "var.input_file (\"${var.input_file}\") does not exist or is not readable."
+  }
 }

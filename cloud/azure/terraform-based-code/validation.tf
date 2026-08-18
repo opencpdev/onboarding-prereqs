@@ -249,6 +249,20 @@ resource "terraform_data" "validation" {
       condition = !try(local.aks.enabled, false) || try(local.egress.enabled, false) || try(local.aks.outboundType, "loadBalancer") != "userDefinedRouting"
       error_message = "aks.outboundType: userDefinedRouting requires egress.enabled = true (DL-6) — outboundType is derived, not authored; leave it as loadBalancer when egress is off."
     }
+
+    # =========================================================================
+    # B-08 — sshPublicKeyPath readable + backend.type sanity. var.input_file's
+    # own exists/readable check lives on the variable itself (variables.tf).
+    # =========================================================================
+    precondition {
+      condition     = try(local.config.sshPublicKeyPath, "") != "" && try(fileexists(pathexpand(local.config.sshPublicKeyPath)), false)
+      error_message = "config.sshPublicKeyPath (\"${try(local.config.sshPublicKeyPath, "")}\") does not exist or is not readable — generate the keypair out-of-band first (PRD §16, DL-7)."
+    }
+
+    precondition {
+      condition     = contains(["azurerm", "local"], try(local.backend_cfg.type, ""))
+      error_message = "backend.type must be \"azurerm\" or \"local\" (DL-T2) — got \"${try(local.backend_cfg.type, "")}\"."
+    }
   }
 }
 
