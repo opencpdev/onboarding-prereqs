@@ -48,6 +48,10 @@ module "egress" {
   source     = "./modules/egress"
   count      = try(local.egress.enabled, false) ? 1 : 0
   depends_on = [terraform_data.validation, terraform_data.naming]
+
+  resource_group_name     = local.config.resourceGroup
+  location                 = local.config.location
+  firewall_public_ip_name  = try(local.egress.firewallPublicIp, null)
 }
 
 module "aks" {
