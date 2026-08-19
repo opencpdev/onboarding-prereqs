@@ -24,6 +24,6 @@
   "kubelet_uami_client_id": {
     "sensitive": true,
     "type": "string",
-    "value": "00000000-0000-0000-0000-000000000000"
+    "value": "11111111-2222-3333-4444-555555555555"
   }
 }
