@@ -13,6 +13,9 @@
 module "network" {
   source = "./modules/network"
   count  = try(local.network.enabled, false) ? 1 : 0
+
+  resource_group_name = local.config.resourceGroup
+  location            = local.config.location
 }
 
 module "identity" {

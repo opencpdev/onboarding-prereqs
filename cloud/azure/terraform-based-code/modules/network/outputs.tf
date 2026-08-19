@@ -1,12 +1,10 @@
 # =============================================================================
-# modules/network/outputs.tf — MOCK outputs (temporary, per operator request).
-# Real outputs (resource attribute references) land here in the module's own
-# Tracker epic — see ../../../prd-and-tracker-files/terraform/Tracker.md and
-# PRD §8's per-level Exports list, which these names/shapes mirror. Replace
-# entirely once the module has real resources; do not build on these values.
+# modules/network/outputs.tf — rg_name is REAL as of F-01. vnet_id/subnet_ids
+# remain MOCK (temporary, per operator request) until F-02/F-03 build the
+# actual VNet + subnets — see ../../../prd-and-tracker-files/terraform/Tracker.md.
 # =============================================================================
 output "rg_name" {
-  value = "MOCK-rg_name"
+  value = azurerm_resource_group.this.name
 }
 
 output "vnet_id" {
