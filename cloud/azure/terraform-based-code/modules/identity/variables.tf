@@ -16,3 +16,8 @@ variable "control_plane_uami_name" {
   description = "Control-plane UAMI name (from identity.controlPlaneUami)."
   type        = string
 }
+
+variable "kubelet_uami_name" {
+  description = "Kubelet UAMI name (from identity.kubeletUami)."
+  type        = string
+}
