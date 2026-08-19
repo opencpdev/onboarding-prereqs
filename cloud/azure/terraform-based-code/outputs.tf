@@ -1,0 +1,69 @@
+# =============================================================================
+# outputs.tf — aggregates module outputs for scripts/report.sh (E-03).
+#
+# Every output is wrapped in `try(..., null)`: when a level is disabled
+# (module count = 0), `module.<name>` is an empty list and indexing `[0]`
+# errors — try() turns that into a clean `null` rather than a hard failure.
+# This is also what makes the count-dispatch (E-01/E-02) genuinely observable
+# today: flip a level off and its outputs here resolve to null.
+#
+# Module outputs today are MOCK placeholders (per operator request, pending
+# each module's own Tracker epic) — see modules/*/outputs.tf. These
+# references will keep working unchanged once those become real.
+# =============================================================================
+
+output "rg_name" {
+  value = try(module.network[0].rg_name, null)
+}
+
+output "vnet_id" {
+  value = try(module.network[0].vnet_id, null)
+}
+
+output "subnet_ids" {
+  value = try(module.network[0].subnet_ids, null)
+}
+
+output "cp_uami_principal_id" {
+  value = try(module.identity[0].cp_uami_principal_id, null)
+}
+
+output "kubelet_uami_principal_id" {
+  value = try(module.identity[0].kubelet_uami_principal_id, null)
+}
+
+output "firewall_private_ip" {
+  value = try(module.egress[0].firewall_private_ip, null)
+}
+
+output "route_table_id" {
+  value = try(module.egress[0].route_table_id, null)
+}
+
+output "cluster_id" {
+  value = try(module.aks[0].cluster_id, null)
+}
+
+output "private_fqdn" {
+  value = try(module.aks[0].private_fqdn, null)
+}
+
+output "oidc_issuer_url" {
+  value = try(module.aks[0].oidc_issuer_url, null)
+}
+
+output "bastion_id" {
+  value = try(module.bastion[0].bastion_id, null)
+}
+
+output "rbac_assignment_ids" {
+  value = try(module.access[0].rbac_assignment_ids, null)
+}
+
+output "resolver_id" {
+  value = try(module.remote_dns[0].resolver_id, null)
+}
+
+output "inbound_private_ip" {
+  value = try(module.remote_dns[0].inbound_private_ip, null)
+}
