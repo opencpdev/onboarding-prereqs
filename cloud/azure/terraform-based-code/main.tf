@@ -30,6 +30,10 @@ module "network" {
 module "identity" {
   source = "./modules/identity"
   count  = try(local.identity.enabled, false) ? 1 : 0
+
+  resource_group_name    = local.config.resourceGroup
+  location                = local.config.location
+  control_plane_uami_name = local.identity.controlPlaneUami
 }
 
 module "egress" {
