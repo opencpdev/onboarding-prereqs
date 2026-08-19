@@ -14,8 +14,10 @@ module "network" {
   source = "./modules/network"
   count  = try(local.network.enabled, false) ? 1 : 0
 
-  resource_group_name = local.config.resourceGroup
-  location            = local.config.location
+  resource_group_name    = local.config.resourceGroup
+  location               = local.config.location
+  vnet_name              = local.network.vnet.name
+  vnet_address_prefixes  = local.network.vnet.addressPrefixes
 }
 
 module "identity" {

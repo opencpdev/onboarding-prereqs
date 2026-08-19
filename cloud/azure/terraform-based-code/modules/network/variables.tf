@@ -11,3 +11,13 @@ variable "location" {
   description = "Azure region (from config.location)."
   type        = string
 }
+
+variable "vnet_name" {
+  description = "Virtual network name (from network.vnet.name)."
+  type        = string
+}
+
+variable "vnet_address_prefixes" {
+  description = "VNet address space, one or more CIDR prefixes (from network.vnet.addressPrefixes, DL-3)."
+  type        = list(string)
+}

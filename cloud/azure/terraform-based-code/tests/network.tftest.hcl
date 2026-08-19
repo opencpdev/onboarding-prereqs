@@ -17,8 +17,10 @@ run "resource_group_has_correct_name_and_location" {
   }
 
   variables {
-    resource_group_name = "opencp-dev-control-plane-opencp"
-    location             = "westus2"
+    resource_group_name  = "opencp-dev-control-plane-opencp"
+    location              = "westus2"
+    vnet_name             = "opencp-dev-vnet"
+    vnet_address_prefixes = ["10.68.18.0/24", "10.68.19.0/24"]
   }
 
   assert {
@@ -29,5 +31,37 @@ run "resource_group_has_correct_name_and_location" {
   assert {
     condition     = azurerm_resource_group.this.location == "westus2"
     error_message = "azurerm_resource_group.this.location must equal var.location"
+  }
+}
+
+run "vnet_has_both_address_prefixes" {
+  # F-02, DL-3: written BEFORE the VNet resource/variables exist — expected
+  # to fail red first (undeclared variable / undeclared resource).
+  command = plan
+
+  module {
+    source = "./modules/network"
+  }
+
+  variables {
+    resource_group_name  = "opencp-dev-control-plane-opencp"
+    location              = "westus2"
+    vnet_name             = "opencp-dev-vnet"
+    vnet_address_prefixes = ["10.68.18.0/24", "10.68.19.0/24"]
+  }
+
+  assert {
+    condition     = contains(azurerm_virtual_network.this.address_space, "10.68.18.0/24")
+    error_message = "azurerm_virtual_network.this.address_space must contain 10.68.18.0/24"
+  }
+
+  assert {
+    condition     = contains(azurerm_virtual_network.this.address_space, "10.68.19.0/24")
+    error_message = "azurerm_virtual_network.this.address_space must contain 10.68.19.0/24"
+  }
+
+  assert {
+    condition     = length(azurerm_virtual_network.this.address_space) == 2
+    error_message = "azurerm_virtual_network.this.address_space must have exactly 2 prefixes (DL-3)"
   }
 }
