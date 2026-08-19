@@ -109,3 +109,46 @@ run "subnets_delegated_only_where_set" {
     error_message = "subnet address_prefixes must match the configured address_prefix"
   }
 }
+
+run "outputs_expose_real_subnet_ids_vnet_id_rg_name" {
+  # F-04: written BEFORE outputs.tf's subnet_ids is real — expected to fail
+  # red first (subnet_ids is still the MOCK map, so the lookups return null).
+  # Uses `apply` (fully mocked, no real infra) because .id is unknown at
+  # plan time even under mock_provider — it only resolves after apply.
+  command = apply
+
+  module {
+    source = "./modules/network"
+  }
+
+  variables {
+    resource_group_name  = "opencp-dev-control-plane-opencp"
+    location              = "westus2"
+    vnet_name             = "opencp-dev-vnet"
+    vnet_address_prefixes = ["10.68.18.0/24", "10.68.19.0/24"]
+    subnets = [
+      { name = "opencp-dev-aks-nodepool1", address_prefix = "10.68.18.128/26", delegation = null },
+      { name = "opencp-dev-snet-apiserver", address_prefix = "10.68.19.0/28", delegation = "Microsoft.ContainerService/managedClusters" },
+    ]
+  }
+
+  assert {
+    condition     = output.subnet_ids["opencp-dev-aks-nodepool1"] == azurerm_subnet.this["opencp-dev-aks-nodepool1"].id
+    error_message = "subnet_ids must map each subnet name to its real resource id"
+  }
+
+  assert {
+    condition     = output.subnet_ids["opencp-dev-snet-apiserver"] == azurerm_subnet.this["opencp-dev-snet-apiserver"].id
+    error_message = "subnet_ids must map each subnet name to its real resource id"
+  }
+
+  assert {
+    condition     = output.vnet_id == azurerm_virtual_network.this.id
+    error_message = "vnet_id must reference the real VNet resource id"
+  }
+
+  assert {
+    condition     = output.rg_name == azurerm_resource_group.this.name
+    error_message = "rg_name must reference the real RG resource name"
+  }
+}
