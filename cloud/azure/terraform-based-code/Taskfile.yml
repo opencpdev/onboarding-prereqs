@@ -1,0 +1,64 @@
+# =============================================================================
+# Taskfile.yml — opencp-iac-tf orchestration pipeline (PRD §13).
+#
+# This file is built incrementally across Tracker epics — today it only has
+# the tasks Epic C (backend selection) needs: `init` and `backend:bootstrap`.
+# The rest of the pipeline (preflight, install, lint, validate, test, plan,
+# policy, approve, up, output, refresh, destroy, decommission, up:<level>,
+# and CI wiring) lands with Epic M — do not treat this file as complete yet.
+# =============================================================================
+version: '3'
+
+vars:
+  INPUT: '{{.INPUT | default "inputs/input.example.yaml"}}'
+
+tasks:
+  default:
+    desc: List available tasks
+    cmds:
+      - task --list
+    silent: true
+
+  init:
+    desc: >
+      terraform init using backend.* from input.yaml (C-03). Regenerates
+      backend.tf's block label to match backend.type (Terraform can't
+      parameterize the backend TYPE, only settings within a fixed type —
+      DL-T1), then passes settings via -backend-config assembled with yq.
+      Rejects any type other than azurerm/local (NG1/DL-T2).
+    cmds:
+      - |
+        set -euo pipefail
+        INPUT="{{.INPUT}}"
+        TYPE="$(yq -r '.backend.type' "$INPUT")"
+        case "$TYPE" in
+          azurerm)
+            printf 'terraform {\n  backend "azurerm" {}\n}\n' > backend.tf
+            RG="$(yq -r '.backend.azurerm.resourceGroup' "$INPUT")"
+            SA="$(yq -r '.backend.azurerm.storageAccount' "$INPUT")"
+            CT="$(yq -r '.backend.azurerm.container' "$INPUT")"
+            KEY="$(yq -r '.backend.azurerm.key' "$INPUT")"
+            terraform init -reconfigure \
+              -backend-config="resource_group_name=$RG" \
+              -backend-config="storage_account_name=$SA" \
+              -backend-config="container_name=$CT" \
+              -backend-config="key=$KEY"
+            ;;
+          local)
+            printf 'terraform {\n  backend "local" {}\n}\n' > backend.tf
+            PATHV="$(yq -r '.backend.local.path' "$INPUT")"
+            terraform init -reconfigure -backend-config="path=$PATHV"
+            ;;
+          *)
+            echo "ERROR: unsupported backend.type \"$TYPE\" — must be \"azurerm\" or \"local\" (DL-T2)." >&2
+            exit 1
+            ;;
+        esac
+
+  backend:bootstrap:
+    desc: >
+      Create the azurerm state storage account + container (C-05, R-6 —
+      chicken-and-egg bootstrap). No-op when backend.type is not azurerm.
+      Delegates to scripts/bootstrap_backend.sh.
+    cmds:
+      - bash scripts/bootstrap_backend.sh "{{.INPUT}}"

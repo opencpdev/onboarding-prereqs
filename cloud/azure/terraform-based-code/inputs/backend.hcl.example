@@ -1,0 +1,43 @@
+# =============================================================================
+# inputs/backend.hcl.example — documents the shape of `backend.*` in
+# input.yaml, and what the `init` Taskfile task assembles into
+# `terraform init -backend-config=...` flags (DL-T1, C-01/C-02).
+#
+# NOT read by Terraform directly — Terraform backend blocks can't use
+# variables, so this is operator documentation only. The `init` task reads
+# the real values from input.yaml with `yq` and also rewrites backend.tf's
+# block label to match `backend.type`, since Terraform can't parameterize
+# the backend TYPE either (only settings within a fixed type).
+# =============================================================================
+
+# ---- azurerm (primary, DL-11) -----------------------------------------------
+# input.yaml:
+#   backend:
+#     type: azurerm
+#     azurerm:
+#       resourceGroup: opencp-dev-tfstate-rg
+#       storageAccount: opencpdevtfstate
+#       container: tf-state
+#       key: opencp-dev.tfstate
+#
+# -backend-config values the `init` task assembles for this case:
+resource_group_name  = "opencp-dev-tfstate-rg"
+storage_account_name = "opencpdevtfstate"
+container_name        = "tf-state"
+key                    = "opencp-dev.tfstate"
+
+# ---- local (bootstrap fallback, C-02, R-6) ----------------------------------
+# input.yaml:
+#   backend:
+#     type: local
+#     local:
+#       path: ./terraform.tfstate
+#
+# -backend-config value the `init` task assembles for this case (mutually
+# exclusive with the azurerm block above — only one type is active at a time):
+# path = "./terraform.tfstate"
+
+# ---- anything else (e.g. "pg") ----------------------------------------------
+# Rejected by the `init` task with a clear "unsupported backend" error
+# (NG1/DL-T2) — the azurerm/local Postgres backend and any other Terraform
+# backend type are deliberately excluded from this project.
