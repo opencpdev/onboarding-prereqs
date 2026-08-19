@@ -40,6 +40,7 @@ Produce `end-user-guide.md` at this project root (Tracker N-09, AC-10) — a pla
 - **pre-commit** (`.pre-commit-config.yaml` here): run `pre-commit install` once; on each commit it runs the offline slice (hygiene + yamllint + `terraform_fmt`/tflint + `cue vet` + `opa check`). It's scoped to this folder and stays decoupled from the Pulumi track. — do not forget to do test-driven-development wherever appropriate and necessary.
 - No secrets in git; state lives in the backend; commit `.terraform.lock.hcl`. — do not forget to do test-driven-development wherever appropriate and necessary.
 - After every conversation turn, follow the `Session memory` section - do not forget to update the claude chat/conversation memory record markdown file; never forget it
+- do not forget to provide git commit message, in `less than 50 words`
 
 ## Session memory (`claude-chat-memory.md`) — REQUIRED, maintain continuously
 Maintain a `claude-chat-memory.md` file at this project root (HERE, in `terraform-based-code/`) as the **living transcript of this track's Claude Code conversation** — every operator prompt, in order, and the full substance of your response (what you found, decided, created, ran, and what you proposed next). Purpose: the operator can resume work on this track from any machine or in a brand-new session without re-explaining context.
