@@ -21,3 +21,8 @@ variable "kubelet_uami_name" {
   description = "Kubelet UAMI name (from identity.kubeletUami)."
   type        = string
 }
+
+variable "vnet_id" {
+  description = "VNet resource id to scope the Network Contributor assignment to (from the network module, DL-4)."
+  type        = string
+}

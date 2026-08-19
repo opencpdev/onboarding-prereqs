@@ -18,6 +18,7 @@ run "control_plane_uami_has_correct_name_rg_location" {
     location                 = "westus2"
     control_plane_uami_name  = "opencp-dev-aks-cp-uami"
     kubelet_uami_name        = "opencp-dev-aks-kubelet-uami"
+    vnet_id                  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet"
   }
 
   assert {
@@ -50,6 +51,7 @@ run "kubelet_uami_has_correct_name_rg_location" {
     location                 = "westus2"
     control_plane_uami_name  = "opencp-dev-aks-cp-uami"
     kubelet_uami_name        = "opencp-dev-aks-kubelet-uami"
+    vnet_id                  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet"
   }
 
   assert {
@@ -65,5 +67,40 @@ run "kubelet_uami_has_correct_name_rg_location" {
   assert {
     condition     = azurerm_user_assigned_identity.kubelet.location == "westus2"
     error_message = "kubelet UAMI must be in the configured location"
+  }
+}
+
+run "network_contributor_role_assignment_on_vnet" {
+  # G-03, DL-4: written BEFORE the role assignment resource/variable exist —
+  # expected red first. Uses apply (fully mocked) since principal_id is a
+  # computed attribute, unknown at plan time even under mock_provider
+  # (learned this in F-04).
+  command = apply
+
+  module {
+    source = "./modules/identity"
+  }
+
+  variables {
+    resource_group_name     = "opencp-dev-control-plane-opencp"
+    location                 = "westus2"
+    control_plane_uami_name  = "opencp-dev-aks-cp-uami"
+    kubelet_uami_name        = "opencp-dev-aks-kubelet-uami"
+    vnet_id                  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet"
+  }
+
+  assert {
+    condition     = azurerm_role_assignment.network_contributor.scope == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet"
+    error_message = "role assignment scope must equal var.vnet_id (DL-4)"
+  }
+
+  assert {
+    condition     = azurerm_role_assignment.network_contributor.role_definition_name == "Network Contributor"
+    error_message = "role assignment must grant Network Contributor"
+  }
+
+  assert {
+    condition     = azurerm_role_assignment.network_contributor.principal_id == azurerm_user_assigned_identity.control_plane.principal_id
+    error_message = "role assignment principal must be the control-plane UAMI"
   }
 }

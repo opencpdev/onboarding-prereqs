@@ -214,6 +214,16 @@ resource "terraform_data" "validation" {
     }
 
     precondition {
+      # Discovered while wiring G-03: identity's Network Contributor role
+      # assignment is scoped to the VNet, so identity has a hard runtime
+      # dependency on network existing — without this check, enabling
+      # identity while network is disabled fails with a confusing null-value
+      # error instead of a clear one.
+      condition     = !try(local.identity.enabled, false) || try(local.network.enabled, false)
+      error_message = "identity.enabled requires network.enabled (DL-4) — the Network Contributor assignment needs a real VNet to scope to."
+    }
+
+    precondition {
       condition = !try(local.aks.enabled, false) || (try(local.network.enabled, false) && try(local.identity.enabled, false))
       error_message = "aks.enabled requires network.enabled and identity.enabled (DL-4/DL-5)."
     }

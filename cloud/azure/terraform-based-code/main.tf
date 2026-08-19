@@ -3,21 +3,26 @@
 # `count = enabled ? 1 : 0` (not `for_each`) keeps each module's address
 # stable across enable/disable toggles, for clean diffs.
 #
-# No inputs are wired yet — every module under modules/ is still an empty
-# placeholder (Epics F..L build their actual resources/variables/outputs).
-# This file only establishes the dispatch mechanism itself; module arguments
-# and cross-module references (network -> identity -> aks, etc.) land as
-# each module gains real variables.
+# Every module carries `depends_on = [terraform_data.validation,
+# terraform_data.naming]`. Discovered while wiring G-03 (bad-missing-
+# identity.yaml regressed): Terraform gives no ordering guarantee between
+# independent graph nodes, so a malformed config could crash on a raw
+# "Missing required argument"/"Unsupported attribute" error from a module's
+# own resource evaluation BEFORE validation.tf's friendly precondition ever
+# got a chance to run and report first. depends_on forces the validation
+# gates to be evaluated (and, on failure, abort the plan) before any module
+# is planned at all.
 # =============================================================================
 
 module "network" {
-  source = "./modules/network"
-  count  = try(local.network.enabled, false) ? 1 : 0
+  source     = "./modules/network"
+  count      = try(local.network.enabled, false) ? 1 : 0
+  depends_on = [terraform_data.validation, terraform_data.naming]
 
   resource_group_name   = local.config.resourceGroup
   location              = local.config.location
-  vnet_name             = local.network.vnet.name
-  vnet_address_prefixes = local.network.vnet.addressPrefixes
+  vnet_name             = try(local.network.vnet.name, null)
+  vnet_address_prefixes = try(local.network.vnet.addressPrefixes, null)
   subnets = [
     for s in try(local.network.subnets, []) : {
       name           = s.name
@@ -28,36 +33,43 @@ module "network" {
 }
 
 module "identity" {
-  source = "./modules/identity"
-  count  = try(local.identity.enabled, false) ? 1 : 0
+  source     = "./modules/identity"
+  count      = try(local.identity.enabled, false) ? 1 : 0
+  depends_on = [terraform_data.validation, terraform_data.naming]
 
   resource_group_name     = local.config.resourceGroup
   location                = local.config.location
-  control_plane_uami_name = local.identity.controlPlaneUami
-  kubelet_uami_name       = local.identity.kubeletUami
+  control_plane_uami_name = try(local.identity.controlPlaneUami, null)
+  kubelet_uami_name       = try(local.identity.kubeletUami, null)
+  vnet_id                 = try(module.network[0].vnet_id, null)
 }
 
 module "egress" {
-  source = "./modules/egress"
-  count  = try(local.egress.enabled, false) ? 1 : 0
+  source     = "./modules/egress"
+  count      = try(local.egress.enabled, false) ? 1 : 0
+  depends_on = [terraform_data.validation, terraform_data.naming]
 }
 
 module "aks" {
-  source = "./modules/aks"
-  count  = try(local.aks.enabled, false) ? 1 : 0
+  source     = "./modules/aks"
+  count      = try(local.aks.enabled, false) ? 1 : 0
+  depends_on = [terraform_data.validation, terraform_data.naming]
 }
 
 module "bastion" {
-  source = "./modules/bastion"
-  count  = try(local.bastion.enabled, false) ? 1 : 0
+  source     = "./modules/bastion"
+  count      = try(local.bastion.enabled, false) ? 1 : 0
+  depends_on = [terraform_data.validation, terraform_data.naming]
 }
 
 module "access" {
-  source = "./modules/access"
-  count  = try(local.access.enabled, false) ? 1 : 0
+  source     = "./modules/access"
+  count      = try(local.access.enabled, false) ? 1 : 0
+  depends_on = [terraform_data.validation, terraform_data.naming]
 }
 
 module "remote_dns" {
-  source = "./modules/remote_dns"
-  count  = try(local.dns_resolver.enabled, false) ? 1 : 0
+  source     = "./modules/remote_dns"
+  count      = try(local.dns_resolver.enabled, false) ? 1 : 0
+  depends_on = [terraform_data.validation, terraform_data.naming]
 }

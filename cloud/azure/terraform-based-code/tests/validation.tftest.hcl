@@ -2,17 +2,20 @@
 # tests/validation.tftest.hcl — native terraform test coverage for the
 # validation gates built in B-03..B-09 (PRD §14 T1/T2).
 #
-# No mock_provider needed here: the config's only resource so far is
-# terraform_data.validation (a Terraform-builtin type) — real
-# azurerm/azuread/azapi resources land with the modules in later epics, and
-# will need `mock_provider "azurerm"` etc. at that point (their own
-# *.tftest.hcl files, not this one).
+# mock_provider "azurerm" added once Epic F/G's modules started calling real
+# azurerm resources from the root config — without it, `command = plan` here
+# tries to configure the real provider and fails on missing az login,
+# regardless of whether the validation logic itself is correct. This file
+# tests validation.tf/naming.tf's logic, not any specific resource, so a
+# blanket mock is enough (no per-resource assertions needed here).
 #
 # expect_failures references the OBJECT carrying the failing
 # precondition/validation — Terraform's test framework confirms THAT object
 # failed, not WHICH precondition inside it did, so every negative run below
 # documents in a comment exactly which rule the fixture is meant to violate.
 # =============================================================================
+
+mock_provider "azurerm" {}
 
 run "valid_example_plans_clean" {
   # `terraform test` treats a failed check{} assertion as a run failure (even

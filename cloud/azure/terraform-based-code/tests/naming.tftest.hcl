@@ -6,7 +6,12 @@
 # tests/validation.tftest.hcl's runs (B-10) — every fixture here derives from
 # valid.yaml's deliberate /28 apiserver subnet, and `terraform test` treats a
 # failed check{} assertion as a hard run failure.
+#
+# mock_provider "azurerm" added once Epic F/G's modules started calling real
+# azurerm resources from the root config (same reason as validation.tftest.hcl).
 # =============================================================================
+
+mock_provider "azurerm" {}
 
 run "valid_names_all_prefixed" {
   # valid.yaml's names are all correctly prefixed (DL-1), and the two
