@@ -1,0 +1,29 @@
+{
+  "rg_name": {
+    "sensitive": false,
+    "type": "string",
+    "value": "opencp-dev-control-plane-opencp"
+  },
+  "vnet_id": {
+    "sensitive": false,
+    "type": "string",
+    "value": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet"
+  },
+  "subnet_ids": {
+    "sensitive": false,
+    "type": ["object", { "opencp-dev-aks-nodepool1": "string" }],
+    "value": {
+      "opencp-dev-aks-nodepool1": "/subscriptions/00000000-0000-0000-0000-000000000000/.../subnets/opencp-dev-aks-nodepool1"
+    }
+  },
+  "aks_private_fqdn": {
+    "sensitive": false,
+    "type": "string",
+    "value": "opencp-dev-aks-a1b2c3.privatelink.westus2.azmk8s.io"
+  },
+  "kubelet_uami_client_id": {
+    "sensitive": true,
+    "type": "string",
+    "value": "00000000-0000-0000-0000-000000000000"
+  }
+}
