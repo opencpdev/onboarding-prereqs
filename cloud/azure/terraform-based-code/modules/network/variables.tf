@@ -21,3 +21,13 @@ variable "vnet_address_prefixes" {
   description = "VNet address space, one or more CIDR prefixes (from network.vnet.addressPrefixes, DL-3)."
   type        = list(string)
 }
+
+variable "subnets" {
+  description = "network.subnets[] — delegation is set only for delegated subnets (DL-5)."
+  type = list(object({
+    name           = string
+    address_prefix = string
+    delegation     = optional(string)
+  }))
+  default = []
+}

@@ -14,10 +14,17 @@ module "network" {
   source = "./modules/network"
   count  = try(local.network.enabled, false) ? 1 : 0
 
-  resource_group_name    = local.config.resourceGroup
-  location               = local.config.location
-  vnet_name              = local.network.vnet.name
-  vnet_address_prefixes  = local.network.vnet.addressPrefixes
+  resource_group_name   = local.config.resourceGroup
+  location              = local.config.location
+  vnet_name             = local.network.vnet.name
+  vnet_address_prefixes = local.network.vnet.addressPrefixes
+  subnets = [
+    for s in try(local.network.subnets, []) : {
+      name           = s.name
+      address_prefix = s.addressPrefix
+      delegation     = try(s.delegation, null)
+    }
+  ]
 }
 
 module "identity" {

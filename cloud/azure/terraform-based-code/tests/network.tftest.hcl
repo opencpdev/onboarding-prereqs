@@ -65,3 +65,47 @@ run "vnet_has_both_address_prefixes" {
     error_message = "azurerm_virtual_network.this.address_space must have exactly 2 prefixes (DL-3)"
   }
 }
+
+run "subnets_delegated_only_where_set" {
+  # F-03, DL-5: written BEFORE var.subnets / azurerm_subnet exist — expected
+  # to fail red first.
+  command = plan
+
+  module {
+    source = "./modules/network"
+  }
+
+  variables {
+    resource_group_name  = "opencp-dev-control-plane-opencp"
+    location              = "westus2"
+    vnet_name             = "opencp-dev-vnet"
+    vnet_address_prefixes = ["10.68.18.0/24", "10.68.19.0/24"]
+    subnets = [
+      {
+        name           = "opencp-dev-aks-nodepool1"
+        address_prefix = "10.68.18.128/26"
+        delegation     = null
+      },
+      {
+        name           = "opencp-dev-snet-apiserver"
+        address_prefix = "10.68.19.0/28"
+        delegation     = "Microsoft.ContainerService/managedClusters"
+      },
+    ]
+  }
+
+  assert {
+    condition     = length(azurerm_subnet.this["opencp-dev-aks-nodepool1"].delegation) == 0
+    error_message = "a subnet with no delegation configured must have no delegation block"
+  }
+
+  assert {
+    condition     = azurerm_subnet.this["opencp-dev-snet-apiserver"].delegation[0].service_delegation[0].name == "Microsoft.ContainerService/managedClusters"
+    error_message = "a delegated subnet must carry the correct service_delegation name"
+  }
+
+  assert {
+    condition     = azurerm_subnet.this["opencp-dev-aks-nodepool1"].address_prefixes[0] == "10.68.18.128/26"
+    error_message = "subnet address_prefixes must match the configured address_prefix"
+  }
+}
