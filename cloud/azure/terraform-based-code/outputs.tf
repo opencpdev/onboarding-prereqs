@@ -24,12 +24,28 @@ output "subnet_ids" {
   value = try(module.network[0].subnet_ids, null)
 }
 
+output "cp_uami_id" {
+  value = try(module.identity[0].cp_uami_id, null)
+}
+
 output "cp_uami_principal_id" {
   value = try(module.identity[0].cp_uami_principal_id, null)
 }
 
+output "cp_uami_client_id" {
+  value = try(module.identity[0].cp_uami_client_id, null)
+}
+
+output "kubelet_uami_id" {
+  value = try(module.identity[0].kubelet_uami_id, null)
+}
+
 output "kubelet_uami_principal_id" {
   value = try(module.identity[0].kubelet_uami_principal_id, null)
+}
+
+output "kubelet_uami_client_id" {
+  value = try(module.identity[0].kubelet_uami_client_id, null)
 }
 
 output "firewall_private_ip" {
