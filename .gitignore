@@ -5,3 +5,4 @@
 # local-only by design; never tracked in git history. The operator keeps
 # their own backup (e.g. OneDrive) of the whole project working tree.
 claude-chat-memory.md
+setup-claude-efficiency.md

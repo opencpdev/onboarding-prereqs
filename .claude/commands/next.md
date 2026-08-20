@@ -1,0 +1,30 @@
+---
+description: Continue the active track — refresh rules, pick the next unblocked Tracker item, TDD it, update memory, output a <50-word commit message.
+---
+
+You are continuing the **current track** — your working directory decides which
+track you're in. The standing rules (this track's `CLAUDE.md` Hard rules +
+Session memory, the active epic's Tracker rows, and the current sprint's exit
+criteria) were just re-injected by the `UserPromptSubmit` hook; honor them.
+
+## Steps
+1. **Refresh (do not skip):** re-read this track's `CLAUDE.md` (Hard rules +
+   Session memory) and the relevant epic's rows in the track's `Tracker.md`
+   (auto-discovered; conventionally at `../prd-and-tracker-files/<track>/Tracker.md`).
+   State in one line what the rules are before writing any code.
+2. **Pick the item:** if `$ARGUMENTS` names a Tracker ID (e.g. `G-04`), do that
+   one; otherwise take the next item whose dependencies are all Done, in Tracker
+   order. Keep only ~1–2 items In Progress. Do not cross the sprint boundary —
+   stop for review when the current sprint's exit criteria are met.
+3. **TDD:** write the FAILING test first (native `terraform test` / `pytest`
+   with mocks, per the track). Show it red, implement to the row's Acceptance,
+   then green.
+4. **Gates:** run `task lint validate test policy` (or the track equivalent).
+   All must pass before you call the item done.
+5. **Memory:** append a new dated entry to this track's `claude-chat-memory.md`
+   — the prompt, the full substance of what you found/decided/created/ran, and
+   the next item. (The Stop hook refuses to finish otherwise.)
+6. **Commit message:** end your reply with a git commit message in **less than
+   50 words**, referencing the Tracker ID.
+
+$ARGUMENTS
