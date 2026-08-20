@@ -1,12 +1,10 @@
 # =============================================================================
-# modules/egress/outputs.tf — MOCK outputs (temporary, per operator request).
-# Real outputs (resource attribute references) land here in the module's own
-# Tracker epic — see ../../../prd-and-tracker-files/terraform/Tracker.md and
-# PRD §8's per-level Exports list, which these names/shapes mirror. Replace
-# entirely once the module has real resources; do not build on these values.
+# modules/egress/outputs.tf — firewall_private_ip is REAL as of H-03.
+# route_table_id remains MOCK (temporary, per operator request) until H-04
+# builds the route table — see ../../../prd-and-tracker-files/terraform/Tracker.md.
 # =============================================================================
 output "firewall_private_ip" {
-  value = "MOCK-firewall_private_ip"
+  value = azurerm_firewall.this.ip_configuration[0].private_ip_address
 }
 
 output "route_table_id" {

@@ -16,3 +16,13 @@ variable "firewall_public_ip_name" {
   description = "Firewall public IP name (from egress.firewallPublicIp)."
   type        = string
 }
+
+variable "firewall_name" {
+  description = "Azure Firewall name (from egress.firewallName)."
+  type        = string
+}
+
+variable "firewall_subnet_id" {
+  description = "Id of the reserved AzureFirewallSubnet (from the network module)."
+  type        = string
+}

@@ -17,6 +17,8 @@ run "firewall_public_ip_is_standard_static" {
     resource_group_name    = "opencp-dev-control-plane-opencp"
     location                = "westus2"
     firewall_public_ip_name = "opencp-dev-fw-pip"
+    firewall_name            = "opencp-dev-fw"
+    firewall_subnet_id       = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/AzureFirewallSubnet"
   }
 
   assert {
@@ -32,5 +34,56 @@ run "firewall_public_ip_is_standard_static" {
   assert {
     condition     = azurerm_public_ip.firewall.sku == "Standard"
     error_message = "firewall PIP must be Standard SKU (required for Azure Firewall)"
+  }
+}
+
+run "firewall_in_azurefirewallsubnet_with_private_ip" {
+  # H-03: written BEFORE azurerm_firewall/its variables exist — expected red
+  # first. Uses apply since ip_configuration's private_ip_address is
+  # computed (learned in F-04/G-03/G-04).
+  command = apply
+
+  # mock_provider's default random-string mock for a computed id isn't a
+  # valid Azure resource-id shape, and azurerm_firewall's own client-side ID
+  # parsing rejects it even under full mocking — override it with a
+  # realistic-looking PublicIPAddress id so the dependent firewall resource
+  # can actually be planned/applied.
+  override_resource {
+    target = azurerm_public_ip.firewall
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/publicIPAddresses/opencp-dev-fw-pip"
+    }
+  }
+
+  module {
+    source = "./modules/egress"
+  }
+
+  variables {
+    resource_group_name    = "opencp-dev-control-plane-opencp"
+    location                = "westus2"
+    firewall_public_ip_name = "opencp-dev-fw-pip"
+    firewall_name            = "opencp-dev-fw"
+    firewall_subnet_id       = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/AzureFirewallSubnet"
+  }
+
+  assert {
+    condition     = azurerm_firewall.this.name == "opencp-dev-fw"
+    error_message = "firewall name must equal var.firewall_name"
+  }
+
+  assert {
+    condition     = azurerm_firewall.this.ip_configuration[0].subnet_id == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/AzureFirewallSubnet"
+    error_message = "firewall must be placed in AzureFirewallSubnet"
+  }
+
+  assert {
+    condition     = azurerm_firewall.this.ip_configuration[0].public_ip_address_id == azurerm_public_ip.firewall.id
+    error_message = "firewall must use the firewall public IP"
+  }
+
+  assert {
+    condition     = output.firewall_private_ip == azurerm_firewall.this.ip_configuration[0].private_ip_address
+    error_message = "firewall_private_ip output must reference the real firewall private IP"
   }
 }

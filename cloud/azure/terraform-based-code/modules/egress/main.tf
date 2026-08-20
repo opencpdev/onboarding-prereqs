@@ -13,3 +13,18 @@ resource "azurerm_public_ip" "firewall" {
   allocation_method   = "Static"
   sku                 = "Standard"
 }
+
+# H-03: Azure Firewall in the reserved AzureFirewallSubnet.
+resource "azurerm_firewall" "this" {
+  name                = var.firewall_name
+  resource_group_name = var.resource_group_name
+  location            = var.location
+  sku_name            = "AZFW_VNet"
+  sku_tier            = "Standard"
+
+  ip_configuration {
+    name                 = "configuration"
+    subnet_id            = var.firewall_subnet_id
+    public_ip_address_id = azurerm_public_ip.firewall.id
+  }
+}
