@@ -1,5 +1,5 @@
 ---
-description: Continue the active track — refresh rules, pick the next unblocked Tracker item, TDD it, update memory, output a <50-word single-line commit message.
+description: Continue the active track — refresh rules, pick the next unblocked Tracker item, TDD it, run an independent adversarial review, update memory, output a <50-word single-line commit message.
 ---
 
 You are continuing the **current track** — your working directory decides which
@@ -21,10 +21,19 @@ criteria) were just re-injected by the `UserPromptSubmit` hook; honor them.
    then green.
 4. **Gates:** run `task lint validate test policy` (or the track equivalent).
    All must pass before you call the item done.
-5. **Memory:** append a new dated entry to this track's `claude-chat-memory.md`
-   — the prompt, the full substance of what you found/decided/created/ran, and
-   the next item. (The Stop hook refuses to finish otherwise.)
-6. **Commit message:** end your reply with a git commit message in **less than
+5. **Adversarial review (independent):** once gates are green, launch the
+   `adversarial-reviewer` subagent (Task tool), passing it the Tracker ID, the
+   changed files (`git diff --name-only`), and your one-line summary. Wait for
+   its verdict.
+   - If **CHANGES-REQUIRED**: address each finding (write/adjust the failing test
+     first, per TDD), re-run gates, and re-review until PASS.
+   - If you consciously reject a finding, record why in the memory entry.
+   - Only proceed once it returns PASS (or a recorded, justified override).
+6. **Memory:** append a new dated entry to this track's `claude-chat-memory.md`
+   — the prompt, the full substance of what you found/decided/created/ran, the
+   reviewer's verdict + any findings, and the next item. (The Stop hook refuses
+   to finish otherwise.)
+7. **Commit message:** end your reply with a git commit message in **less than
    50 words**, referencing the Tracker ID, presented as a **single line** —
    subject and details on one line joined by ` -- ` (space, two hyphens, space),
    with no internal line breaks or wrapping, so it can be copy-pasted from the
