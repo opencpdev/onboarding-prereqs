@@ -74,6 +74,15 @@ module "aks" {
   # sku_tier is a fixed decision (PRD §8.4), not a config passthrough — the
   # YAML's aks.tier is lowercase ("standard") and wouldn't match azurerm's
   # "Standard" enum anyway. Uses the variable's own default.
+
+  node_vm_size          = try(local.aks.nodeVmSize, null)
+  node_count            = try(local.aks.nodeCount, null)
+  zones                 = [for z in try(local.aks.zones, []) : tostring(z)]
+  max_pods              = try(local.aks.maxPods, null)
+  node_subnet_id        = try(module.network[0].subnet_ids[local.aks.nodeSubnet], null)
+  autoscaling_enabled   = try(local.aks.autoscaler.enabled, false)
+  autoscaling_min_count = try(local.aks.autoscaler.minCount, null)
+  autoscaling_max_count = try(local.aks.autoscaler.maxCount, null)
 }
 
 module "bastion" {

@@ -18,11 +18,20 @@ resource "azurerm_kubernetes_cluster" "this" {
   kubernetes_version  = var.kubernetes_version
   sku_tier            = var.sku_tier
 
-  # PLACEHOLDER — replaced by I-02.
+  # I-02: real config-driven node pool. `type` is explicit per PRD §8.4 even
+  # though azurerm/Azure would default it to VirtualMachineScaleSets anyway
+  # (adversarial-review finding: cheap, defensive against provider drift).
   default_node_pool {
-    name       = "systempool"
-    node_count = 1
-    vm_size    = "Standard_D2s_v3"
+    name                 = "systempool"
+    type                 = "VirtualMachineScaleSets"
+    node_count           = var.node_count
+    vm_size              = var.node_vm_size
+    zones                = var.zones
+    max_pods             = var.max_pods
+    vnet_subnet_id       = var.node_subnet_id
+    auto_scaling_enabled = var.autoscaling_enabled
+    min_count            = var.autoscaling_enabled ? var.autoscaling_min_count : null
+    max_count            = var.autoscaling_enabled ? var.autoscaling_max_count : null
   }
 
   # PLACEHOLDER — replaced by I-06 (UserAssigned + real UAMI wiring, DL-4).
