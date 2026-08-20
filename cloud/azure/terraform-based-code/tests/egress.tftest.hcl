@@ -19,6 +19,7 @@ run "firewall_public_ip_is_standard_static" {
     firewall_public_ip_name = "opencp-dev-fw-pip"
     firewall_name            = "opencp-dev-fw"
     firewall_subnet_id       = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/AzureFirewallSubnet"
+    route_table_name         = "opencp-dev-rt-egress"
   }
 
   assert {
@@ -65,6 +66,7 @@ run "firewall_in_azurefirewallsubnet_with_private_ip" {
     firewall_public_ip_name = "opencp-dev-fw-pip"
     firewall_name            = "opencp-dev-fw"
     firewall_subnet_id       = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/AzureFirewallSubnet"
+    route_table_name         = "opencp-dev-rt-egress"
   }
 
   assert {
@@ -85,5 +87,51 @@ run "firewall_in_azurefirewallsubnet_with_private_ip" {
   assert {
     condition     = output.firewall_private_ip == azurerm_firewall.this.ip_configuration[0].private_ip_address
     error_message = "firewall_private_ip output must reference the real firewall private IP"
+  }
+}
+
+run "default_route_points_to_firewall_private_ip" {
+  # H-04: written BEFORE azurerm_route_table/azurerm_route exist — expected
+  # red first. Uses apply for the same computed-attribute reason as above.
+  command = apply
+
+  override_resource {
+    target = azurerm_public_ip.firewall
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/publicIPAddresses/opencp-dev-fw-pip"
+    }
+  }
+
+  module {
+    source = "./modules/egress"
+  }
+
+  variables {
+    resource_group_name    = "opencp-dev-control-plane-opencp"
+    location                = "westus2"
+    firewall_public_ip_name = "opencp-dev-fw-pip"
+    firewall_name            = "opencp-dev-fw"
+    firewall_subnet_id       = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/AzureFirewallSubnet"
+    route_table_name         = "opencp-dev-rt-egress"
+  }
+
+  assert {
+    condition     = azurerm_route_table.this.name == "opencp-dev-rt-egress"
+    error_message = "route table name must equal var.route_table_name"
+  }
+
+  assert {
+    condition     = azurerm_route.default.address_prefix == "0.0.0.0/0"
+    error_message = "default route must cover 0.0.0.0/0"
+  }
+
+  assert {
+    condition     = azurerm_route.default.next_hop_type == "VirtualAppliance"
+    error_message = "default route must use next_hop_type = VirtualAppliance"
+  }
+
+  assert {
+    condition     = azurerm_route.default.next_hop_in_ip_address == azurerm_firewall.this.ip_configuration[0].private_ip_address
+    error_message = "default route's next hop must be the firewall's private IP"
   }
 }

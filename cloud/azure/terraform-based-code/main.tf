@@ -54,6 +54,7 @@ module "egress" {
   firewall_public_ip_name  = try(local.egress.firewallPublicIp, null)
   firewall_name            = try(local.egress.firewallName, null)
   firewall_subnet_id       = try(module.network[0].subnet_ids["AzureFirewallSubnet"], null)
+  route_table_name         = try(local.egress.routeTable, null)
 }
 
 module "aks" {

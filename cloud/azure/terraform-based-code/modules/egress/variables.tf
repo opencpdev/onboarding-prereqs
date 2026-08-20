@@ -26,3 +26,8 @@ variable "firewall_subnet_id" {
   description = "Id of the reserved AzureFirewallSubnet (from the network module)."
   type        = string
 }
+
+variable "route_table_name" {
+  description = "Egress route table name (from egress.routeTable)."
+  type        = string
+}

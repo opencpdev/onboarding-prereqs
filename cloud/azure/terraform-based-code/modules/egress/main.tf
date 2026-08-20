@@ -28,3 +28,19 @@ resource "azurerm_firewall" "this" {
     public_ip_address_id = azurerm_public_ip.firewall.id
   }
 }
+
+# H-04: default route sending all outbound traffic through the firewall.
+resource "azurerm_route_table" "this" {
+  name                = var.route_table_name
+  resource_group_name = var.resource_group_name
+  location            = var.location
+}
+
+resource "azurerm_route" "default" {
+  name                   = "default-route-to-firewall"
+  resource_group_name    = var.resource_group_name
+  route_table_name       = azurerm_route_table.this.name
+  address_prefix         = "0.0.0.0/0"
+  next_hop_type          = "VirtualAppliance"
+  next_hop_in_ip_address = azurerm_firewall.this.ip_configuration[0].private_ip_address
+}
