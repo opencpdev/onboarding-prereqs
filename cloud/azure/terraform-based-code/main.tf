@@ -65,6 +65,15 @@ module "aks" {
   source     = "./modules/aks"
   count      = try(local.aks.enabled, false) ? 1 : 0
   depends_on = [terraform_data.validation, terraform_data.naming]
+
+  resource_group_name = local.config.resourceGroup
+  location            = local.config.location
+  cluster_name        = try(local.aks.name, null)
+  dns_prefix          = try(local.aks.dnsPrefix, null)
+  kubernetes_version  = try(local.aks.kubernetesVersion, null)
+  # sku_tier is a fixed decision (PRD §8.4), not a config passthrough — the
+  # YAML's aks.tier is lowercase ("standard") and wouldn't match azurerm's
+  # "Standard" enum anyway. Uses the variable's own default.
 }
 
 module "bastion" {
