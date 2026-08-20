@@ -1,5 +1,5 @@
 ---
-description: Continue the active track — refresh rules, pick the next unblocked Tracker item, TDD it, update memory, output a <50-word commit message.
+description: Continue the active track — refresh rules, pick the next unblocked Tracker item, TDD it, update memory, output a <50-word single-line commit message.
 ---
 
 You are continuing the **current track** — your working directory decides which
@@ -25,6 +25,9 @@ criteria) were just re-injected by the `UserPromptSubmit` hook; honor them.
    — the prompt, the full substance of what you found/decided/created/ran, and
    the next item. (The Stop hook refuses to finish otherwise.)
 6. **Commit message:** end your reply with a git commit message in **less than
-   50 words**, referencing the Tracker ID.
+   50 words**, referencing the Tracker ID, presented as a **single line** —
+   subject and details on one line joined by ` -- ` (space, two hyphens, space),
+   with no internal line breaks or wrapping, so it can be copy-pasted from the
+   terminal in one action.
 
 $ARGUMENTS

@@ -91,6 +91,6 @@ if [ -n "$tracker" ] && [ -f "$tracker" ]; then
 fi
 
 echo "PER-TURN OBLIGATIONS: (1) TDD — write the FAILING test FIRST; (2) run \`task lint validate test policy\`;"
-echo "(3) UPDATE the session memory file for this turn; (4) END with a <50-word git commit message."
+echo "(3) UPDATE the session memory file for this turn; (4) END with a <50-word git commit message on a SINGLE line (subject + details joined by \` -- \`, no line breaks)."
 echo "========================================================================================"
 exit 0
