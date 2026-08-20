@@ -14,12 +14,12 @@ run "firewall_public_ip_is_standard_static" {
   }
 
   variables {
-    resource_group_name    = "opencp-dev-control-plane-opencp"
+    resource_group_name     = "opencp-dev-control-plane-opencp"
     location                = "westus2"
     firewall_public_ip_name = "opencp-dev-fw-pip"
-    firewall_name            = "opencp-dev-fw"
-    firewall_subnet_id       = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/AzureFirewallSubnet"
-    route_table_name         = "opencp-dev-rt-egress"
+    firewall_name           = "opencp-dev-fw"
+    firewall_subnet_id      = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/AzureFirewallSubnet"
+    route_table_name        = "opencp-dev-rt-egress"
   }
 
   assert {
@@ -61,12 +61,12 @@ run "firewall_in_azurefirewallsubnet_with_private_ip" {
   }
 
   variables {
-    resource_group_name    = "opencp-dev-control-plane-opencp"
+    resource_group_name     = "opencp-dev-control-plane-opencp"
     location                = "westus2"
     firewall_public_ip_name = "opencp-dev-fw-pip"
-    firewall_name            = "opencp-dev-fw"
-    firewall_subnet_id       = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/AzureFirewallSubnet"
-    route_table_name         = "opencp-dev-rt-egress"
+    firewall_name           = "opencp-dev-fw"
+    firewall_subnet_id      = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/AzureFirewallSubnet"
+    route_table_name        = "opencp-dev-rt-egress"
   }
 
   assert {
@@ -107,12 +107,12 @@ run "default_route_points_to_firewall_private_ip" {
   }
 
   variables {
-    resource_group_name    = "opencp-dev-control-plane-opencp"
+    resource_group_name     = "opencp-dev-control-plane-opencp"
     location                = "westus2"
     firewall_public_ip_name = "opencp-dev-fw-pip"
-    firewall_name            = "opencp-dev-fw"
-    firewall_subnet_id       = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/AzureFirewallSubnet"
-    route_table_name         = "opencp-dev-rt-egress"
+    firewall_name           = "opencp-dev-fw"
+    firewall_subnet_id      = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/AzureFirewallSubnet"
+    route_table_name        = "opencp-dev-rt-egress"
   }
 
   assert {

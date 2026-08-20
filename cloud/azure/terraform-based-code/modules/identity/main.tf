@@ -25,7 +25,7 @@ resource "azurerm_user_assigned_identity" "kubelet" {
 resource "azurerm_role_assignment" "network_contributor" {
   scope                = var.vnet_id
   role_definition_name = "Network Contributor"
-  principal_id          = azurerm_user_assigned_identity.control_plane.principal_id
+  principal_id         = azurerm_user_assigned_identity.control_plane.principal_id
 
   depends_on = [azurerm_user_assigned_identity.control_plane]
 }

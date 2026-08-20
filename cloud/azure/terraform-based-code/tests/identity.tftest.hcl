@@ -15,10 +15,10 @@ run "control_plane_uami_has_correct_name_rg_location" {
 
   variables {
     resource_group_name     = "opencp-dev-control-plane-opencp"
-    location                 = "westus2"
-    control_plane_uami_name  = "opencp-dev-aks-cp-uami"
-    kubelet_uami_name        = "opencp-dev-aks-kubelet-uami"
-    vnet_id                  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet"
+    location                = "westus2"
+    control_plane_uami_name = "opencp-dev-aks-cp-uami"
+    kubelet_uami_name       = "opencp-dev-aks-kubelet-uami"
+    vnet_id                 = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet"
   }
 
   assert {
@@ -48,10 +48,10 @@ run "kubelet_uami_has_correct_name_rg_location" {
 
   variables {
     resource_group_name     = "opencp-dev-control-plane-opencp"
-    location                 = "westus2"
-    control_plane_uami_name  = "opencp-dev-aks-cp-uami"
-    kubelet_uami_name        = "opencp-dev-aks-kubelet-uami"
-    vnet_id                  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet"
+    location                = "westus2"
+    control_plane_uami_name = "opencp-dev-aks-cp-uami"
+    kubelet_uami_name       = "opencp-dev-aks-kubelet-uami"
+    vnet_id                 = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet"
   }
 
   assert {
@@ -83,10 +83,10 @@ run "network_contributor_role_assignment_on_vnet" {
 
   variables {
     resource_group_name     = "opencp-dev-control-plane-opencp"
-    location                 = "westus2"
-    control_plane_uami_name  = "opencp-dev-aks-cp-uami"
-    kubelet_uami_name        = "opencp-dev-aks-kubelet-uami"
-    vnet_id                  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet"
+    location                = "westus2"
+    control_plane_uami_name = "opencp-dev-aks-cp-uami"
+    kubelet_uami_name       = "opencp-dev-aks-kubelet-uami"
+    vnet_id                 = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet"
   }
 
   assert {
@@ -117,10 +117,10 @@ run "outputs_expose_real_uami_ids_principal_ids_client_ids" {
 
   variables {
     resource_group_name     = "opencp-dev-control-plane-opencp"
-    location                 = "westus2"
-    control_plane_uami_name  = "opencp-dev-aks-cp-uami"
-    kubelet_uami_name        = "opencp-dev-aks-kubelet-uami"
-    vnet_id                  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet"
+    location                = "westus2"
+    control_plane_uami_name = "opencp-dev-aks-cp-uami"
+    kubelet_uami_name       = "opencp-dev-aks-kubelet-uami"
+    vnet_id                 = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet"
   }
 
   assert {

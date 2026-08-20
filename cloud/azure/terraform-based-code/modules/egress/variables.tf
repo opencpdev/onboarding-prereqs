@@ -31,3 +31,9 @@ variable "route_table_name" {
   description = "Egress route table name (from egress.routeTable)."
   type        = string
 }
+
+variable "associate_subnet_ids" {
+  description = "Map of subnet name -> subnet id to associate with the egress route table (from egress.associateSubnets)."
+  type        = map(string)
+  default     = {}
+}

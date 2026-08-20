@@ -50,11 +50,15 @@ module "egress" {
   depends_on = [terraform_data.validation, terraform_data.naming]
 
   resource_group_name     = local.config.resourceGroup
-  location                 = local.config.location
-  firewall_public_ip_name  = try(local.egress.firewallPublicIp, null)
-  firewall_name            = try(local.egress.firewallName, null)
-  firewall_subnet_id       = try(module.network[0].subnet_ids["AzureFirewallSubnet"], null)
-  route_table_name         = try(local.egress.routeTable, null)
+  location                = local.config.location
+  firewall_public_ip_name = try(local.egress.firewallPublicIp, null)
+  firewall_name           = try(local.egress.firewallName, null)
+  firewall_subnet_id      = try(module.network[0].subnet_ids["AzureFirewallSubnet"], null)
+  route_table_name        = try(local.egress.routeTable, null)
+  associate_subnet_ids = {
+    for name in try(local.egress.associateSubnets, []) :
+    name => try(module.network[0].subnet_ids[name], null)
+  }
 }
 
 module "aks" {

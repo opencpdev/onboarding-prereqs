@@ -17,7 +17,7 @@ run "resource_group_has_correct_name_and_location" {
   }
 
   variables {
-    resource_group_name  = "opencp-dev-control-plane-opencp"
+    resource_group_name   = "opencp-dev-control-plane-opencp"
     location              = "westus2"
     vnet_name             = "opencp-dev-vnet"
     vnet_address_prefixes = ["10.68.18.0/24", "10.68.19.0/24"]
@@ -44,7 +44,7 @@ run "vnet_has_both_address_prefixes" {
   }
 
   variables {
-    resource_group_name  = "opencp-dev-control-plane-opencp"
+    resource_group_name   = "opencp-dev-control-plane-opencp"
     location              = "westus2"
     vnet_name             = "opencp-dev-vnet"
     vnet_address_prefixes = ["10.68.18.0/24", "10.68.19.0/24"]
@@ -76,7 +76,7 @@ run "subnets_delegated_only_where_set" {
   }
 
   variables {
-    resource_group_name  = "opencp-dev-control-plane-opencp"
+    resource_group_name   = "opencp-dev-control-plane-opencp"
     location              = "westus2"
     vnet_name             = "opencp-dev-vnet"
     vnet_address_prefixes = ["10.68.18.0/24", "10.68.19.0/24"]
@@ -122,7 +122,7 @@ run "outputs_expose_real_subnet_ids_vnet_id_rg_name" {
   }
 
   variables {
-    resource_group_name  = "opencp-dev-control-plane-opencp"
+    resource_group_name   = "opencp-dev-control-plane-opencp"
     location              = "westus2"
     vnet_name             = "opencp-dev-vnet"
     vnet_address_prefixes = ["10.68.18.0/24", "10.68.19.0/24"]
@@ -166,7 +166,7 @@ run "full_subnet_list_matches_real_config_delegations" {
   }
 
   variables {
-    resource_group_name  = "opencp-dev-control-plane-opencp"
+    resource_group_name   = "opencp-dev-control-plane-opencp"
     location              = "westus2"
     vnet_name             = "opencp-dev-vnet"
     vnet_address_prefixes = ["10.68.18.0/24", "10.68.19.0/24"]

@@ -84,7 +84,7 @@ resource "terraform_data" "validation" {
 
     # ---- access -------------------------------------------------------------------
     precondition {
-      condition = !try(local.access.enabled, false) || length(try(local.access.aksRbacRoleAssignments, [])) > 0
+      condition     = !try(local.access.enabled, false) || length(try(local.access.aksRbacRoleAssignments, [])) > 0
       error_message = "access.enabled requires a non-empty aksRbacRoleAssignments list."
     }
 
@@ -180,12 +180,12 @@ resource "terraform_data" "validation" {
     # network.subnets", which also naturally catches the rename case.
     # =========================================================================
     precondition {
-      condition = !try(local.egress.enabled, false) || contains([for s in try(local.network.subnets, []) : s.name], "AzureFirewallSubnet")
+      condition     = !try(local.egress.enabled, false) || contains([for s in try(local.network.subnets, []) : s.name], "AzureFirewallSubnet")
       error_message = "egress.enabled requires a subnet named exactly \"AzureFirewallSubnet\" in network.subnets — this reserved name must not be renamed (DL-1)."
     }
 
     precondition {
-      condition = !try(local.bastion.enabled, false) || contains([for s in try(local.network.subnets, []) : s.name], "AzureBastionSubnet")
+      condition     = !try(local.bastion.enabled, false) || contains([for s in try(local.network.subnets, []) : s.name], "AzureBastionSubnet")
       error_message = "bastion.enabled requires a subnet named exactly \"AzureBastionSubnet\" in network.subnets — this reserved name must not be renamed (DL-1)."
     }
 
@@ -196,20 +196,20 @@ resource "terraform_data" "validation" {
 
     # ---- cross-references: aks.nodeSubnet / apiServerSubnet must exist -------
     precondition {
-      condition = !try(local.aks.enabled, false) || contains(keys(local.subnet_cidrs), try(local.aks.nodeSubnet, ""))
+      condition     = !try(local.aks.enabled, false) || contains(keys(local.subnet_cidrs), try(local.aks.nodeSubnet, ""))
       error_message = "aks.nodeSubnet must reference an existing entry in network.subnets."
     }
 
     precondition {
       # apiServerSubnet: "" deliberately disables VNet Integration (PRD §9) —
       # only a non-empty value is required to reference a real subnet.
-      condition = !try(local.aks.enabled, false) || try(local.aks.apiServerSubnet, "") == "" || contains(keys(local.subnet_cidrs), local.aks.apiServerSubnet)
+      condition     = !try(local.aks.enabled, false) || try(local.aks.apiServerSubnet, "") == "" || contains(keys(local.subnet_cidrs), local.aks.apiServerSubnet)
       error_message = "aks.apiServerSubnet, when not \"\", must reference an existing entry in network.subnets."
     }
 
     # ---- cross-level enablement -----------------------------------------------
     precondition {
-      condition = !(try(local.aks.enabled, false) && try(local.aks.useUserAssignedIdentity, false)) || try(local.identity.enabled, false)
+      condition     = !(try(local.aks.enabled, false) && try(local.aks.useUserAssignedIdentity, false)) || try(local.identity.enabled, false)
       error_message = "aks.useUserAssignedIdentity requires identity.enabled = true (DL-4)."
     }
 
@@ -224,22 +224,22 @@ resource "terraform_data" "validation" {
     }
 
     precondition {
-      condition = !try(local.aks.enabled, false) || (try(local.network.enabled, false) && try(local.identity.enabled, false))
+      condition     = !try(local.aks.enabled, false) || (try(local.network.enabled, false) && try(local.identity.enabled, false))
       error_message = "aks.enabled requires network.enabled and identity.enabled (DL-4/DL-5)."
     }
 
     precondition {
-      condition = !try(local.access.enabled, false) || try(local.aks.enabled, false)
+      condition     = !try(local.access.enabled, false) || try(local.aks.enabled, false)
       error_message = "access.enabled requires aks.enabled."
     }
 
     precondition {
-      condition = !try(local.bastion.enabled, false) || try(local.network.enabled, false)
+      condition     = !try(local.bastion.enabled, false) || try(local.network.enabled, false)
       error_message = "bastion.enabled requires network.enabled."
     }
 
     precondition {
-      condition = !try(local.egress.enabled, false) || try(local.network.enabled, false)
+      condition     = !try(local.egress.enabled, false) || try(local.network.enabled, false)
       error_message = "egress.enabled requires network.enabled."
     }
 
@@ -256,7 +256,7 @@ resource "terraform_data" "validation" {
     # an author contradicting that: writing userDefinedRouting by hand while
     # egress is off (would route through a firewall that doesn't exist).
     precondition {
-      condition = !try(local.aks.enabled, false) || try(local.egress.enabled, false) || try(local.aks.outboundType, "loadBalancer") != "userDefinedRouting"
+      condition     = !try(local.aks.enabled, false) || try(local.egress.enabled, false) || try(local.aks.outboundType, "loadBalancer") != "userDefinedRouting"
       error_message = "aks.outboundType: userDefinedRouting requires egress.enabled = true (DL-6) — outboundType is derived, not authored; leave it as loadBalancer when egress is off."
     }
 
