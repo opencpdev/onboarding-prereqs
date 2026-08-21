@@ -42,6 +42,13 @@ module "identity" {
   control_plane_uami_name = try(local.identity.controlPlaneUami, null)
   kubelet_uami_name       = try(local.identity.kubeletUami, null)
   vnet_id                 = try(module.network[0].vnet_id, null)
+  role_assignments = [
+    for ra in try(local.identity.roleAssignments, []) : {
+      role     = try(ra.role, null)
+      assignee = try(ra.assignee, null)
+      scope    = try(ra.scope, null)
+    }
+  ]
 }
 
 module "egress" {

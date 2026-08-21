@@ -75,6 +75,13 @@ run "network_contributor_role_assignment_on_vnet" {
   # expected red first. Uses apply (fully mocked) since principal_id is a
   # computed attribute, unknown at plan time even under mock_provider
   # (learned this in F-04).
+  #
+  # R-01 (Epic-A-I-fixes, fixes G-03): the original implementation hardcoded
+  # this single assignment and never read identity.roleAssignments[] at all,
+  # and never set principal_type/skip_service_principal_aad_check. Updated to
+  # drive the assignment from var.role_assignments (now a for_each keyed by
+  # list index, so the resource address is azurerm_role_assignment.this["0"])
+  # and assert the two new attributes.
   command = apply
 
   module {
@@ -87,21 +94,77 @@ run "network_contributor_role_assignment_on_vnet" {
     control_plane_uami_name = "opencp-dev-aks-cp-uami"
     kubelet_uami_name       = "opencp-dev-aks-kubelet-uami"
     vnet_id                 = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet"
+    role_assignments = [
+      { role = "Network Contributor", assignee = "controlPlaneUami", scope = "vnet" }
+    ]
   }
 
   assert {
-    condition     = azurerm_role_assignment.network_contributor.scope == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet"
-    error_message = "role assignment scope must equal var.vnet_id (DL-4)"
+    condition     = azurerm_role_assignment.this["0"].scope == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet"
+    error_message = "role assignment scope must equal var.vnet_id when scope keyword is 'vnet' (DL-4)"
   }
 
   assert {
-    condition     = azurerm_role_assignment.network_contributor.role_definition_name == "Network Contributor"
-    error_message = "role assignment must grant Network Contributor"
+    condition     = azurerm_role_assignment.this["0"].role_definition_name == "Network Contributor"
+    error_message = "role assignment must grant the role named in var.role_assignments"
   }
 
   assert {
-    condition     = azurerm_role_assignment.network_contributor.principal_id == azurerm_user_assigned_identity.control_plane.principal_id
-    error_message = "role assignment principal must be the control-plane UAMI"
+    condition     = azurerm_role_assignment.this["0"].principal_id == azurerm_user_assigned_identity.control_plane.principal_id
+    error_message = "role assignment principal must resolve 'controlPlaneUami' to the control-plane UAMI"
+  }
+
+  assert {
+    condition     = azurerm_role_assignment.this["0"].principal_type == "ServicePrincipal"
+    error_message = "role assignment must set principal_type=ServicePrincipal (PRD §8.2)"
+  }
+
+  assert {
+    condition     = azurerm_role_assignment.this["0"].skip_service_principal_aad_check == true
+    error_message = "role assignment must set skip_service_principal_aad_check=true (R-5: UAMI principal_id assigned in the same apply that creates it hits AAD replication lag otherwise)"
+  }
+}
+
+run "role_assignments_reads_full_list_not_hardcoded" {
+  # R-01 (Epic-A-I-fixes, fixes G-03): this is the regression test for the
+  # actual bug the retrospective audit found — the previous implementation
+  # created exactly one hardcoded Network Contributor/controlPlaneUami
+  # assignment no matter what identity.roleAssignments[] contained. A single-
+  # entry test (above) can't distinguish "reads the list" from "hardcoded to
+  # match the one entry everyone happens to configure" — this run supplies a
+  # SECOND entry with a different role and a different assignee
+  # (kubeletUami) to prove the resource is genuinely driven by the list.
+  command = apply
+
+  module {
+    source = "./modules/identity"
+  }
+
+  variables {
+    resource_group_name     = "opencp-dev-control-plane-opencp"
+    location                = "westus2"
+    control_plane_uami_name = "opencp-dev-aks-cp-uami"
+    kubelet_uami_name       = "opencp-dev-aks-kubelet-uami"
+    vnet_id                 = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet"
+    role_assignments = [
+      { role = "Network Contributor", assignee = "controlPlaneUami", scope = "vnet" },
+      { role = "Reader", assignee = "kubeletUami", scope = "vnet" }
+    ]
+  }
+
+  assert {
+    condition     = length(azurerm_role_assignment.this) == 2
+    error_message = "exactly 2 role assignments must be created, one per var.role_assignments entry"
+  }
+
+  assert {
+    condition     = azurerm_role_assignment.this["0"].role_definition_name == "Network Contributor" && azurerm_role_assignment.this["0"].principal_id == azurerm_user_assigned_identity.control_plane.principal_id
+    error_message = "first entry must grant Network Contributor to the control-plane UAMI"
+  }
+
+  assert {
+    condition     = azurerm_role_assignment.this["1"].role_definition_name == "Reader" && azurerm_role_assignment.this["1"].principal_id == azurerm_user_assigned_identity.kubelet.principal_id
+    error_message = "second entry must grant Reader to the kubelet UAMI — proves assignee resolution isn't hardcoded to controlPlaneUami"
   }
 }
 
