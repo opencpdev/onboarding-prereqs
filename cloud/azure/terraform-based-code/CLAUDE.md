@@ -49,5 +49,20 @@ Maintain a `claude-chat-memory.md` file at this project root (HERE, in `terrafor
 - If it doesn't exist yet in this folder, create it the first time this instruction applies (backfill prior turns from your available context if the file is new but the conversation isn't).
 - **Local-only — never commit it.** `claude-chat-memory.md` is repo-wide `.gitignore`d on purpose (the operator keeps their own backup, e.g. OneDrive, of the whole working tree). Keep maintaining it on disk every session, but never `git add`/stage it, and if you ever see it tracked, untrack it (`git rm --cached`) rather than committing further changes to it.
 
+## Backlog: Epic-A-I-fixes (retrospective audit remediation)
+A retrospective adversarial audit (2026-08-19) reviewed every Tracker item marked
+Done from Epic A through I-02, using the `adversarial-reviewer` subagent per epic
+plus a 3-skeptic majority-vote verification pass on every flagged finding. It
+surfaced 21 items total: 10 requiring action (one real functional/correctness
+bug in G-03; the rest missing regression-test coverage for implemented guards,
+plus a few optional/nice-to-have items) and 11 already closed (self-remediated,
+explicitly deferred to a later epic, or a content-free reviewer placeholder).
+Full report: `synthesis.md` (gitignored). Backlog tracker:
+`reviewer-agent-first-synthesis-items-tracker.md`. Work it with
+`/next-backlog-v1-items`.
+
+**Gate — do not resume Epic I at I-03 or later until this line says Done:**
+Status: **In Progress** (0/10 action items Done as of 2026-08-19).
+
 ## Scope boundary
 Stay in this folder. **Do NOT** read from or write to `../pulumi-based-code/` or `../prd-and-tracker-files/pulumi/` — that is a separate, parallel session. The optional cross-tool comparison lives in `../prd-and-tracker-files/COMPARISON.md` and is not needed here.

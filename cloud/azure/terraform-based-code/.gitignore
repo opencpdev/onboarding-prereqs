@@ -41,3 +41,6 @@ inputs/backend.hcl
 
 # OS / editor cruft
 .DS_Store
+
+# Retrospective-audit working notes (not a project deliverable)
+synthesis.md

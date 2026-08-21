@@ -11,7 +11,10 @@ criteria) were just re-injected by the `UserPromptSubmit` hook; honor them.
 1. **Refresh (do not skip):** re-read this track's `CLAUDE.md` (Hard rules +
    Session memory) and the relevant epic's rows in the track's `Tracker.md`
    (auto-discovered; conventionally at `../prd-and-tracker-files/<track>/Tracker.md`).
-   State in one line what the rules are before writing any code.
+   State in one line what the rules are before writing any code. Also check
+   `CLAUDE.md` for any `## Backlog: <name>` gate section — if one exists and
+   its status line isn't marked Done, stop here and route to that backlog's
+   own dedicated command instead of continuing with the main Tracker.
 2. **Pick the item:** if `$ARGUMENTS` names a Tracker ID (e.g. `G-04`), do that
    one; otherwise take the next item whose dependencies are all Done, in Tracker
    order. Keep only ~1–2 items In Progress. Do not cross the sprint boundary —
