@@ -19,7 +19,7 @@ config:
   location: westus2
   subscriptionId: "<your-subscription-id>"
   resourceGroup: opencp-dev-control-plane-opencp
-  sshPublicKeyPath: ~/.ssh/id_ed25519.pub   # node SSH access (DL-7); generate out-of-band
+  sshPublicKeyPath: tests/data/dummy_id_ed25519.pub   # R-02: committed dummy key for test fixtures only
 
 execution:
   humanInteraction: true   # per-item approval locally; CI sets false

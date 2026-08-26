@@ -31,7 +31,7 @@ config:
   location: westus2
   subscriptionId: "<your-subscription-id>"    # reaches azurerm via ARM_SUBSCRIPTION_ID or provider arg
   resourceGroup: opencp-dev-control-plane-opencp
-  sshPublicKeyPath: ~/.ssh/id_ed25519.pub     # node SSH-over-Bastion access (DL-7); generate the keypair out-of-band
+  sshPublicKeyPath: tests/data/dummy_id_ed25519.pub     # R-02: committed dummy key for test fixtures only — NOT a real credential
 
 # ---- Execution & human-in-loop controls ------------------------------------
 execution:

@@ -104,6 +104,22 @@ run "bad_backend_pg_fails" {
   expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
 }
 
+run "bad_sshkey_unreadable_fails" {
+  # R-02 (Epic-A-I-fixes, fixes B-08): the sshPublicKeyPath-readable
+  # precondition (validation.tf, the fileexists(pathexpand(...)) check) has
+  # existed since B-08 but had ZERO negative-test coverage — the retrospective
+  # audit proved this via mutation testing (disable the guard, full suite
+  # stays green). violates: config.sshPublicKeyPath must exist/be readable
+  # (B-08, PRD §16, DL-7).
+  command = plan
+  variables {
+    input_file = "tests/data/bad-sshkey-unreadable.yaml"
+  }
+  # + the same expected /28 advisory as the "clean" runs above — every
+  # fixture here derives from valid.yaml, so it inherits that subnet size.
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
 run "bad_outboundtype_fails" {
   # violates: outboundType=userDefinedRouting requires egress.enabled (B-06, DL-6)
   command = plan
