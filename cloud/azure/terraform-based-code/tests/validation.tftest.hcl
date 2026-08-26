@@ -104,6 +104,72 @@ run "bad_backend_pg_fails" {
   expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
 }
 
+run "bad_cidr_parse_failure_fails" {
+  # R-03 (Epic-A-I-fixes, fixes B-04): the parse-validity precondition
+  # (validation.tf's "One or more CIDRs failed to parse...") existed since
+  # B-04 but had ZERO negative-test coverage — proven via mutation testing
+  # in the retrospective audit (disable the guard, full suite stays green).
+  # violates: every network.subnets[].addressPrefix must parse as valid IPv4
+  # CIDR (B-04) — this fixture's nodepool2 subnet has an invalid /33 prefix.
+  command = plan
+  variables {
+    input_file = "tests/data/bad-cidr-parse-failure.yaml"
+  }
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+run "bad_vnet_containment_fails" {
+  # R-03 (Epic-A-I-fixes, fixes B-04): the vnet-containment precondition
+  # ("Every network.subnets[].addressPrefix must fit entirely inside one of
+  # network.vnet.addressPrefixes") had ZERO negative-test coverage.
+  # violates: nodepool2 subnet moved to 10.68.20.0/26, outside both
+  # network.vnet.addressPrefixes entries (B-04).
+  command = plan
+  variables {
+    input_file = "tests/data/bad-vnet-containment.yaml"
+  }
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+run "bad_cidr_pod_vnet_overlap_fails" {
+  # R-03 (Epic-A-I-fixes, fixes B-04): the podCidr-vs-vnet overlap
+  # precondition had ZERO negative-test coverage.
+  # violates: aks.podCidr must not overlap any network.vnet.addressPrefixes
+  # entry (B-04) — this fixture's podCidr exactly equals the first vnet prefix.
+  command = plan
+  variables {
+    input_file = "tests/data/bad-cidr-pod-vnet-overlap.yaml"
+  }
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+run "bad_cidr_service_vnet_overlap_fails" {
+  # R-03 (Epic-A-I-fixes, fixes B-04): the serviceCidr-vs-vnet overlap
+  # precondition had ZERO negative-test coverage.
+  # violates: aks.serviceCidr must not overlap any network.vnet.addressPrefixes
+  # entry (B-04) — this fixture's serviceCidr exactly equals the second vnet
+  # prefix; dnsServiceIp was moved along with it so ONLY this rule fires
+  # (not also the dnsServiceIp-in-range rule).
+  command = plan
+  variables {
+    input_file = "tests/data/bad-cidr-service-vnet-overlap.yaml"
+  }
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+run "bad_dnsserviceip_out_of_range_fails" {
+  # R-03 (Epic-A-I-fixes, fixes B-04): the dnsServiceIp-inside-serviceCidr
+  # precondition had ZERO negative-test coverage.
+  # violates: aks.dnsServiceIp must lie inside aks.serviceCidr (B-04) — this
+  # fixture's dnsServiceIp (172.30.0.10) falls outside the unchanged
+  # serviceCidr (172.24.0.0/14 = .24.0.0-.27.255.255).
+  command = plan
+  variables {
+    input_file = "tests/data/bad-dnsserviceip-out-of-range.yaml"
+  }
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
 run "bad_sshkey_unreadable_fails" {
   # R-02 (Epic-A-I-fixes, fixes B-08): the sshPublicKeyPath-readable
   # precondition (validation.tf, the fileexists(pathexpand(...)) check) has

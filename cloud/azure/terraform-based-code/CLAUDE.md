@@ -62,7 +62,7 @@ Full report: `synthesis.md` (gitignored). Backlog tracker:
 `/next-backlog-v1-items`.
 
 **Gate — do not resume Epic I at I-03 or later until this line says Done:**
-Status: **In Progress** (2/10 action items Done as of 2026-08-21 — R-01, R-02 fixed).
+Status: **In Progress** (3/10 action items Done as of 2026-08-26 — R-01, R-02, R-03 fixed).
 
 ## Scope boundary
 Stay in this folder. **Do NOT** read from or write to `../pulumi-based-code/` or `../prd-and-tracker-files/pulumi/` — that is a separate, parallel session. The optional cross-tool comparison lives in `../prd-and-tracker-files/COMPARISON.md` and is not needed here.
