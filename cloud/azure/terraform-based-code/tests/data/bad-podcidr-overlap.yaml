@@ -113,7 +113,8 @@ aks:
   networkDataplane: cilium
   podCidr: 172.16.0.0/13
   serviceCidr: 172.16.0.0/16
-  dnsServiceIp: 172.24.0.10
+  dnsServiceIp: 172.16.0.10  # R-28: moved inside the shrunk serviceCidr above, so dnsServiceIp-range
+                             # stays satisfied and ONLY the pod/service-overlap guard fires here
   nodeSubnet: opencp-dev-aks-nodepool1
   apiServerSubnet: opencp-dev-snet-apiserver   # "" to skip VNet Integration
   privateCluster: true
