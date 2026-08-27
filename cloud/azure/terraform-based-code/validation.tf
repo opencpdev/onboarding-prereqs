@@ -209,6 +209,17 @@ resource "terraform_data" "validation" {
 
     # ---- cross-level enablement -----------------------------------------------
     precondition {
+      # R-24 (Epic-A-I-fixes): this guard is logically SUBSUMED by the
+      # aks.enabled => (network.enabled && identity.enabled) precondition
+      # below — whenever identity.enabled = false and aks.enabled = true, that
+      # broader rule's identity.enabled clause is already false regardless of
+      # useUserAssignedIdentity, so it always fires too. There is no reachable
+      # state where this narrower rule fires alone, so it cannot be given an
+      # isolated negative-fixture test independent of the broader one; treat
+      # this as defense-in-depth (a clearer, more specific error message for
+      # this exact misconfiguration), not an independently-testable rule. Not
+      # removing it — the specific error message is worth keeping — but not
+      # chasing fixture coverage for it either.
       condition     = !(try(local.aks.enabled, false) && try(local.aks.useUserAssignedIdentity, false)) || try(local.identity.enabled, false)
       error_message = "aks.useUserAssignedIdentity requires identity.enabled = true (DL-4)."
     }

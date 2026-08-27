@@ -394,6 +394,40 @@ run "bad_cross_level_fails" {
   expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
 }
 
+run "bad_access_without_aks_fails" {
+  # R-24 (Epic-A-I-fixes, fixes B-06): access.enabled => aks.enabled had ZERO
+  # negative-fixture coverage — bad-cross-level.yaml (above) only exercises
+  # the network.enabled-driven guards, never this one in isolation.
+  # Isolated from valid.yaml by flipping ONLY aks.enabled to false — network/
+  # identity/bastion/egress all stay at their valid.yaml defaults, so no
+  # other B-06 guard can fire.
+  # violates: access.enabled requires aks.enabled (B-06).
+  command = plan
+  variables {
+    input_file = "tests/data/bad-access-without-aks.yaml"
+  }
+  # aks.enabled = false here, so check.aks_apiserver_subnet_size's own guard
+  # (!aks.enabled || ...) is trivially satisfied — no advisory to expect.
+  expect_failures = [terraform_data.validation]
+}
+
+run "bad_egress_without_network_fails" {
+  # R-24 (Epic-A-I-fixes, fixes B-06): egress.enabled => network.enabled had
+  # ZERO negative-fixture coverage. Isolating it needs more than just
+  # network.enabled = false: valid.yaml's other defaults (identity/aks/bastion
+  # all enabled) would each independently trip their OWN "=> network.enabled"
+  # guards the moment network.enabled = false, contaminating the isolation.
+  # Built from all-levels-disabled.yaml (every level already off) with ONLY
+  # egress.enabled flipped to true, so egress's guard fires alone.
+  # violates: egress.enabled requires network.enabled (B-06).
+  command = plan
+  variables {
+    input_file = "tests/data/bad-egress-without-network.yaml"
+  }
+  # aks.enabled = false here too, same reasoning as the run above.
+  expect_failures = [terraform_data.validation]
+}
+
 run "bad_lifecycle_conflict_plans_clean_for_now" {
   # KNOWN GAP, documented — NOT a bug: create:true+delete:true is not yet
   # rejected because lifecycle resolution is Epic O's job (O-02), not built
