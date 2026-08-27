@@ -1,9 +1,20 @@
 #!/usr/bin/env bash
 # =============================================================================
-# tests/test_report.sh — golden-file test for scripts/report.sh (D-04):
-# asserts the JSON section is valid JSON matching the sample fixture, the
-# table section renders with sensitive values masked, and the empty-outputs
-# edge case is handled gracefully.
+# tests/test_report.sh — golden-file test for scripts/report.sh (D-04, and
+# R-09/Epic-A-I-fixes: strengthened from structural jq-equality + targeted
+# greps into a TRUE golden-file diff — the retrospective audit found the
+# original version re-derived its expected values from the same input
+# fixture it was checking against, rather than comparing byte-for-byte
+# against a separately committed, human-reviewed expected output).
+#
+# tests/data/sample_terraform_output.expected and
+# tests/data/empty_terraform_output.expected are the exact, committed,
+# byte-for-byte expected output of `scripts/report.sh` given
+# tests/data/sample_terraform_output.json and `{}` respectively — captured
+# once from a manually-reviewed-correct run and diffed against on every test
+# run thereafter. Any change to report.sh's output format, masking logic, or
+# the empty-outputs message will now fail this test unless the golden files
+# are deliberately regenerated and re-reviewed.
 #
 # Usage: bash tests/test_report.sh
 # =============================================================================
@@ -11,6 +22,8 @@ set -uo pipefail
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 FIXTURE="${SELF_DIR}/tests/data/sample_terraform_output.json"
+EXPECTED="${SELF_DIR}/tests/data/sample_terraform_output.expected"
+EMPTY_EXPECTED="${SELF_DIR}/tests/data/empty_terraform_output.expected"
 REPORT="${SELF_DIR}/scripts/report.sh"
 
 pass=0
@@ -26,32 +39,35 @@ check() {
   fi
 }
 
-OUTPUT="$(bash "$REPORT" "$FIXTURE")"
+# ---- golden-file diff: sample fixture ---------------------------------------
+ACTUAL="$(bash "$REPORT" "$FIXTURE")"
+DIFF_OUTPUT="$(diff <(printf '%s\n' "$ACTUAL") "$EXPECTED" 2>&1)"
+if [ -z "$DIFF_OUTPUT" ]; then
+  check "output matches tests/data/sample_terraform_output.expected byte-for-byte" 0
+else
+  echo "$DIFF_OUTPUT"
+  check "output matches tests/data/sample_terraform_output.expected byte-for-byte" 1
+fi
 
-# ---- JSON section: everything before the first blank line ------------------
-JSON_SECTION="$(printf '%s\n' "$OUTPUT" | sed -n '1,/^$/{/^$/!p}')"
-check "JSON section is valid JSON" \
-  "$(printf '%s' "$JSON_SECTION" | jq empty >/dev/null 2>&1; echo $?)"
-check "JSON section matches the fixture structurally" \
-  "$(printf '%s' "$JSON_SECTION" | jq -e --slurpfile orig "$FIXTURE" '. == $orig[0]' >/dev/null 2>&1; echo $?)"
+# Note: no separate "sensitive value masked" grep-check here (an earlier
+# draft of this rewrite had a broken one — see memory) — report.sh's own
+# documented behavior (scripts/report.sh header comment) is that ONLY the
+# table section masks sensitive values; the JSON section is a verbatim
+# pass-through and legitimately contains the real value. The golden-file
+# diff above already covers both sections exactly as they should look,
+# including the table's masking and the JSON's unmasked pass-through — a
+# whole-output grep for "value absent" would be actively wrong, not just
+# redundant, since it would fail against CORRECT output.
 
-# ---- table section -----------------------------------------------------------
-TABLE_SECTION="$(printf '%s\n' "$OUTPUT" | sed -n '/^$/,$p' | tail -n +2)"
-check "table has a header row naming NAME/VALUE/SENSITIVE" \
-  "$(printf '%s' "$TABLE_SECTION" | head -1 | grep -qi "NAME" \
-     && printf '%s' "$TABLE_SECTION" | head -1 | grep -qi "VALUE" \
-     && printf '%s' "$TABLE_SECTION" | head -1 | grep -qi "SENSITIVE"; echo $?)"
-check "table shows the non-sensitive rg_name value" \
-  "$(printf '%s' "$TABLE_SECTION" | grep -q "opencp-dev-control-plane-opencp"; echo $?)"
-check "table masks the sensitive value (real value absent)" \
-  "$(! printf '%s' "$TABLE_SECTION" | grep -q "11111111-2222-3333-4444-555555555555"; echo $?)"
-check "table shows the <sensitive> placeholder" \
-  "$(printf '%s' "$TABLE_SECTION" | grep -q "<sensitive>"; echo $?)"
-
-# ---- empty outputs edge case -------------------------------------------------
-EMPTY_OUTPUT="$(echo '{}' | bash "$REPORT")"
-check "empty outputs handled gracefully ((no outputs), not an error)" \
-  "$(printf '%s' "$EMPTY_OUTPUT" | grep -qi "no outputs"; echo $?)"
+# ---- golden-file diff: empty outputs edge case ------------------------------
+EMPTY_ACTUAL="$(echo '{}' | bash "$REPORT")"
+EMPTY_DIFF="$(diff <(printf '%s\n' "$EMPTY_ACTUAL") "$EMPTY_EXPECTED" 2>&1)"
+if [ -z "$EMPTY_DIFF" ]; then
+  check "empty-outputs output matches tests/data/empty_terraform_output.expected byte-for-byte" 0
+else
+  echo "$EMPTY_DIFF"
+  check "empty-outputs output matches tests/data/empty_terraform_output.expected byte-for-byte" 1
+fi
 
 echo
 echo "---------------------------------------------"
