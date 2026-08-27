@@ -428,6 +428,65 @@ run "bad_egress_without_network_fails" {
   expect_failures = [terraform_data.validation]
 }
 
+run "bad_identity_without_network_fails" {
+  # R-25 (Epic-A-I-fixes, fixes B-06): identity.enabled => network.enabled was
+  # individually UNVERIFIED — bad-cross-level.yaml (above) trips this guard
+  # AND aks=>network+identity AND bastion=>network simultaneously (it only
+  # flips network.enabled off, leaving aks/identity/bastion all on), so a
+  # regression in this guard specifically would go unnoticed behind the other
+  # two. Isolated from valid.yaml: aks.enabled/bastion.enabled/access.enabled
+  # all forced off too (access off because aks off would otherwise trip the
+  # unrelated access=>aks guard) — identity.enabled stays the only enabled
+  # level left standing against network.enabled = false.
+  # violates: identity.enabled requires network.enabled (B-06, DL-4).
+  command = plan
+  variables {
+    input_file = "tests/data/bad-identity-without-network.yaml"
+  }
+  # aks.enabled = false here, so check.aks_apiserver_subnet_size's own guard
+  # is trivially satisfied — no advisory to expect.
+  expect_failures = [terraform_data.validation]
+}
+
+run "bad_aks_without_identity_fails" {
+  # R-25 (Epic-A-I-fixes, fixes B-06): aks.enabled => (network.enabled &&
+  # identity.enabled) was individually UNVERIFIED for the same reason as the
+  # run above. Isolated from valid.yaml: network.enabled stays TRUE
+  # (deliberately — this fixture proves the aks rule fires purely because
+  # identity.enabled is false, not because network is also off), only
+  # identity.enabled flips off; aks.useUserAssignedIdentity is also forced
+  # false so the separate, subsumed useUserAssignedIdentity=>identity.enabled
+  # guard (R-24) doesn't ALSO fire and mask whether this guard alone is
+  # load-bearing; bastion.enabled forced off to stay clear of bastion=>network
+  # (irrelevant here since network stays on, but kept off per spec anyway).
+  # access.enabled stays true — aks.enabled is still true here, so access=>aks
+  # is unaffected.
+  # violates: aks.enabled requires network.enabled and identity.enabled (B-06, DL-4/DL-5).
+  command = plan
+  variables {
+    input_file = "tests/data/bad-aks-without-identity.yaml"
+  }
+  # aks.enabled stays true here with the unchanged /28 apiServerSubnet, so
+  # this DOES still need the advisory, same as the rest of the suite.
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+run "bad_bastion_without_network_fails" {
+  # R-25 (Epic-A-I-fixes, fixes B-06): bastion.enabled => network.enabled was
+  # individually UNVERIFIED for the same reason as the two runs above.
+  # Isolated from valid.yaml: aks.enabled/identity.enabled/access.enabled all
+  # forced off (access off because aks off would otherwise trip access=>aks)
+  # — bastion.enabled stays the only enabled level left standing against
+  # network.enabled = false.
+  # violates: bastion.enabled requires network.enabled (B-06).
+  command = plan
+  variables {
+    input_file = "tests/data/bad-bastion-without-network.yaml"
+  }
+  # aks.enabled = false here too, same reasoning as the identity run above.
+  expect_failures = [terraform_data.validation]
+}
+
 run "bad_lifecycle_conflict_plans_clean_for_now" {
   # KNOWN GAP, documented — NOT a bug: create:true+delete:true is not yet
   # rejected because lifecycle resolution is Epic O's job (O-02), not built
