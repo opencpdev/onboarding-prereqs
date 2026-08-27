@@ -68,7 +68,7 @@ audit missed — tracked as R-22..R-25. Total action items: 14 (not the original
 See R-06's row in the backlog tracker for the full finding.
 
 **Gate — do not resume Epic I at I-03 or later until this line says Done:**
-Status: **In Progress** (11/14 action items Done as of 2026-08-26 — R-01 through R-10 and R-22 fixed. Remaining: R-23, R-24, R-25, the gaps R-06's own re-verification surfaced.).
+Status: **In Progress** (12/14 action items Done as of 2026-08-26 — R-01 through R-10, R-22, and R-23 fixed. Remaining: R-24, R-25, the gaps R-06's own re-verification surfaced.).
 
 ## Scope boundary
 Stay in this folder. **Do NOT** read from or write to `../pulumi-based-code/` or `../prd-and-tracker-files/pulumi/` — that is a separate, parallel session. The optional cross-tool comparison lives in `../prd-and-tracker-files/COMPARISON.md` and is not needed here.

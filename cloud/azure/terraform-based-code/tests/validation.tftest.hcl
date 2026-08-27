@@ -211,6 +211,22 @@ run "bad_reserved_renamed_fails" {
   expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
 }
 
+run "bad_firewallsubnet_renamed_fails" {
+  # R-23 (Epic-A-I-fixes, fixes B-05): the AzureFirewallSubnet reserved-name
+  # precondition — companion to the AzureBastionSubnet one just above, which
+  # already had coverage — had ZERO negative-fixture coverage. Needs
+  # egress.enabled = true for the guard to fire at all (unlike bastion's
+  # guard, which fires under valid.yaml's default bastion.enabled = true);
+  # based on egress-enabled.yaml, not valid.yaml, to keep the diff isolated.
+  # violates: egress.enabled requires a subnet named exactly "AzureFirewallSubnet"
+  # in network.subnets (B-05, DL-1).
+  command = plan
+  variables {
+    input_file = "tests/data/bad-firewallsubnet-renamed.yaml"
+  }
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
 run "bad_backend_pg_fails" {
   # violates: backend.type must be azurerm or local (B-08, DL-T2)
   command = plan
