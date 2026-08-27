@@ -68,7 +68,7 @@ audit missed — tracked as R-22..R-25. Total action items: 14 (not the original
 See R-06's row in the backlog tracker for the full finding.
 
 **Gate — do not resume Epic I at I-03 or later until this line says Done:**
-Status: **In Progress** (14/15 action items Done as of 2026-08-26 — R-01 through R-10 and R-22 through R-25 all fixed and adversarial-review PASSed. Remaining: **R-26**, a mutation-test methodology gap the operator caught while reviewing R-25's closeout — several earlier items' "confirmed everything else stayed green" claims relied on `terraform test` skip status as if it were proof, when a skip means a run was never executed at all. See R-26's row for the full list of affected items and the redo plan.).
+Status: **Done** (15/15 action items Done as of 2026-08-26 — R-01 through R-10, R-22 through R-25, and R-26 all fixed/redone and adversarial-review PASSed. R-26 (the mutation-test skip-artifact methodology gap) re-verified all 22 previously-at-risk guard isolation proofs individually with a skip-immune technique; zero contamination found. Epic-A-I-fixes is fully closed; `/next` may resume Epic I at I-03.).
 
 ## Scope boundary
 Stay in this folder. **Do NOT** read from or write to `../pulumi-based-code/` or `../prd-and-tracker-files/pulumi/` — that is a separate, parallel session. The optional cross-tool comparison lives in `../prd-and-tracker-files/COMPARISON.md` and is not needed here.
