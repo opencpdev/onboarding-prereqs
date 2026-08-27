@@ -287,8 +287,15 @@ check "aks_apiserver_subnet_size" {
     # /28 is Azure's hard MINIMUM for API Server VNet Integration — warn (not
     # block) when the configured subnet sits at or below that floor, since it
     # leaves no headroom to grow.
-    condition     = !try(local.aks.enabled, false) || local.aks_apiserver_subnet_prefix_len == null || local.aks_apiserver_subnet_prefix_len < 28
-    error_message = "aks.apiServerSubnet (${try(local.aks.apiServerSubnet, "")}, /${try(local.aks_apiserver_subnet_prefix_len, "?")}) is at or below Azure's hard minimum (/28) for API Server VNet Integration — consider a larger prefix (e.g. /27) if address space allows."
+    condition = !try(local.aks.enabled, false) || local.aks_apiserver_subnet_prefix_len == null || local.aks_apiserver_subnet_prefix_len < 28
+    # R-04 (Epic-A-I-fixes) discovery: error_message is evaluated regardless
+    # of whether the assert condition passes or fails, so `try(...)` alone
+    # does NOT protect against a null value reaching the "/${...}" template —
+    # null-in-a-template is a hard evaluation error, not a caught exception.
+    # This only ever surfaced once a fixture left apiServerSubnet pointing at
+    # a nonexistent subnet (prefix_len = null); every prior fixture happened
+    # to leave it resolvable. Explicit null-to-string coalesce fixes it.
+    error_message = "aks.apiServerSubnet (${try(local.aks.apiServerSubnet, "")}, /${local.aks_apiserver_subnet_prefix_len != null ? tostring(local.aks_apiserver_subnet_prefix_len) : "?"}) is at or below Azure's hard minimum (/28) for API Server VNet Integration — consider a larger prefix (e.g. /27) if address space allows."
   }
 }
 

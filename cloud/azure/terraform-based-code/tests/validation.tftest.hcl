@@ -170,6 +170,58 @@ run "bad_dnsserviceip_out_of_range_fails" {
   expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
 }
 
+run "bad_nodesubnet_missing_fails" {
+  # R-04 (Epic-A-I-fixes, fixes B-06): the aks.nodeSubnet cross-reference
+  # precondition existed since B-06 but had ZERO negative-test coverage —
+  # proven via mutation testing in the retrospective audit (disable the
+  # guard, full suite stays green).
+  # violates: aks.nodeSubnet must reference an existing entry in
+  # network.subnets (B-06).
+  command = plan
+  variables {
+    input_file = "tests/data/bad-nodesubnet-missing.yaml"
+  }
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+run "bad_apiserversubnet_missing_fails" {
+  # R-04 (Epic-A-I-fixes, fixes B-06): the aks.apiServerSubnet cross-reference
+  # precondition (non-empty case) had ZERO negative-test coverage.
+  # violates: aks.apiServerSubnet, when not "", must reference an existing
+  # entry in network.subnets (B-06).
+  #
+  # Unlike every other fixture in this file, this one does NOT also trigger
+  # the /28 apiserver-subnet-size advisory: that check derives the subnet's
+  # prefix length by looking apiServerSubnet up in subnet_cidrs (locals.tf),
+  # which is null here precisely because the reference doesn't resolve — the
+  # check correctly has no size to warn about. This also caught a real,
+  # previously-dormant bug: the check's error_message used to interpolate
+  # that null value directly into a string template, which is a hard
+  # Terraform evaluation error (not a caught one, try() doesn't help) rather
+  # than a soft advisory — fixed in validation.tf with an explicit
+  # null-to-string coalesce. It never surfaced before because no prior
+  # fixture left apiServerSubnet unresolvable.
+  command = plan
+  variables {
+    input_file = "tests/data/bad-apiserversubnet-missing.yaml"
+  }
+  expect_failures = [terraform_data.validation]
+}
+
+run "bad_dnsresolver_subnet_missing_fails" {
+  # R-04 (Epic-A-I-fixes, fixes B-06): the dnsResolver.inboundSubnet
+  # cross-reference precondition had ZERO negative-test coverage (it can
+  # only fire when dnsResolver.enabled = true, which every prior fixture
+  # left false).
+  # violates: dnsResolver.enabled requires dnsResolver.inboundSubnet to
+  # reference an existing network.subnets entry (B-06, DL-9).
+  command = plan
+  variables {
+    input_file = "tests/data/bad-dnsresolver-subnet-missing.yaml"
+  }
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
 run "bad_sshkey_unreadable_fails" {
   # R-02 (Epic-A-I-fixes, fixes B-08): the sshPublicKeyPath-readable
   # precondition (validation.tf, the fileexists(pathexpand(...)) check) has
