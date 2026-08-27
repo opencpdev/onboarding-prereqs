@@ -61,8 +61,14 @@ Full report: `synthesis.md` (gitignored). Backlog tracker:
 `reviewer-agent-first-synthesis-items-tracker.md`. Work it with
 `/next-backlog-v1-items`.
 
+**Scope grew mid-backlog (2026-08-26):** R-06's own re-verification work (rigorously
+mutation-testing every precondition in `validation.tf`, not just the ones the
+original audit flagged) surfaced 4 MORE genuinely-uncovered gaps the original
+audit missed — tracked as R-22..R-25. Total action items: 14 (not the original 10).
+See R-06's row in the backlog tracker for the full finding.
+
 **Gate — do not resume Epic I at I-03 or later until this line says Done:**
-Status: **In Progress** (5/10 action items Done as of 2026-08-26 — R-01, R-02, R-03, R-04, R-05 fixed).
+Status: **In Progress** (6/14 action items Done as of 2026-08-26 — R-01, R-02, R-03, R-04, R-05, R-06 fixed).
 
 ## Scope boundary
 Stay in this folder. **Do NOT** read from or write to `../pulumi-based-code/` or `../prd-and-tracker-files/pulumi/` — that is a separate, parallel session. The optional cross-tool comparison lives in `../prd-and-tracker-files/COMPARISON.md` and is not needed here.
