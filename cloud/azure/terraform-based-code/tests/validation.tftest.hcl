@@ -40,6 +40,41 @@ run "minimal_plans_clean" {
   expect_failures = [check.aks_apiserver_subnet_size]
 }
 
+run "outbound_type_is_loadbalancer_when_egress_disabled" {
+  # R-05 (Epic-A-I-fixes, fixes B-02): local.outbound_type (locals.tf) had
+  # ZERO test coverage in either direction — proven via mutation testing in
+  # the retrospective audit (invert the ternary, full suite stays green,
+  # because nothing reads or asserts on this local yet: I-03 hasn't wired it
+  # into the aks module's network_profile). `terraform test` assertions can
+  # reference a root-module local directly (confirmed empirically), so no
+  # new fixture or module wiring is needed to close this gap.
+  command = plan
+  variables {
+    input_file = "tests/data/valid.yaml"
+  }
+  expect_failures = [check.aks_apiserver_subnet_size]
+  assert {
+    condition     = local.outbound_type == "loadBalancer"
+    error_message = "local.outbound_type must be loadBalancer when egress.enabled is false"
+  }
+}
+
+run "outbound_type_is_userdefinedrouting_when_egress_enabled" {
+  # R-05 (Epic-A-I-fixes, fixes B-02): the other half of the same coverage
+  # gap — uses a new positive fixture (egress-enabled.yaml, a copy of
+  # valid.yaml with only egress.enabled flipped to true; every required
+  # egress.* key is already present in valid.yaml so this plans cleanly).
+  command = plan
+  variables {
+    input_file = "tests/data/egress-enabled.yaml"
+  }
+  expect_failures = [check.aks_apiserver_subnet_size]
+  assert {
+    condition     = local.outbound_type == "userDefinedRouting"
+    error_message = "local.outbound_type must be userDefinedRouting when egress.enabled is true"
+  }
+}
+
 run "missing_input_file_fails" {
   # violates: var.input_file must exist/be readable (B-08)
   command = plan
