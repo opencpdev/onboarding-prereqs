@@ -1,0 +1,106 @@
+# =============================================================================
+# tests/root_egress_dispatch.tftest.hcl — R-10 (Epic-A-I-fixes, optional,
+# fixes H-06): the egress-enabled root-level WIRING (main.tf's
+# `firewall_subnet_id = try(module.network[0].subnet_ids["AzureFirewallSubnet"],
+# null)` and the `associate_subnet_ids` for-map keyed off
+# `egress.associateSubnets`) was previously only mitigated by a validation.tf
+# precondition (AzureFirewallSubnet must exist when egress.enabled) — no test
+# proved the ACTUAL ids reaching the egress module's resources are the real,
+# correctly-keyed subnet ids from the network module, as opposed to e.g. a
+# swapped/null/stale value. modules/egress's own tests (egress.tftest.hcl,
+# egress_associations.tftest.hcl) test the module in isolation with
+# hand-supplied ids — they can't catch a root-level wiring bug (wrong key,
+# wrong module reference, etc.).
+#
+# Deliberately its own file (only 1 run) — H-05's lesson: override_resource
+# stops reliably taking effect past the first few runs sharing a file.
+#
+# Forward-looking note (adversarial review, R-10): the override_resource set
+# below is minimal-and-sufficient ONLY because bastion/access are still
+# empty stub modules (Epic J/K) and aks (Epic I) hasn't yet reached I-03/I-04
+# (network_profile, private-cluster VNet integration consuming
+# apiServerSubnet). Once those land, this fixture's other enabled levels may
+# start needing their own overrides (e.g. AzureBastionSubnet,
+# opencp-dev-snet-apiserver) — if this test starts failing for reasons
+# unrelated to egress wiring, that's likely why.
+# =============================================================================
+
+mock_provider "azurerm" {}
+
+run "egress_enabled_wiring_resolves_to_real_network_subnet_ids" {
+  # tests/data/egress-enabled.yaml (from R-05): valid.yaml with only
+  # egress.enabled flipped to true; associateSubnets = [nodepool1, nodepool2].
+  # Uses apply — the ids under test are all Optional+Computed.
+  command = apply
+
+  # Chained cross-module ids need override_resource here, same root cause as
+  # H-03/R-07: mock_provider's default random-string id for a computed
+  # attribute isn't a real Azure resource-id shape, and azurerm_firewall's
+  # ip_configuration.subnet_id / azurerm_subnet_route_table_association's
+  # subnet_id both do client-side ID-format validation on whatever id they
+  # receive.
+  override_resource {
+    target = module.network[0].azurerm_virtual_network.this
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet"
+    }
+  }
+
+  override_resource {
+    target = module.network[0].azurerm_subnet.this["AzureFirewallSubnet"]
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/AzureFirewallSubnet"
+    }
+  }
+
+  override_resource {
+    target = module.network[0].azurerm_subnet.this["opencp-dev-aks-nodepool1"]
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
+    }
+  }
+
+  override_resource {
+    target = module.network[0].azurerm_subnet.this["opencp-dev-aks-nodepool2"]
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool2"
+    }
+  }
+
+  override_resource {
+    target = module.egress[0].azurerm_public_ip.firewall
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/publicIPAddresses/opencp-dev-fw-pip"
+    }
+  }
+
+  override_resource {
+    target = module.egress[0].azurerm_route_table.this
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/routeTables/opencp-dev-rt-egress"
+    }
+  }
+
+  variables {
+    input_file = "tests/data/egress-enabled.yaml"
+  }
+
+  assert {
+    condition     = module.egress[0].firewall_subnet_id == module.network[0].subnet_ids["AzureFirewallSubnet"]
+    error_message = "firewall_subnet_id wiring must resolve to the REAL AzureFirewallSubnet id from module.network, not a stale/wrong/null value"
+  }
+
+  assert {
+    condition     = module.egress[0].associated_subnet_ids["opencp-dev-aks-nodepool1"] == module.network[0].subnet_ids["opencp-dev-aks-nodepool1"]
+    error_message = "associate_subnet_ids wiring must resolve 'opencp-dev-aks-nodepool1' to its own real subnet id, not a swapped/null value"
+  }
+
+  assert {
+    condition     = module.egress[0].associated_subnet_ids["opencp-dev-aks-nodepool2"] == module.network[0].subnet_ids["opencp-dev-aks-nodepool2"]
+    error_message = "associate_subnet_ids wiring must resolve 'opencp-dev-aks-nodepool2' to its own real subnet id, not swapped with nodepool1's — proves the for-map isn't hardcoded/swapped"
+  }
+
+  # + the same expected /28 advisory as every other valid.yaml-derived
+  # fixture — its apiServerSubnet is deliberately /28 (Azure's minimum).
+  expect_failures = [check.aks_apiserver_subnet_size]
+}
