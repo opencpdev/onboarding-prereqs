@@ -1,0 +1,159 @@
+# =============================================================================
+# tests/root_dispatch.tftest.hcl — R-07 (Epic-A-I-fixes, fixes E-01/E-02):
+# root-level count-dispatch (`count = enabled ? 1 : 0`, main.tf) was proven
+# for only 1 of 7 modules (egress, via tests/egress_dispatch.tftest.hcl) —
+# network/identity/aks/bastion/access/remote_dns had NO root-level test at
+# all; a fully broken count-gate for any of them would have gone undetected.
+#
+# Correction (adversarial review, round 1): this file originally claimed
+# bastion/access/remote_dns couldn't be tested this way because their
+# modules are still Epic J/K/L placeholders with zero real resources. That
+# claim was FALSE and disproven by the reviewer via its own mutation test:
+# modules/{bastion,access,remote_dns}/outputs.tf all return literal MOCK
+# string outputs (e.g. "MOCK-bastion_id") even with zero resources —
+# outputs.tf's own root-level `try(module.X[0].output, null)` wrapper still
+# genuinely suppresses those literals to null when the module's count is 0,
+# so the dispatch gate for all 7 modules is fully testable today, with zero
+# override_resource complexity (literal strings, not computed provider ids).
+# All 7 are now covered below.
+#
+# Same angle as egress_dispatch.tftest.hcl: this tests the ROOT config's
+# dispatch (module count + outputs.tf's try(...) null-safety), not the
+# modules themselves — those already have their own thorough per-module
+# test suites (network.tftest.hcl, identity.tftest.hcl, aks.tftest.hcl).
+# =============================================================================
+
+mock_provider "azurerm" {}
+
+run "all_levels_disabled_produces_null_outputs_everywhere" {
+  # tests/data/all-levels-disabled.yaml: every one of the 7 top-level
+  # `enabled` flags is false. Plan-only is enough — a disabled module's
+  # output is a definite `null`, not a computed value needing apply/mocking.
+  # No check.aks_apiserver_subnet_size advisory expected here (unlike every
+  # other fixture in this suite): that check's own guard is `!aks.enabled ||
+  # ...`, trivially satisfied when aks.enabled=false.
+  command = plan
+
+  variables {
+    input_file = "tests/data/all-levels-disabled.yaml"
+  }
+
+  assert {
+    condition     = output.rg_name == null && output.vnet_id == null && output.subnet_ids == null
+    error_message = "network.enabled=false must not produce any network outputs"
+  }
+
+  assert {
+    condition     = output.cp_uami_id == null && output.cp_uami_principal_id == null && output.cp_uami_client_id == null && output.kubelet_uami_id == null && output.kubelet_uami_principal_id == null && output.kubelet_uami_client_id == null
+    error_message = "identity.enabled=false must not produce any identity outputs"
+  }
+
+  assert {
+    condition     = output.cluster_id == null && output.private_fqdn == null && output.oidc_issuer_url == null
+    error_message = "aks.enabled=false must not produce any aks outputs"
+  }
+
+  assert {
+    condition     = output.bastion_id == null
+    error_message = "bastion.enabled=false must not produce a bastion_id output"
+  }
+
+  assert {
+    condition     = output.rbac_assignment_ids == null
+    error_message = "access.enabled=false must not produce an rbac_assignment_ids output"
+  }
+
+  assert {
+    condition     = output.resolver_id == null && output.inbound_private_ip == null
+    error_message = "dnsResolver.enabled=false must not produce any remote_dns outputs"
+  }
+}
+
+run "all_levels_enabled_produces_real_outputs" {
+  # tests/data/valid.yaml: network/identity/aks/bastion/access all enabled
+  # (dnsResolver is off in valid.yaml — covered separately below since it
+  # needs its own fixture). Uses apply — network/identity/aks's outputs are
+  # Optional+Computed (real resource ids), unknown at plan time even under
+  # mock_provider (learned in F-04/G-03/I-02); bastion/access's MOCK string
+  # outputs don't strictly need apply, but sharing one run with the others
+  # is simpler than splitting them out.
+  #
+  # Chained cross-module ids need override_resource here: mock_provider's
+  # default random-string id for a computed attribute isn't a real Azure
+  # resource-id shape, and downstream resources that consume it across a
+  # module boundary (identity's role assignment scope = network's vnet_id;
+  # aks's default_node_pool.vnet_subnet_id = network's subnet id) hit
+  # azurerm's client-side ID-format parser, same root cause as H-03. Safe
+  # to use here (only the 2nd run in this file — well inside the "works for
+  # the first few runs per file" window from the H-05 cross-run bug).
+  command = apply
+
+  override_resource {
+    target = module.network[0].azurerm_virtual_network.this
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet"
+    }
+  }
+
+  override_resource {
+    target = module.network[0].azurerm_subnet.this["opencp-dev-aks-nodepool1"]
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
+    }
+  }
+
+  variables {
+    input_file = "tests/data/valid.yaml"
+  }
+
+  assert {
+    condition     = output.rg_name != null && output.vnet_id != null && output.subnet_ids != null
+    error_message = "network.enabled=true must produce real network outputs"
+  }
+
+  assert {
+    condition     = output.cp_uami_id != null && output.cp_uami_principal_id != null && output.cp_uami_client_id != null && output.kubelet_uami_id != null && output.kubelet_uami_principal_id != null && output.kubelet_uami_client_id != null
+    error_message = "identity.enabled=true must produce real identity outputs"
+  }
+
+  assert {
+    condition     = output.cluster_id != null && output.private_fqdn != null && output.oidc_issuer_url != null
+    error_message = "aks.enabled=true must produce real aks outputs"
+  }
+
+  assert {
+    condition     = output.bastion_id != null
+    error_message = "bastion.enabled=true must produce a real bastion_id output"
+  }
+
+  assert {
+    condition     = output.rbac_assignment_ids != null
+    error_message = "access.enabled=true must produce a real rbac_assignment_ids output"
+  }
+
+  # + the same expected /28 advisory as every other valid.yaml-derived run —
+  # its apiServerSubnet is deliberately /28 (Azure's documented minimum).
+  expect_failures = [check.aks_apiserver_subnet_size]
+}
+
+run "dnsresolver_enabled_produces_real_outputs" {
+  # tests/data/dnsresolver-enabled.yaml: copy of valid.yaml with only
+  # dnsResolver.enabled flipped to true (every other level unchanged from
+  # valid.yaml, including its already-correct inboundSubnet reference).
+  # remote_dns's outputs are literal MOCK strings (modules/remote_dns/
+  # outputs.tf), not computed provider ids, so plan-only is enough — no
+  # apply/override_resource needed for this one.
+  command = plan
+
+  variables {
+    input_file = "tests/data/dnsresolver-enabled.yaml"
+  }
+
+  assert {
+    condition     = output.resolver_id != null && output.inbound_private_ip != null
+    error_message = "dnsResolver.enabled=true must produce real remote_dns outputs"
+  }
+
+  # + the same expected /28 advisory as every other valid.yaml-derived run.
+  expect_failures = [check.aks_apiserver_subnet_size]
+}
