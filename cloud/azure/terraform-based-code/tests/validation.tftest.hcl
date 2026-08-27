@@ -117,6 +117,89 @@ run "bad_missing_identity_fails" {
   expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
 }
 
+run "bad_config_missing_location_fails" {
+  # R-22 (Epic-A-I-fixes, fixes B-03): the config.* required-keys
+  # precondition existed since B-03 but had ZERO negative-test coverage of
+  # its own — proven via bulk mutation testing in R-06 (stub 12 preconditions
+  # including this one, full suite stayed green).
+  # violates: config.{prefix,location,subscriptionId,resourceGroup,
+  # sshPublicKeyPath} are all required (B-03).
+  command = plan
+  variables {
+    input_file = "tests/data/bad-config-missing-location.yaml"
+  }
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+run "bad_network_missing_vnetname_fails" {
+  # R-22 (Epic-A-I-fixes, fixes B-03): network.enabled's required-keys
+  # precondition had ZERO negative-test coverage.
+  # violates: network.enabled requires network.vnet.name (B-03).
+  command = plan
+  variables {
+    input_file = "tests/data/bad-network-missing-vnetname.yaml"
+  }
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+run "bad_egress_missing_firewallname_fails" {
+  # R-22 (Epic-A-I-fixes, fixes B-03): egress.enabled's required-keys
+  # precondition had ZERO negative-test coverage (every prior fixture left
+  # egress.enabled=false, so this precondition never got a chance to fire).
+  # violates: egress.enabled requires firewallName (B-03).
+  command = plan
+  variables {
+    input_file = "tests/data/bad-egress-missing-firewallname.yaml"
+  }
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+run "bad_aks_missing_dnsprefix_fails" {
+  # R-22 (Epic-A-I-fixes, fixes B-03): aks.enabled's required-keys
+  # precondition had ZERO negative-test coverage.
+  # violates: aks.enabled requires dnsPrefix (B-03).
+  command = plan
+  variables {
+    input_file = "tests/data/bad-aks-missing-dnsprefix.yaml"
+  }
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+run "bad_bastion_missing_sku_fails" {
+  # R-22 (Epic-A-I-fixes, fixes B-03): bastion.enabled's required-keys
+  # precondition had ZERO negative-test coverage.
+  # violates: bastion.enabled requires sku (B-03).
+  command = plan
+  variables {
+    input_file = "tests/data/bad-bastion-missing-sku.yaml"
+  }
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+run "bad_access_empty_rbac_fails" {
+  # R-22 (Epic-A-I-fixes, fixes B-03): access.enabled's required-keys
+  # precondition had ZERO negative-test coverage.
+  # violates: access.enabled requires a non-empty aksRbacRoleAssignments (B-03).
+  command = plan
+  variables {
+    input_file = "tests/data/bad-access-empty-rbac.yaml"
+  }
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+run "bad_dnsresolver_missing_inboundendpointname_fails" {
+  # R-22 (Epic-A-I-fixes, fixes B-03): dnsResolver.enabled's required-keys
+  # precondition had ZERO negative-test coverage (distinct from R-04's
+  # dnsResolver.inboundSubnet CROSS-REFERENCE test — this is the separate
+  # "are the required keys present at all" precondition, B-03 not B-06).
+  # violates: dnsResolver.enabled requires inboundEndpointName (B-03).
+  command = plan
+  variables {
+    input_file = "tests/data/bad-dnsresolver-missing-inboundendpointname.yaml"
+  }
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
 run "bad_reserved_renamed_fails" {
   # violates: reserved subnet name AzureBastionSubnet must appear verbatim (B-05, DL-1)
   command = plan
