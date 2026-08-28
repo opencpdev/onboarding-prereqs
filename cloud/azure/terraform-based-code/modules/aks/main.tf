@@ -140,4 +140,13 @@ resource "azurerm_kubernetes_cluster" "this" {
     for_each = var.azure_monitor_metrics_enabled ? [1] : []
     content {}
   }
+
+  # I-10: R-3 provider-drift note — PRD §8.4 names these
+  # "automatic_channel_upgrade"/"node_os_channel_upgrade"; empirically
+  # verified against the pinned azurerm 4.81.0 schema that neither attribute
+  # exists under those names — the real names swap the word order. Both are
+  # genuinely optional (adversarial-review correction: null passes through
+  # cleanly to Azure's own default of no automatic channel, not an error).
+  automatic_upgrade_channel = var.upgrade_channel
+  node_os_upgrade_channel   = var.node_os_upgrade_channel
 }

@@ -136,6 +136,9 @@ module "aks" {
   monitoring_enabled            = try(local.aks.addons.monitoring, false)
   log_analytics_workspace_id    = try(local.aks.addons.logAnalyticsWorkspaceId, null)
   azure_monitor_metrics_enabled = try(local.aks.addons.azureMonitorMetrics, false)
+
+  upgrade_channel         = try(local.aks.upgradeChannel, null)
+  node_os_upgrade_channel = try(local.aks.nodeOsUpgradeChannel, null)
 }
 
 module "bastion" {

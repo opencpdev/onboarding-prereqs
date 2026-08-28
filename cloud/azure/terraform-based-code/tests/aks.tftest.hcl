@@ -38,6 +38,8 @@ run "cluster_skeleton_has_dns_prefix_version_sku_tier" {
     workload_identity_enabled = true
     admin_username            = "azureuser"
     ssh_public_key            = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYKEYFORTESTFIXTURESONLYDONOTUSE00 dummy-test-key@opencp-dev-tests"
+    upgrade_channel           = "stable"
+    node_os_upgrade_channel   = "NodeImage"
   }
 
   assert {
@@ -95,6 +97,8 @@ run "default_node_pool_references_node_subnet_and_autoscaler" {
     workload_identity_enabled = true
     admin_username            = "azureuser"
     ssh_public_key            = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYKEYFORTESTFIXTURESONLYDONOTUSE00 dummy-test-key@opencp-dev-tests"
+    upgrade_channel           = "stable"
+    node_os_upgrade_channel   = "NodeImage"
   }
 
   assert {
@@ -166,6 +170,8 @@ run "network_profile_overlay_cilium_cidrs_outbound_type" {
     workload_identity_enabled = true
     admin_username            = "azureuser"
     ssh_public_key            = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYKEYFORTESTFIXTURESONLYDONOTUSE00 dummy-test-key@opencp-dev-tests"
+    upgrade_channel           = "stable"
+    node_os_upgrade_channel   = "NodeImage"
   }
 
   assert {
@@ -244,6 +250,8 @@ run "network_profile_plugin_fields_read_var_not_hardcoded" {
     workload_identity_enabled = true
     admin_username            = "azureuser"
     ssh_public_key            = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYKEYFORTESTFIXTURESONLYDONOTUSE00 dummy-test-key@opencp-dev-tests"
+    upgrade_channel           = "stable"
+    node_os_upgrade_channel   = "NodeImage"
   }
 
   assert {
@@ -301,6 +309,8 @@ run "default_node_pool_autoscaling_disabled_nulls_min_max" {
     workload_identity_enabled = true
     admin_username            = "azureuser"
     ssh_public_key            = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYKEYFORTESTFIXTURESONLYDONOTUSE00 dummy-test-key@opencp-dev-tests"
+    upgrade_channel           = "stable"
+    node_os_upgrade_channel   = "NodeImage"
   }
 
   assert {
@@ -348,6 +358,8 @@ run "private_cluster_system_dns_and_vnet_integration_when_apiserver_subnet_set" 
     workload_identity_enabled = true
     admin_username            = "azureuser"
     ssh_public_key            = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYKEYFORTESTFIXTURESONLYDONOTUSE00 dummy-test-key@opencp-dev-tests"
+    upgrade_channel           = "stable"
+    node_os_upgrade_channel   = "NodeImage"
     apiserver_subnet_id       = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-snet-apiserver"
   }
 
@@ -409,6 +421,8 @@ run "vnet_integration_skipped_when_apiserver_subnet_empty" {
     workload_identity_enabled = true
     admin_username            = "azureuser"
     ssh_public_key            = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYKEYFORTESTFIXTURESONLYDONOTUSE00 dummy-test-key@opencp-dev-tests"
+    upgrade_channel           = "stable"
+    node_os_upgrade_channel   = "NodeImage"
     apiserver_subnet_id       = null
   }
 
@@ -462,6 +476,8 @@ run "aad_rbac_managed_with_admin_groups" {
     workload_identity_enabled = true
     admin_username            = "azureuser"
     ssh_public_key            = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYKEYFORTESTFIXTURESONLYDONOTUSE00 dummy-test-key@opencp-dev-tests"
+    upgrade_channel           = "stable"
+    node_os_upgrade_channel   = "NodeImage"
     enable_azure_rbac         = true
     admin_group_object_ids    = ["11111111-1111-1111-1111-111111111111"]
   }
@@ -512,6 +528,8 @@ run "aad_rbac_disabled_when_config_says_false" {
     workload_identity_enabled = true
     admin_username            = "azureuser"
     ssh_public_key            = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYKEYFORTESTFIXTURESONLYDONOTUSE00 dummy-test-key@opencp-dev-tests"
+    upgrade_channel           = "stable"
+    node_os_upgrade_channel   = "NodeImage"
     enable_azure_rbac         = false
     admin_group_object_ids    = []
   }
@@ -563,6 +581,8 @@ run "identity_is_user_assigned_with_control_plane_and_kubelet_uami" {
     workload_identity_enabled = true
     admin_username            = "azureuser"
     ssh_public_key            = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYKEYFORTESTFIXTURESONLYDONOTUSE00 dummy-test-key@opencp-dev-tests"
+    upgrade_channel           = "stable"
+    node_os_upgrade_channel   = "NodeImage"
   }
 
   assert {
@@ -625,6 +645,8 @@ run "local_account_oidc_and_workload_identity_all_enabled" {
     workload_identity_enabled = true
     admin_username            = "azureuser"
     ssh_public_key            = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYKEYFORTESTFIXTURESONLYDONOTUSE00 dummy-test-key@opencp-dev-tests"
+    upgrade_channel           = "stable"
+    node_os_upgrade_channel   = "NodeImage"
   }
 
   assert {
@@ -677,6 +699,8 @@ run "local_account_oidc_and_workload_identity_read_var_not_hardcoded" {
     workload_identity_enabled = false
     admin_username            = "azureuser"
     ssh_public_key            = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYKEYFORTESTFIXTURESONLYDONOTUSE00 dummy-test-key@opencp-dev-tests"
+    upgrade_channel           = "stable"
+    node_os_upgrade_channel   = "NodeImage"
   }
 
   assert {
@@ -734,6 +758,8 @@ run "linux_profile_carries_admin_username_and_ssh_key" {
     workload_identity_enabled = true
     admin_username            = "opencp-node-admin"
     ssh_public_key            = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5NOT-THE-DEFAULT-KEY opencp-non-default-test-key"
+    upgrade_channel           = "stable"
+    node_os_upgrade_channel   = "NodeImage"
   }
 
   assert {
@@ -779,6 +805,8 @@ run "addons_emit_oms_agent_and_monitor_metrics_when_enabled" {
     kubelet_uami_client_id        = "11111111-1111-1111-1111-111111111111"
     kubelet_uami_object_id        = "22222222-2222-2222-2222-222222222222"
     ssh_public_key                = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYKEYFORTESTFIXTURESONLYDONOTUSE00 dummy-test-key@opencp-dev-tests"
+    upgrade_channel               = "stable"
+    node_os_upgrade_channel       = "NodeImage"
     monitoring_enabled            = true
     log_analytics_workspace_id    = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.OperationalInsights/workspaces/opencp-dev-law"
     azure_monitor_metrics_enabled = true
@@ -826,6 +854,8 @@ run "oms_agent_absent_without_workspace_id" {
     kubelet_uami_client_id     = "33333333-3333-3333-3333-333333333333"
     kubelet_uami_object_id     = "44444444-4444-4444-4444-444444444444"
     ssh_public_key             = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYKEYFORTESTFIXTURESONLYDONOTUSE00 dummy-test-key@opencp-dev-tests"
+    upgrade_channel            = "stable"
+    node_os_upgrade_channel    = "NodeImage"
     monitoring_enabled         = true
     log_analytics_workspace_id = null
   }
@@ -866,6 +896,8 @@ run "monitor_metrics_toggles_independently_of_oms_agent" {
     kubelet_uami_client_id        = "55555555-5555-5555-5555-555555555555"
     kubelet_uami_object_id        = "66666666-6666-6666-6666-666666666666"
     ssh_public_key                = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYKEYFORTESTFIXTURESONLYDONOTUSE00 dummy-test-key@opencp-dev-tests"
+    upgrade_channel               = "stable"
+    node_os_upgrade_channel       = "NodeImage"
     monitoring_enabled            = false
     azure_monitor_metrics_enabled = true
   }
@@ -878,5 +910,150 @@ run "monitor_metrics_toggles_independently_of_oms_agent" {
   assert {
     condition     = length(azurerm_kubernetes_cluster.this.monitor_metrics) == 1
     error_message = "monitor_metrics must still be present when var.azure_monitor_metrics_enabled = true, independent of oms_agent"
+  }
+}
+
+run "upgrade_channels_carry_config_values" {
+  # I-10: written BEFORE automatic_upgrade_channel/node_os_upgrade_channel
+  # exist on the resource — expected red first. R-3 provider-drift note:
+  # PRD §8.4 names these "automatic_channel_upgrade"/"node_os_channel_upgrade"
+  # — empirically verified against the pinned azurerm 4.81.0 schema that the
+  # real names swap the word order: "automatic_upgrade_channel"/
+  # "node_os_upgrade_channel". Neither attribute exists under PRD's stated
+  # name at all (confirmed via terraform providers schema -json).
+  command = plan
+
+  module {
+    source = "./modules/aks"
+  }
+
+  variables {
+    resource_group_name     = "opencp-dev-control-plane-opencp"
+    location                = "westus2"
+    cluster_name            = "opencp-dev-aks"
+    dns_prefix              = "opencp-dev-aks"
+    kubernetes_version      = "1.36.2"
+    node_vm_size            = "Standard_D4s_v7"
+    node_count              = 3
+    zones                   = ["1", "2", "3"]
+    max_pods                = 250
+    node_subnet_id          = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
+    pod_cidr                = "172.16.0.0/13"
+    service_cidr            = "172.24.0.0/14"
+    dns_service_ip          = "172.24.0.10"
+    outbound_type           = "loadBalancer"
+    control_plane_uami_id   = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
+    kubelet_uami_id         = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
+    kubelet_uami_client_id  = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+    kubelet_uami_object_id  = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+    ssh_public_key          = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYKEYFORTESTFIXTURESONLYDONOTUSE00 dummy-test-key@opencp-dev-tests"
+    upgrade_channel         = "stable"
+    node_os_upgrade_channel = "NodeImage"
+  }
+
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.automatic_upgrade_channel == "stable"
+    error_message = "automatic_upgrade_channel must equal var.upgrade_channel"
+  }
+
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.node_os_upgrade_channel == "NodeImage"
+    error_message = "node_os_upgrade_channel must equal var.node_os_upgrade_channel"
+  }
+}
+
+run "upgrade_channels_read_var_not_hardcoded" {
+  # I-10, R-01 lesson: a same-as-default (stable/NodeImage) test alone can't
+  # distinguish "reads config" from "hardcoded to PRD's example values" —
+  # supplies different, still-valid azurerm enum values to prove genuine
+  # wiring.
+  command = plan
+
+  module {
+    source = "./modules/aks"
+  }
+
+  variables {
+    resource_group_name     = "opencp-dev-control-plane-opencp"
+    location                = "westus2"
+    cluster_name            = "opencp-dev-aks"
+    dns_prefix              = "opencp-dev-aks"
+    kubernetes_version      = "1.36.2"
+    node_vm_size            = "Standard_D4s_v7"
+    node_count              = 3
+    zones                   = ["1", "2", "3"]
+    max_pods                = 250
+    node_subnet_id          = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
+    pod_cidr                = "172.16.0.0/13"
+    service_cidr            = "172.24.0.0/14"
+    dns_service_ip          = "172.24.0.10"
+    outbound_type           = "loadBalancer"
+    control_plane_uami_id   = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
+    kubelet_uami_id         = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
+    kubelet_uami_client_id  = "cccccccc-cccc-cccc-cccc-cccccccccccc"
+    kubelet_uami_object_id  = "dddddddd-dddd-dddd-dddd-dddddddddddd"
+    ssh_public_key          = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYKEYFORTESTFIXTURESONLYDONOTUSE00 dummy-test-key@opencp-dev-tests"
+    upgrade_channel         = "rapid"
+    node_os_upgrade_channel = "Unmanaged"
+  }
+
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.automatic_upgrade_channel == "rapid"
+    error_message = "automatic_upgrade_channel must reflect a non-default var.upgrade_channel, not always emit \"stable\""
+  }
+
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.node_os_upgrade_channel == "Unmanaged"
+    error_message = "node_os_upgrade_channel must reflect a non-default var.node_os_upgrade_channel, not always emit \"NodeImage\""
+  }
+}
+
+run "upgrade_channels_null_when_config_omits_them" {
+  # I-10, adversarial-review finding: both channels are genuinely OPTIONAL
+  # in the config schema (inputs/schema.cue) and in azurerm's own schema —
+  # they were wrongly treated as required-with-no-default, which silently
+  # produced no channel at all for any real config that legitimately omits
+  # them (zero diagnostic). Variables now default to null; this run omits
+  # both entirely (relying on the defaults) to prove null passes through
+  # cleanly rather than erroring, mirroring the established
+  # vnet_integration_skipped_when_apiserver_subnet_empty /
+  # oms_agent_absent_without_workspace_id soft-disable pattern.
+  command = plan
+
+  module {
+    source = "./modules/aks"
+  }
+
+  variables {
+    resource_group_name    = "opencp-dev-control-plane-opencp"
+    location               = "westus2"
+    cluster_name           = "opencp-dev-aks"
+    dns_prefix             = "opencp-dev-aks"
+    kubernetes_version     = "1.36.2"
+    node_vm_size           = "Standard_D4s_v7"
+    node_count             = 3
+    zones                  = ["1", "2", "3"]
+    max_pods               = 250
+    node_subnet_id         = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
+    pod_cidr               = "172.16.0.0/13"
+    service_cidr           = "172.24.0.0/14"
+    dns_service_ip         = "172.24.0.10"
+    outbound_type          = "loadBalancer"
+    control_plane_uami_id  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
+    kubelet_uami_id        = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
+    kubelet_uami_client_id = "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"
+    kubelet_uami_object_id = "ffffffff-ffff-ffff-ffff-ffffffffffff"
+    ssh_public_key         = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYKEYFORTESTFIXTURESONLYDONOTUSE00 dummy-test-key@opencp-dev-tests"
+    # upgrade_channel / node_os_upgrade_channel deliberately OMITTED here.
+  }
+
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.automatic_upgrade_channel == null
+    error_message = "automatic_upgrade_channel must be null when var.upgrade_channel is omitted, not error and not a hardcoded default"
+  }
+
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.node_os_upgrade_channel == null
+    error_message = "node_os_upgrade_channel must be null when var.node_os_upgrade_channel is omitted, not error and not a hardcoded default"
   }
 }

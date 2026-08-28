@@ -212,3 +212,17 @@ variable "azure_monitor_metrics_enabled" {
   type        = bool
   default     = false
 }
+
+# ---- I-10: cluster/node OS upgrade channels -------------------------------
+
+variable "upgrade_channel" {
+  description = "Cluster automatic upgrade channel (from aks.upgradeChannel). Genuinely optional in both the config schema and azurerm's own schema (adversarial-review correction: was wrongly treated as required, silently producing no channel when the config omits it) — null means Azure's own default (no automatic channel)."
+  type        = string
+  default     = null
+}
+
+variable "node_os_upgrade_channel" {
+  description = "Node OS automatic upgrade channel (from aks.nodeOsUpgradeChannel). Genuinely optional, same as upgrade_channel — null means Azure's own default."
+  type        = string
+  default     = null
+}
