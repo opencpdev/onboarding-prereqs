@@ -37,6 +37,12 @@ command does not apply — stop and say so.
 6. **Memory:** append a new dated entry to this track's `claude-chat-memory.md`,
    same as `/next`.
 7. **Mark the row Done** in `reviewer-agent-first-synthesis-items-tracker.md`.
+   These `R-NN` rows are NOT rows in `tracker-status.md`, so that file normally
+   needs no edit here. The exception: if the fix changes the true state of a
+   **main Tracker** item (e.g. it exposes that a `Done` row is really only
+   `Partial`), correct that row in `tracker-status.md` in the same turn and say
+   so — a remediation finding must never leave the status record overstating
+   progress.
 8. **Commit message:** end your reply with a git commit message in **less than
    50 words**, referencing the item ID as `R-NN (Epic-A-I-fixes)`, single line,
    `--`-joined, no internal line breaks.

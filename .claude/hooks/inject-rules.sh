@@ -58,6 +58,12 @@ fi
 # memory file (overridable); default = conventional per-track file in cwd
 mem="${CLAUDE_MEMORY_FILE:-$cwd/claude-chat-memory.md}"
 
+# committed per-item status file (overridable). Tracker.md is READ-ONLY, so its
+# own Status column is never updated and is NOT a source of truth. If a track
+# has this file, it is the authority. Absent => degrade silently (a track that
+# hasn't adopted it still gets the plain Tracker rows below).
+status_file="${CLAUDE_STATUS_FILE:-$cwd/tracker-status.md}"
+
 echo "================= STANDING RULES — re-read, do not skip (auto-injected) ================="
 if [ -n "$claude_md" ]; then
   echo "### $claude_md"
@@ -71,6 +77,11 @@ if [ -n "$tracker" ] && [ -f "$tracker" ]; then
   last_id="$(grep -oE '\b[A-Z]-[0-9]{2}\b' "$mem" 2>/dev/null | tail -1 || true)"
   epic="${last_id%%-*}"
   echo "### Active Tracker: $tracker"
+  if [ -f "$status_file" ]; then
+    echo "!! Tracker.md's own Status column is STALE BY DESIGN (read-only file; every"
+    echo "!! row reads 'Backlog' regardless of real progress). DO NOT read status from"
+    echo "!! it. Authoritative status: $status_file"
+  fi
   if [ -n "$epic" ]; then
     echo "Last item in memory: $last_id → Epic $epic rows (pick the next unblocked one):"
     grep -E "^\| ${epic}-[0-9]" "$tracker" 2>/dev/null || true
@@ -85,12 +96,41 @@ if [ -n "$tracker" ] && [ -f "$tracker" ]; then
         }
       }' "$tracker" 2>/dev/null || true
   else
-    echo "(No prior Tracker ID in memory — open the Tracker and pick the next Backlog item in dep order.)"
+    echo "(No prior Tracker ID in memory — pick the next not-Done item in dep order,"
+    echo " reading real status from the status file below, NOT from Tracker.md.)"
   fi
   echo
 fi
 
+# --- authoritative per-item status (start of every work item) ---------------
+if [ -f "$status_file" ]; then
+  echo "### AUTHORITATIVE ITEM STATUS: $status_file"
+  echo "(Tracker.md's Status column is stale by design — this file is the truth.)"
+  # overall tally
+  awk -F'|' 'NF>3 && $2 ~ /^ *[A-Z]-[0-9]+ *$/ {
+      s=$4; gsub(/[[:space:]]/,"",s); if(s!="") c[s]++
+    } END {
+      printf "Overall:"; for(k in c) printf " %s=%d", k, c[k]; print ""
+    }' "$status_file" 2>/dev/null || true
+  if [ -n "${epic:-}" ]; then
+    echo "Epic $epic — real status per row:"
+    awk -F'|' -v e="$epic" 'NF>3 {
+        id=$2; gsub(/[[:space:]]/,"",id);
+        if (id ~ "^" e "-[0-9]+$") {
+          s=$4; gsub(/[[:space:]]/,"",s);
+          t=$3; sub(/^[[:space:]]+/,"",t); sub(/[[:space:]]+$/,"",t);
+          if (length(t)>62) t=substr(t,1,62) "...";
+          printf "  %-6s %-8s %s\n", id, s, t
+        }
+      }' "$status_file" 2>/dev/null || true
+    echo "  -> Next item = the first row above that is NOT Done and whose Deps are all Done."
+  fi
+  echo "AT ITEM START: read this file. AT ITEM END: flip the row to Done (and stage it —"
+  echo "unlike the memory file, this one IS committed, with the item's own changes)."
+  echo
+fi
+
 echo "PER-TURN OBLIGATIONS: (1) TDD — write the FAILING test FIRST; (2) run \`task lint validate test policy\`;"
-echo "(3) UPDATE the session memory file for this turn; (4) END with a <50-word git commit message on a SINGLE line (subject + details joined by \` -- \`, no line breaks)."
+echo "(3) UPDATE the session memory file for this turn; (4) when an item is FINISHED, flip its row to Done in the status file above and stage it; (5) END with a <50-word git commit message on a SINGLE line (subject + details joined by \` -- \`, no line breaks)."
 echo "========================================================================================"
 exit 0

@@ -48,6 +48,15 @@ Only read-only verification: `git diff`, `terraform validate/test/plan/show`,
 6. Hunt for common defects: acceptance items silently skipped; missing negative-test
    fixtures; provider attribute names that don't match the pinned provider;
    `depends_on`/ordering gaps; resources created when a level is disabled.
+7. Verify the **status record** (`tracker-status.md` at the track's project root),
+   if the track has one:
+   - Is this ID's row updated to match what the code ACTUALLY does?
+   - Is a `Done` genuinely Done? If any Acceptance clause is NOT-MET, the row must
+     read `Partial` with a note naming what's unmet — flag rounding a partial up
+     to `Done` as a finding. Overstated status is a real defect, not bookkeeping.
+   - Note that `Tracker.md`'s own `Status` column is stale by design (read-only
+     file, every row reads `Backlog`) — never treat that as a finding, and never
+     use it to judge whether deps were met.
 
 ## Output — return EXACTLY this structure
 VERDICT: PASS | CHANGES-REQUIRED
