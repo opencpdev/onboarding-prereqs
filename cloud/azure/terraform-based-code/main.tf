@@ -132,6 +132,10 @@ module "aks" {
   # validation.tf's own precondition already guarantees this path is
   # readable before this ever plans.
   ssh_public_key = file(pathexpand(local.config.sshPublicKeyPath))
+
+  monitoring_enabled            = try(local.aks.addons.monitoring, false)
+  log_analytics_workspace_id    = try(local.aks.addons.logAnalyticsWorkspaceId, null)
+  azure_monitor_metrics_enabled = try(local.aks.addons.azureMonitorMetrics, false)
 }
 
 module "bastion" {

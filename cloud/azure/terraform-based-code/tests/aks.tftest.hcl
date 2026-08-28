@@ -746,3 +746,137 @@ run "linux_profile_carries_admin_username_and_ssh_key" {
     error_message = "linux_profile.ssh_key.key_data must equal var.ssh_public_key, not hardcoded (R-01 lesson: uses a non-default value)"
   }
 }
+
+run "addons_emit_oms_agent_and_monitor_metrics_when_enabled" {
+  # I-09: written BEFORE oms_agent/monitor_metrics exist on the resource —
+  # expected red first. oms_agent requires log_analytics_workspace_id
+  # (verified via terraform providers schema -json — no drift from PRD, but
+  # PRD's own §16 flags that no resource creates this workspace in the
+  # current mapping) — an operator must reference an existing one.
+  command = plan
+
+  module {
+    source = "./modules/aks"
+  }
+
+  variables {
+    resource_group_name           = "opencp-dev-control-plane-opencp"
+    location                      = "westus2"
+    cluster_name                  = "opencp-dev-aks"
+    dns_prefix                    = "opencp-dev-aks"
+    kubernetes_version            = "1.36.2"
+    node_vm_size                  = "Standard_D4s_v7"
+    node_count                    = 3
+    zones                         = ["1", "2", "3"]
+    max_pods                      = 250
+    node_subnet_id                = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
+    pod_cidr                      = "172.16.0.0/13"
+    service_cidr                  = "172.24.0.0/14"
+    dns_service_ip                = "172.24.0.10"
+    outbound_type                 = "loadBalancer"
+    control_plane_uami_id         = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
+    kubelet_uami_id               = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
+    kubelet_uami_client_id        = "11111111-1111-1111-1111-111111111111"
+    kubelet_uami_object_id        = "22222222-2222-2222-2222-222222222222"
+    ssh_public_key                = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYKEYFORTESTFIXTURESONLYDONOTUSE00 dummy-test-key@opencp-dev-tests"
+    monitoring_enabled            = true
+    log_analytics_workspace_id    = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.OperationalInsights/workspaces/opencp-dev-law"
+    azure_monitor_metrics_enabled = true
+  }
+
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.oms_agent[0].log_analytics_workspace_id == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.OperationalInsights/workspaces/opencp-dev-law"
+    error_message = "oms_agent.log_analytics_workspace_id must equal var.log_analytics_workspace_id when var.monitoring_enabled and a workspace id are both set"
+  }
+
+  assert {
+    condition     = length(azurerm_kubernetes_cluster.this.monitor_metrics) == 1
+    error_message = "monitor_metrics must be present when var.azure_monitor_metrics_enabled = true"
+  }
+}
+
+run "oms_agent_absent_without_workspace_id" {
+  # I-09: monitoring_enabled=true alone must NOT be enough to emit oms_agent
+  # — azurerm rejects the block without a real log_analytics_workspace_id,
+  # and no resource in this mapping creates one (PRD §16). Soft-disable on
+  # missing input, same pattern as aks.apiServerSubnet: "".
+  command = plan
+
+  module {
+    source = "./modules/aks"
+  }
+
+  variables {
+    resource_group_name        = "opencp-dev-control-plane-opencp"
+    location                   = "westus2"
+    cluster_name               = "opencp-dev-aks"
+    dns_prefix                 = "opencp-dev-aks"
+    kubernetes_version         = "1.36.2"
+    node_vm_size               = "Standard_D4s_v7"
+    node_count                 = 3
+    zones                      = ["1", "2", "3"]
+    max_pods                   = 250
+    node_subnet_id             = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
+    pod_cidr                   = "172.16.0.0/13"
+    service_cidr               = "172.24.0.0/14"
+    dns_service_ip             = "172.24.0.10"
+    outbound_type              = "loadBalancer"
+    control_plane_uami_id      = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
+    kubelet_uami_id            = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
+    kubelet_uami_client_id     = "33333333-3333-3333-3333-333333333333"
+    kubelet_uami_object_id     = "44444444-4444-4444-4444-444444444444"
+    ssh_public_key             = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYKEYFORTESTFIXTURESONLYDONOTUSE00 dummy-test-key@opencp-dev-tests"
+    monitoring_enabled         = true
+    log_analytics_workspace_id = null
+  }
+
+  assert {
+    condition     = length(azurerm_kubernetes_cluster.this.oms_agent) == 0
+    error_message = "oms_agent must be entirely absent when var.log_analytics_workspace_id is null/empty, even if var.monitoring_enabled = true"
+  }
+}
+
+run "monitor_metrics_toggles_independently_of_oms_agent" {
+  # I-09: proves the two addon toggles are genuinely independent, not
+  # accidentally coupled — monitoring off (and no workspace) but
+  # azureMonitorMetrics on should still emit monitor_metrics alone.
+  command = plan
+
+  module {
+    source = "./modules/aks"
+  }
+
+  variables {
+    resource_group_name           = "opencp-dev-control-plane-opencp"
+    location                      = "westus2"
+    cluster_name                  = "opencp-dev-aks"
+    dns_prefix                    = "opencp-dev-aks"
+    kubernetes_version            = "1.36.2"
+    node_vm_size                  = "Standard_D4s_v7"
+    node_count                    = 3
+    zones                         = ["1", "2", "3"]
+    max_pods                      = 250
+    node_subnet_id                = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
+    pod_cidr                      = "172.16.0.0/13"
+    service_cidr                  = "172.24.0.0/14"
+    dns_service_ip                = "172.24.0.10"
+    outbound_type                 = "loadBalancer"
+    control_plane_uami_id         = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
+    kubelet_uami_id               = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
+    kubelet_uami_client_id        = "55555555-5555-5555-5555-555555555555"
+    kubelet_uami_object_id        = "66666666-6666-6666-6666-666666666666"
+    ssh_public_key                = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYKEYFORTESTFIXTURESONLYDONOTUSE00 dummy-test-key@opencp-dev-tests"
+    monitoring_enabled            = false
+    azure_monitor_metrics_enabled = true
+  }
+
+  assert {
+    condition     = length(azurerm_kubernetes_cluster.this.oms_agent) == 0
+    error_message = "oms_agent must be absent when var.monitoring_enabled = false"
+  }
+
+  assert {
+    condition     = length(azurerm_kubernetes_cluster.this.monitor_metrics) == 1
+    error_message = "monitor_metrics must still be present when var.azure_monitor_metrics_enabled = true, independent of oms_agent"
+  }
+}

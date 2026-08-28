@@ -118,4 +118,26 @@ resource "azurerm_kubernetes_cluster" "this" {
       key_data = var.ssh_public_key
     }
   }
+
+  # I-09: oms_agent requires log_analytics_workspace_id (verified via
+  # terraform providers schema -json), but no resource in this mapping
+  # creates that workspace (PRD §16) — monitoring_enabled alone is not
+  # enough; a missing workspace id here produces no oms_agent block at the
+  # RESOURCE level (unlike apiServerSubnet's hard validation.tf
+  # precondition, this alone is silent) — but it is NOT silent overall:
+  # validation.tf's check "aks_oms_agent_requires_workspace" advisory
+  # (B-07/DL-T3 pattern) surfaces exactly this condition as a warning.
+  dynamic "oms_agent" {
+    for_each = var.monitoring_enabled && var.log_analytics_workspace_id != null && var.log_analytics_workspace_id != "" ? [var.log_analytics_workspace_id] : []
+    content {
+      log_analytics_workspace_id = oms_agent.value
+    }
+  }
+
+  # monitor_metrics has no required attributes, so it's a plain toggle —
+  # independent of oms_agent/monitoring_enabled.
+  dynamic "monitor_metrics" {
+    for_each = var.azure_monitor_metrics_enabled ? [1] : []
+    content {}
+  }
 }

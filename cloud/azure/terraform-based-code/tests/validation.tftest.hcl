@@ -68,7 +68,7 @@ run "outbound_type_is_userdefinedrouting_when_egress_enabled" {
   variables {
     input_file = "tests/data/egress-enabled.yaml"
   }
-  expect_failures = [check.aks_apiserver_subnet_size]
+  expect_failures = [check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
   assert {
     condition     = local.outbound_type == "userDefinedRouting"
     error_message = "local.outbound_type must be userDefinedRouting when egress.enabled is true"
@@ -92,7 +92,7 @@ run "bad_cidr_overlap_fails" {
   }
   # + the same expected /28 advisory as the "clean" runs above — every
   # fixture here derives from valid.yaml, so it inherits that subnet size.
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
 }
 
 run "bad_podcidr_overlap_fails" {
@@ -103,7 +103,7 @@ run "bad_podcidr_overlap_fails" {
   }
   # + the same expected /28 advisory as the "clean" runs above — every
   # fixture here derives from valid.yaml, so it inherits that subnet size.
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
 }
 
 run "bad_missing_identity_fails" {
@@ -114,7 +114,7 @@ run "bad_missing_identity_fails" {
   }
   # + the same expected /28 advisory as the "clean" runs above — every
   # fixture here derives from valid.yaml, so it inherits that subnet size.
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
 }
 
 run "bad_config_missing_location_fails" {
@@ -128,7 +128,7 @@ run "bad_config_missing_location_fails" {
   variables {
     input_file = "tests/data/bad-config-missing-location.yaml"
   }
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
 }
 
 run "bad_network_missing_vnetname_fails" {
@@ -139,7 +139,7 @@ run "bad_network_missing_vnetname_fails" {
   variables {
     input_file = "tests/data/bad-network-missing-vnetname.yaml"
   }
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
 }
 
 run "bad_egress_missing_firewallname_fails" {
@@ -151,7 +151,7 @@ run "bad_egress_missing_firewallname_fails" {
   variables {
     input_file = "tests/data/bad-egress-missing-firewallname.yaml"
   }
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
 }
 
 run "bad_aks_missing_dnsprefix_fails" {
@@ -162,7 +162,7 @@ run "bad_aks_missing_dnsprefix_fails" {
   variables {
     input_file = "tests/data/bad-aks-missing-dnsprefix.yaml"
   }
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
 }
 
 run "bad_bastion_missing_sku_fails" {
@@ -173,7 +173,7 @@ run "bad_bastion_missing_sku_fails" {
   variables {
     input_file = "tests/data/bad-bastion-missing-sku.yaml"
   }
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
 }
 
 run "bad_access_empty_rbac_fails" {
@@ -184,7 +184,7 @@ run "bad_access_empty_rbac_fails" {
   variables {
     input_file = "tests/data/bad-access-empty-rbac.yaml"
   }
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
 }
 
 run "bad_dnsresolver_missing_inboundendpointname_fails" {
@@ -197,7 +197,7 @@ run "bad_dnsresolver_missing_inboundendpointname_fails" {
   variables {
     input_file = "tests/data/bad-dnsresolver-missing-inboundendpointname.yaml"
   }
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
 }
 
 run "bad_reserved_renamed_fails" {
@@ -208,7 +208,7 @@ run "bad_reserved_renamed_fails" {
   }
   # + the same expected /28 advisory as the "clean" runs above — every
   # fixture here derives from valid.yaml, so it inherits that subnet size.
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
 }
 
 run "bad_firewallsubnet_renamed_fails" {
@@ -224,7 +224,7 @@ run "bad_firewallsubnet_renamed_fails" {
   variables {
     input_file = "tests/data/bad-firewallsubnet-renamed.yaml"
   }
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
 }
 
 run "bad_backend_pg_fails" {
@@ -235,7 +235,7 @@ run "bad_backend_pg_fails" {
   }
   # + the same expected /28 advisory as the "clean" runs above — every
   # fixture here derives from valid.yaml, so it inherits that subnet size.
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
 }
 
 run "bad_cidr_parse_failure_fails" {
@@ -249,7 +249,7 @@ run "bad_cidr_parse_failure_fails" {
   variables {
     input_file = "tests/data/bad-cidr-parse-failure.yaml"
   }
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
 }
 
 run "bad_vnet_containment_fails" {
@@ -262,7 +262,7 @@ run "bad_vnet_containment_fails" {
   variables {
     input_file = "tests/data/bad-vnet-containment.yaml"
   }
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
 }
 
 run "bad_cidr_pod_vnet_overlap_fails" {
@@ -274,7 +274,7 @@ run "bad_cidr_pod_vnet_overlap_fails" {
   variables {
     input_file = "tests/data/bad-cidr-pod-vnet-overlap.yaml"
   }
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
 }
 
 run "bad_cidr_service_vnet_overlap_fails" {
@@ -288,7 +288,7 @@ run "bad_cidr_service_vnet_overlap_fails" {
   variables {
     input_file = "tests/data/bad-cidr-service-vnet-overlap.yaml"
   }
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
 }
 
 run "bad_dnsserviceip_out_of_range_fails" {
@@ -301,7 +301,7 @@ run "bad_dnsserviceip_out_of_range_fails" {
   variables {
     input_file = "tests/data/bad-dnsserviceip-out-of-range.yaml"
   }
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
 }
 
 run "bad_nodesubnet_missing_fails" {
@@ -315,7 +315,7 @@ run "bad_nodesubnet_missing_fails" {
   variables {
     input_file = "tests/data/bad-nodesubnet-missing.yaml"
   }
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
 }
 
 run "bad_apiserversubnet_missing_fails" {
@@ -339,7 +339,7 @@ run "bad_apiserversubnet_missing_fails" {
   variables {
     input_file = "tests/data/bad-apiserversubnet-missing.yaml"
   }
-  expect_failures = [terraform_data.validation]
+  expect_failures = [terraform_data.validation, check.aks_oms_agent_requires_workspace]
 }
 
 run "bad_dnsresolver_subnet_missing_fails" {
@@ -353,7 +353,7 @@ run "bad_dnsresolver_subnet_missing_fails" {
   variables {
     input_file = "tests/data/bad-dnsresolver-subnet-missing.yaml"
   }
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
 }
 
 run "bad_sshkey_unreadable_fails" {
@@ -369,7 +369,7 @@ run "bad_sshkey_unreadable_fails" {
   }
   # + the same expected /28 advisory as the "clean" runs above — every
   # fixture here derives from valid.yaml, so it inherits that subnet size.
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
 }
 
 run "bad_outboundtype_fails" {
@@ -380,7 +380,7 @@ run "bad_outboundtype_fails" {
   }
   # + the same expected /28 advisory as the "clean" runs above — every
   # fixture here derives from valid.yaml, so it inherits that subnet size.
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
 }
 
 run "bad_cross_level_fails" {
@@ -391,7 +391,7 @@ run "bad_cross_level_fails" {
   }
   # + the same expected /28 advisory as the "clean" runs above — every
   # fixture here derives from valid.yaml, so it inherits that subnet size.
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
 }
 
 run "bad_access_without_aks_fails" {
@@ -468,7 +468,7 @@ run "bad_aks_without_identity_fails" {
   }
   # aks.enabled stays true here with the unchanged /28 apiServerSubnet, so
   # this DOES still need the advisory, same as the rest of the suite.
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
 }
 
 run "bad_bastion_without_network_fails" {
@@ -497,5 +497,7 @@ run "bad_lifecycle_conflict_plans_clean_for_now" {
   variables {
     input_file = "tests/data/bad-lifecycle-conflict.yaml"
   }
-  expect_failures = [check.aks_apiserver_subnet_size]
+  # + the I-09 oms_agent-without-workspace advisory (this fixture predates
+  # the logAnalyticsWorkspaceId field and was never retrofitted).
+  expect_failures = [check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
 }

@@ -59,8 +59,22 @@ package inputs
 }
 
 #Addons: {
-	monitoring?:          bool
-	azureMonitorMetrics?: bool
+	monitoring?:             bool
+	azureMonitorMetrics?:    bool
+	// I-09: required by azurerm's oms_agent.log_analytics_workspace_id when
+	// monitoring=true — no resource creates this workspace in the current
+	// §8.4 mapping (PRD §16: "reference an existing one or provision it —
+	// not in the current mapping"), so an operator must reference an
+	// existing Log Analytics workspace out-of-band, same convention as
+	// config.sshPublicKeyPath. NOT enforced by a hard validation.tf
+	// precondition (deliberately, to avoid breaking every other fixture's
+	// monitoring:true default with an unrelated new requirement) —
+	// monitoring=true with this unset produces no oms_agent block at all,
+	// surfaced as a non-blocking advisory (validation.tf's
+	// check "aks_oms_agent_requires_workspace", the same B-07/DL-T3
+	// advisory-check pattern already used for the apiserver-subnet-size
+	// warning), not a silent gap.
+	logAnalyticsWorkspaceId?: string
 }
 
 // ---- top-level sections — all required as KEYS (every level block appears,

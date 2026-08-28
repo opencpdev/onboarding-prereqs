@@ -40,5 +40,5 @@ run "unprefixed_aks_name_fails" {
   variables {
     input_file = "tests/data/bad-naming-unprefixed.yaml"
   }
-  expect_failures = [terraform_data.naming, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.naming, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
 }

@@ -318,3 +318,16 @@ check "aks_kubernetes_version_currency" {
     error_message = "aks.kubernetesVersion (${try(local.aks.kubernetesVersion, "?")}) looks ${try(local.aks_latest_known_minor - local.aks_configured_minor, "?")} minor version(s) behind this config's last-known-current AKS minor (1.${local.aks_latest_known_minor}.x) — verify it isn't nearing EOL before applying."
   }
 }
+
+check "aks_oms_agent_requires_workspace" {
+  assert {
+    # I-09 adversarial-review finding: oms_agent.log_analytics_workspace_id
+    # is REQUIRED by azurerm, but no resource in this mapping creates one
+    # (PRD §16, same structural gap PRD only calls out for
+    # azureMonitorMetrics) — modules/aks silently omits oms_agent when this
+    # is unset (soft-disable, same as apiServerSubnet: ""), which would
+    # otherwise be a completely silent no-op. This advisory surfaces it.
+    condition     = !try(local.aks.enabled, false) || !try(local.aks.addons.monitoring, false) || try(local.aks.addons.logAnalyticsWorkspaceId, "") != ""
+    error_message = "addons.monitoring is enabled but addons.logAnalyticsWorkspaceId is not set — oms_agent will be silently omitted from the cluster (PRD §16: reference an existing Log Analytics workspace, or provision one; not created by this mapping)."
+  }
+}

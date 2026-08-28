@@ -181,6 +181,8 @@ run "dnsresolver_enabled_produces_real_outputs" {
     error_message = "dnsResolver.enabled=true must produce real remote_dns outputs"
   }
 
-  # + the same expected /28 advisory as every other valid.yaml-derived run.
-  expect_failures = [check.aks_apiserver_subnet_size]
+  # + the same expected /28 advisory as every other valid.yaml-derived run,
+  # + the I-09 oms_agent-without-workspace advisory (this fixture predates
+  # the logAnalyticsWorkspaceId field and was never retrofitted with it).
+  expect_failures = [check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
 }

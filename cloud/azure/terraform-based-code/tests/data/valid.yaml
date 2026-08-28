@@ -134,6 +134,8 @@ aks:
   addons:
     monitoring: true
     azureMonitorMetrics: true        # managed Prometheus also needs an Azure Monitor Workspace (PRD §16)
+    logAnalyticsWorkspaceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.OperationalInsights/workspaces/opencp-dev-law
+    # ^ I-09: existing workspace, referenced not created (PRD §16)
   outboundType: loadBalancer         # DERIVED — leave as loadBalancer; locals force userDefinedRouting when egress.enabled=true. Do NOT hand-set UDR with egress disabled (validation rejects it).
 
 # ---- LEVEL: bastion (independent; any time after network) -------------------

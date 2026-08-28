@@ -192,3 +192,23 @@ variable "ssh_public_key" {
   description = "Node SSH public key CONTENTS (the caller reads config.sshPublicKeyPath via file(), this variable takes the resulting string, not a path)."
   type        = string
 }
+
+# ---- I-09: monitoring addons ----------------------------------------------
+
+variable "monitoring_enabled" {
+  description = "Enable the oms_agent (Container Insights) addon (from addons.monitoring)."
+  type        = bool
+  default     = false
+}
+
+variable "log_analytics_workspace_id" {
+  description = "Existing Log Analytics workspace id, referenced not created (PRD §16, from addons.logAnalyticsWorkspaceId). oms_agent requires this — null/empty silently produces no oms_agent block, even if monitoring_enabled = true."
+  type        = string
+  default     = null
+}
+
+variable "azure_monitor_metrics_enabled" {
+  description = "Enable the monitor_metrics (managed Prometheus) addon (from addons.azureMonitorMetrics)."
+  type        = bool
+  default     = false
+}

@@ -129,5 +129,7 @@ run "egress_enabled_wiring_resolves_to_real_network_subnet_ids" {
 
   # + the same expected /28 advisory as every other valid.yaml-derived
   # fixture — its apiServerSubnet is deliberately /28 (Azure's minimum).
-  expect_failures = [check.aks_apiserver_subnet_size]
+  # + the I-09 oms_agent-without-workspace advisory (egress-enabled.yaml
+  # predates the logAnalyticsWorkspaceId field and was never retrofitted).
+  expect_failures = [check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
 }
