@@ -102,6 +102,15 @@ run "all_levels_enabled_produces_real_outputs" {
     }
   }
 
+  # I-04: aks's api_server_access_profile.subnet_id = network's apiserver
+  # subnet id — same chained cross-module id issue as the node subnet above.
+  override_resource {
+    target = module.network[0].azurerm_subnet.this["opencp-dev-snet-apiserver"]
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-snet-apiserver"
+    }
+  }
+
   variables {
     input_file = "tests/data/valid.yaml"
   }

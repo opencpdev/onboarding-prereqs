@@ -105,6 +105,10 @@ module "aks" {
   service_cidr        = try(local.aks.serviceCidr, null)
   dns_service_ip      = try(local.aks.dnsServiceIp, null)
   outbound_type       = local.outbound_type
+
+  # apiServerSubnet: "" deliberately disables VNet Integration (PRD §9,
+  # enforced at validation.tf) — resolve to a real subnet id only when set.
+  apiserver_subnet_id = try(local.aks.apiServerSubnet, "") != "" ? try(module.network[0].subnet_ids[local.aks.apiServerSubnet], null) : null
 }
 
 module "bastion" {

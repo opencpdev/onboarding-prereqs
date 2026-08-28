@@ -67,6 +67,15 @@ run "egress_enabled_wiring_resolves_to_real_network_subnet_ids" {
     }
   }
 
+  # I-04: aks's api_server_access_profile.subnet_id = network's apiserver
+  # subnet id — same chained cross-module id issue as the node subnets above.
+  override_resource {
+    target = module.network[0].azurerm_subnet.this["opencp-dev-snet-apiserver"]
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-snet-apiserver"
+    }
+  }
+
   override_resource {
     target = module.egress[0].azurerm_public_ip.firewall
     values = {

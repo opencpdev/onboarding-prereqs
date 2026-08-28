@@ -268,3 +268,94 @@ run "default_node_pool_autoscaling_disabled_nulls_min_max" {
     error_message = "node pool min_count/max_count must be null when autoscaling is disabled (Azure rejects non-null values here)"
   }
 }
+
+run "private_cluster_system_dns_and_vnet_integration_when_apiserver_subnet_set" {
+  # I-04: written BEFORE private_cluster_enabled/private_dns_zone_id/
+  # api_server_access_profile exist on the resource — expected red first.
+  # DL-2 (system-managed private DNS) + DL-5 (API Server VNet Integration).
+  command = plan
+
+  module {
+    source = "./modules/aks"
+  }
+
+  variables {
+    resource_group_name = "opencp-dev-control-plane-opencp"
+    location            = "westus2"
+    cluster_name        = "opencp-dev-aks"
+    dns_prefix          = "opencp-dev-aks"
+    kubernetes_version  = "1.36.2"
+    node_vm_size        = "Standard_D4s_v7"
+    node_count          = 3
+    zones               = ["1", "2", "3"]
+    max_pods            = 250
+    node_subnet_id      = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
+    pod_cidr            = "172.16.0.0/13"
+    service_cidr        = "172.24.0.0/14"
+    dns_service_ip      = "172.24.0.10"
+    outbound_type       = "loadBalancer"
+    apiserver_subnet_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-snet-apiserver"
+  }
+
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.private_cluster_enabled == true
+    error_message = "private_cluster_enabled must be true (DL-2)"
+  }
+
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.private_dns_zone_id == "System"
+    error_message = "private_dns_zone_id must be the fixed decision \"System\" (DL-2) — Azure system-managed private DNS, not a privatelink zone we create"
+  }
+
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.api_server_access_profile[0].virtual_network_integration_enabled == true
+    error_message = "api_server_access_profile.virtual_network_integration_enabled must be true when var.apiserver_subnet_id is set (DL-5). NOTE: PRD §8.4 names this attribute \"vnet_integration_enabled\" — empirically verified against the pinned azurerm 4.81.0 schema (R-3) that the real name is \"virtual_network_integration_enabled\"; azapi fallback was NOT needed since azurerm genuinely supports the feature, just under a different name."
+  }
+
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.api_server_access_profile[0].subnet_id == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-snet-apiserver"
+    error_message = "api_server_access_profile.subnet_id must equal var.apiserver_subnet_id"
+  }
+}
+
+run "vnet_integration_skipped_when_apiserver_subnet_empty" {
+  # I-04: apiServerSubnet: "" deliberately disables VNet Integration (PRD
+  # §9, already enforced at the validation.tf level for the root config) —
+  # the module itself must not emit api_server_access_profile at all in
+  # that case, not emit it with vnet_integration_enabled = false (Azure
+  # rejects the block without a subnet_id when enabled would otherwise be
+  # implied). Private cluster + system DNS still apply regardless.
+  command = plan
+
+  module {
+    source = "./modules/aks"
+  }
+
+  variables {
+    resource_group_name = "opencp-dev-control-plane-opencp"
+    location            = "westus2"
+    cluster_name        = "opencp-dev-aks"
+    dns_prefix          = "opencp-dev-aks"
+    kubernetes_version  = "1.36.2"
+    node_vm_size        = "Standard_D4s_v7"
+    node_count          = 3
+    zones               = ["1", "2", "3"]
+    max_pods            = 250
+    node_subnet_id      = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
+    pod_cidr            = "172.16.0.0/13"
+    service_cidr        = "172.24.0.0/14"
+    dns_service_ip      = "172.24.0.10"
+    outbound_type       = "loadBalancer"
+    apiserver_subnet_id = null
+  }
+
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.private_cluster_enabled == true
+    error_message = "private_cluster_enabled must stay true regardless of apiserver_subnet_id"
+  }
+
+  assert {
+    condition     = length(azurerm_kubernetes_cluster.this.api_server_access_profile) == 0
+    error_message = "api_server_access_profile must be entirely absent when var.apiserver_subnet_id is null/empty (DL-5, PRD §9)"
+  }
+}

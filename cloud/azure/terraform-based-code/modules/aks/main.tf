@@ -52,6 +52,32 @@ resource "azurerm_kubernetes_cluster" "this" {
     outbound_type       = var.outbound_type
   }
 
+  # I-04: private cluster + system-managed private DNS (DL-2). private_dns_zone_id
+  # is the fixed decision "System" — Azure manages this zone; we never create
+  # a privatelink zone here.
+  private_cluster_enabled = true
+  private_dns_zone_id     = "System"
+
+  # API Server VNet Integration (DL-5) — only when apiServerSubnet is set
+  # ("" deliberately disables it, enforced at validation.tf). Emitted as a
+  # dynamic block: azurerm requires api_server_access_profile to be entirely
+  # ABSENT, not present-with-integration-false, when no subnet is given.
+  #
+  # R-3 provider-drift note: PRD §8.4 names this attribute
+  # "vnet_integration_enabled" — empirically verified against the pinned
+  # azurerm 4.81.0 schema (via `terraform providers schema -json` in an
+  # isolated scratch dir, since the real attribute name mattered enough to
+  # check rather than assume) that the actual name is
+  # "virtual_network_integration_enabled". azapi fallback was NOT needed:
+  # azurerm genuinely supports the feature, just under a different name.
+  dynamic "api_server_access_profile" {
+    for_each = var.apiserver_subnet_id != null && var.apiserver_subnet_id != "" ? [var.apiserver_subnet_id] : []
+    content {
+      subnet_id                           = api_server_access_profile.value
+      virtual_network_integration_enabled = true
+    }
+  }
+
   # PLACEHOLDER — replaced by I-06 (UserAssigned + real UAMI wiring, DL-4).
   identity {
     type = "SystemAssigned"

@@ -115,3 +115,11 @@ variable "outbound_type" {
   description = "DERIVED from egress.enabled (B-02/local.outbound_type), not authored — I-11 wires the cross-module value."
   type        = string
 }
+
+# ---- I-04: private cluster + system DNS + API Server VNet Integration ---
+
+variable "apiserver_subnet_id" {
+  description = "API server subnet id (from aks.apiServerSubnet, resolved to a real subnet id); null/empty deliberately disables VNet Integration (PRD §9)."
+  type        = string
+  default     = null
+}
