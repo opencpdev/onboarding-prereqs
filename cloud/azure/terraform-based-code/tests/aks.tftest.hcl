@@ -359,3 +359,89 @@ run "vnet_integration_skipped_when_apiserver_subnet_empty" {
     error_message = "api_server_access_profile must be entirely absent when var.apiserver_subnet_id is null/empty (DL-5, PRD §9)"
   }
 }
+
+run "aad_rbac_managed_with_admin_groups" {
+  # I-05: written BEFORE azure_active_directory_role_based_access_control
+  # exists on the resource — expected red first. R-3-style verification:
+  # PRD §8.4 says "(managed AAD)" descriptively but the pinned azurerm
+  # 4.81.0 schema for this block has no "managed" attribute at all (verified
+  # via terraform providers schema -json in an isolated scratch dir) — only
+  # admin_group_object_ids/azure_rbac_enabled/tenant_id, exactly matching
+  # what PRD actually lists as attributes (the "(managed AAD)" is just
+  # describing what this whole feature IS, not naming an extra attribute).
+  command = plan
+
+  module {
+    source = "./modules/aks"
+  }
+
+  variables {
+    resource_group_name    = "opencp-dev-control-plane-opencp"
+    location               = "westus2"
+    cluster_name           = "opencp-dev-aks"
+    dns_prefix             = "opencp-dev-aks"
+    kubernetes_version     = "1.36.2"
+    node_vm_size           = "Standard_D4s_v7"
+    node_count             = 3
+    zones                  = ["1", "2", "3"]
+    max_pods               = 250
+    node_subnet_id         = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
+    pod_cidr               = "172.16.0.0/13"
+    service_cidr           = "172.24.0.0/14"
+    dns_service_ip         = "172.24.0.10"
+    outbound_type          = "loadBalancer"
+    enable_azure_rbac      = true
+    admin_group_object_ids = ["11111111-1111-1111-1111-111111111111"]
+  }
+
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.azure_active_directory_role_based_access_control[0].azure_rbac_enabled == true
+    error_message = "azure_active_directory_role_based_access_control.azure_rbac_enabled must equal var.enable_azure_rbac"
+  }
+
+  assert {
+    condition     = toset(azurerm_kubernetes_cluster.this.azure_active_directory_role_based_access_control[0].admin_group_object_ids) == toset(["11111111-1111-1111-1111-111111111111"])
+    error_message = "azure_active_directory_role_based_access_control.admin_group_object_ids must equal var.admin_group_object_ids, not hardcoded (R-01 lesson: uses a non-placeholder-matching value)"
+  }
+}
+
+run "aad_rbac_disabled_when_config_says_false" {
+  # I-05, R-01 lesson applied proactively: a single run using true/non-empty
+  # values can't distinguish "reads var.enable_azure_rbac" from "hardcoded
+  # to true regardless of input" — supplies false + an empty admin group
+  # list to prove both fields are genuinely wired.
+  command = plan
+
+  module {
+    source = "./modules/aks"
+  }
+
+  variables {
+    resource_group_name    = "opencp-dev-control-plane-opencp"
+    location               = "westus2"
+    cluster_name           = "opencp-dev-aks"
+    dns_prefix             = "opencp-dev-aks"
+    kubernetes_version     = "1.36.2"
+    node_vm_size           = "Standard_D4s_v7"
+    node_count             = 3
+    zones                  = ["1", "2", "3"]
+    max_pods               = 250
+    node_subnet_id         = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
+    pod_cidr               = "172.16.0.0/13"
+    service_cidr           = "172.24.0.0/14"
+    dns_service_ip         = "172.24.0.10"
+    outbound_type          = "loadBalancer"
+    enable_azure_rbac      = false
+    admin_group_object_ids = []
+  }
+
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.azure_active_directory_role_based_access_control[0].azure_rbac_enabled == false
+    error_message = "azure_active_directory_role_based_access_control.azure_rbac_enabled must reflect a false var.enable_azure_rbac, not always emit true"
+  }
+
+  assert {
+    condition     = length(azurerm_kubernetes_cluster.this.azure_active_directory_role_based_access_control[0].admin_group_object_ids) == 0
+    error_message = "azure_active_directory_role_based_access_control.admin_group_object_ids must reflect an empty var.admin_group_object_ids, not always emit a hardcoded group"
+  }
+}

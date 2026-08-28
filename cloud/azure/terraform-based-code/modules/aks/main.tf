@@ -78,6 +78,17 @@ resource "azurerm_kubernetes_cluster" "this" {
     }
   }
 
+  # I-05: managed Azure AD RBAC. R-3 note: PRD §8.4 describes this as
+  # "(managed AAD)" but the pinned azurerm 4.81.0 schema has no "managed"
+  # attribute at all (verified via terraform providers schema -json) — only
+  # admin_group_object_ids/azure_rbac_enabled/tenant_id, which is exactly
+  # what PRD's own attribute list names; "(managed AAD)" just describes the
+  # feature, it isn't naming an extra attribute to set.
+  azure_active_directory_role_based_access_control {
+    azure_rbac_enabled     = var.enable_azure_rbac
+    admin_group_object_ids = var.admin_group_object_ids
+  }
+
   # PLACEHOLDER — replaced by I-06 (UserAssigned + real UAMI wiring, DL-4).
   identity {
     type = "SystemAssigned"

@@ -109,6 +109,9 @@ module "aks" {
   # apiServerSubnet: "" deliberately disables VNet Integration (PRD §9,
   # enforced at validation.tf) — resolve to a real subnet id only when set.
   apiserver_subnet_id = try(local.aks.apiServerSubnet, "") != "" ? try(module.network[0].subnet_ids[local.aks.apiServerSubnet], null) : null
+
+  enable_azure_rbac      = try(local.aks.enableAzureRbac, true)
+  admin_group_object_ids = try(local.aks.aadAdminGroupObjectIds, [])
 }
 
 module "bastion" {

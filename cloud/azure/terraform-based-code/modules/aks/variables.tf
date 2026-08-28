@@ -123,3 +123,17 @@ variable "apiserver_subnet_id" {
   type        = string
   default     = null
 }
+
+# ---- I-05: managed Azure AD RBAC -----------------------------------------
+
+variable "enable_azure_rbac" {
+  description = "Enable Azure RBAC for Kubernetes authorization (from aks.enableAzureRbac); defaults to the PRD §8.4 decision (true) when the config omits it."
+  type        = bool
+  default     = true
+}
+
+variable "admin_group_object_ids" {
+  description = "Entra group object ids granted cluster-admin via managed AAD (from aks.aadAdminGroupObjectIds)."
+  type        = list(string)
+  default     = []
+}
