@@ -125,6 +125,27 @@ if [ -f "$status_file" ]; then
       }' "$status_file" 2>/dev/null || true
     echo "  -> Next item = the first row above that is NOT Done and whose Deps are all Done."
   fi
+
+  # --- drift check: the two files must describe the SAME set of items --------
+  # Tracker.md owns the row set / Deps / Acceptance; the status file owns what
+  # is actually Done. Neither alone can pick the next item, so they must agree
+  # on WHICH items exist. Silent divergence is how the original status rot went
+  # unnoticed — surface it loudly instead.
+  if [ -n "$tracker" ] && [ -f "$tracker" ]; then
+    ids_of() { grep -oE '^\| *[A-Z]-[0-9]{2} *\|' "$1" 2>/dev/null \
+                 | grep -oE '[A-Z]-[0-9]{2}' | sort -u; }
+    missing="$(comm -23 <(ids_of "$tracker") <(ids_of "$status_file") | tr '\n' ' ')"
+    orphan="$(comm -13 <(ids_of "$tracker") <(ids_of "$status_file") | tr '\n' ' ')"
+    if [ -n "${missing// /}" ] || [ -n "${orphan// /}" ]; then
+      echo "!! STATUS DRIFT — the two files disagree on which items exist:"
+      [ -n "${missing// /}" ] && echo "!!   in Tracker.md but MISSING a status row: $missing"
+      [ -n "${orphan// /}" ]  && echo "!!   in the status file but NOT in Tracker.md: $orphan"
+      echo "!! Reconcile this BEFORE picking an item — a missing row means an item"
+      echo "!! with no tracked status (invisible work); an orphan means a stale row."
+    else
+      echo "Drift check: OK — both files describe the same item set."
+    fi
+  fi
   echo "AT ITEM START: read this file. AT ITEM END: flip the row to Done (and stage it —"
   echo "unlike the memory file, this one IS committed, with the item's own changes)."
   echo
