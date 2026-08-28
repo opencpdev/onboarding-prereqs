@@ -14,25 +14,28 @@ run "cluster_skeleton_has_dns_prefix_version_sku_tier" {
   }
 
   variables {
-    resource_group_name    = "opencp-dev-control-plane-opencp"
-    location               = "westus2"
-    cluster_name           = "opencp-dev-aks"
-    dns_prefix             = "opencp-dev-aks"
-    kubernetes_version     = "1.36.2"
-    sku_tier               = "Standard"
-    node_vm_size           = "Standard_D4s_v7"
-    node_count             = 3
-    zones                  = ["1", "2", "3"]
-    max_pods               = 250
-    node_subnet_id         = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
-    pod_cidr               = "172.16.0.0/13"
-    service_cidr           = "172.24.0.0/14"
-    dns_service_ip         = "172.24.0.10"
-    outbound_type          = "loadBalancer"
-    control_plane_uami_id  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
-    kubelet_uami_id        = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
-    kubelet_uami_client_id = "11111111-1111-1111-1111-111111111111"
-    kubelet_uami_object_id = "22222222-2222-2222-2222-222222222222"
+    resource_group_name       = "opencp-dev-control-plane-opencp"
+    location                  = "westus2"
+    cluster_name              = "opencp-dev-aks"
+    dns_prefix                = "opencp-dev-aks"
+    kubernetes_version        = "1.36.2"
+    sku_tier                  = "Standard"
+    node_vm_size              = "Standard_D4s_v7"
+    node_count                = 3
+    zones                     = ["1", "2", "3"]
+    max_pods                  = 250
+    node_subnet_id            = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
+    pod_cidr                  = "172.16.0.0/13"
+    service_cidr              = "172.24.0.0/14"
+    dns_service_ip            = "172.24.0.10"
+    outbound_type             = "loadBalancer"
+    control_plane_uami_id     = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
+    kubelet_uami_id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
+    kubelet_uami_client_id    = "11111111-1111-1111-1111-111111111111"
+    kubelet_uami_object_id    = "22222222-2222-2222-2222-222222222222"
+    local_account_disabled    = true
+    oidc_issuer_enabled       = true
+    workload_identity_enabled = true
   }
 
   assert {
@@ -64,27 +67,30 @@ run "default_node_pool_references_node_subnet_and_autoscaler" {
   }
 
   variables {
-    resource_group_name    = "opencp-dev-control-plane-opencp"
-    location               = "westus2"
-    cluster_name           = "opencp-dev-aks"
-    dns_prefix             = "opencp-dev-aks"
-    kubernetes_version     = "1.36.2"
-    node_vm_size           = "Standard_D4s_v7"
-    node_count             = 3
-    zones                  = ["1", "2", "3"]
-    max_pods               = 250
-    node_subnet_id         = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
-    autoscaling_enabled    = true
-    autoscaling_min_count  = 3
-    autoscaling_max_count  = 10
-    pod_cidr               = "172.16.0.0/13"
-    service_cidr           = "172.24.0.0/14"
-    dns_service_ip         = "172.24.0.10"
-    outbound_type          = "loadBalancer"
-    control_plane_uami_id  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
-    kubelet_uami_id        = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
-    kubelet_uami_client_id = "11111111-1111-1111-1111-111111111111"
-    kubelet_uami_object_id = "22222222-2222-2222-2222-222222222222"
+    resource_group_name       = "opencp-dev-control-plane-opencp"
+    location                  = "westus2"
+    cluster_name              = "opencp-dev-aks"
+    dns_prefix                = "opencp-dev-aks"
+    kubernetes_version        = "1.36.2"
+    node_vm_size              = "Standard_D4s_v7"
+    node_count                = 3
+    zones                     = ["1", "2", "3"]
+    max_pods                  = 250
+    node_subnet_id            = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
+    autoscaling_enabled       = true
+    autoscaling_min_count     = 3
+    autoscaling_max_count     = 10
+    pod_cidr                  = "172.16.0.0/13"
+    service_cidr              = "172.24.0.0/14"
+    dns_service_ip            = "172.24.0.10"
+    outbound_type             = "loadBalancer"
+    control_plane_uami_id     = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
+    kubelet_uami_id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
+    kubelet_uami_client_id    = "11111111-1111-1111-1111-111111111111"
+    kubelet_uami_object_id    = "22222222-2222-2222-2222-222222222222"
+    local_account_disabled    = true
+    oidc_issuer_enabled       = true
+    workload_identity_enabled = true
   }
 
   assert {
@@ -133,24 +139,27 @@ run "network_profile_overlay_cilium_cidrs_outbound_type" {
   }
 
   variables {
-    resource_group_name    = "opencp-dev-control-plane-opencp"
-    location               = "westus2"
-    cluster_name           = "opencp-dev-aks"
-    dns_prefix             = "opencp-dev-aks"
-    kubernetes_version     = "1.36.2"
-    node_vm_size           = "Standard_D4s_v7"
-    node_count             = 3
-    zones                  = ["1", "2", "3"]
-    max_pods               = 250
-    node_subnet_id         = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
-    pod_cidr               = "172.16.0.0/13"
-    service_cidr           = "172.24.0.0/14"
-    dns_service_ip         = "172.24.0.10"
-    outbound_type          = "userDefinedRouting"
-    control_plane_uami_id  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
-    kubelet_uami_id        = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
-    kubelet_uami_client_id = "11111111-1111-1111-1111-111111111111"
-    kubelet_uami_object_id = "22222222-2222-2222-2222-222222222222"
+    resource_group_name       = "opencp-dev-control-plane-opencp"
+    location                  = "westus2"
+    cluster_name              = "opencp-dev-aks"
+    dns_prefix                = "opencp-dev-aks"
+    kubernetes_version        = "1.36.2"
+    node_vm_size              = "Standard_D4s_v7"
+    node_count                = 3
+    zones                     = ["1", "2", "3"]
+    max_pods                  = 250
+    node_subnet_id            = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
+    pod_cidr                  = "172.16.0.0/13"
+    service_cidr              = "172.24.0.0/14"
+    dns_service_ip            = "172.24.0.10"
+    outbound_type             = "userDefinedRouting"
+    control_plane_uami_id     = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
+    kubelet_uami_id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
+    kubelet_uami_client_id    = "11111111-1111-1111-1111-111111111111"
+    kubelet_uami_object_id    = "22222222-2222-2222-2222-222222222222"
+    local_account_disabled    = true
+    oidc_issuer_enabled       = true
+    workload_identity_enabled = true
   }
 
   assert {
@@ -204,26 +213,29 @@ run "network_profile_plugin_fields_read_var_not_hardcoded" {
   }
 
   variables {
-    resource_group_name    = "opencp-dev-control-plane-opencp"
-    location               = "westus2"
-    cluster_name           = "opencp-dev-aks"
-    dns_prefix             = "opencp-dev-aks"
-    kubernetes_version     = "1.36.2"
-    node_vm_size           = "Standard_D4s_v7"
-    node_count             = 3
-    zones                  = ["1", "2", "3"]
-    max_pods               = 250
-    node_subnet_id         = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
-    network_plugin         = "kubenet"
-    network_data_plane     = "azure"
-    pod_cidr               = "172.16.0.0/13"
-    service_cidr           = "172.24.0.0/14"
-    dns_service_ip         = "172.24.0.10"
-    outbound_type          = "loadBalancer"
-    control_plane_uami_id  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
-    kubelet_uami_id        = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
-    kubelet_uami_client_id = "11111111-1111-1111-1111-111111111111"
-    kubelet_uami_object_id = "22222222-2222-2222-2222-222222222222"
+    resource_group_name       = "opencp-dev-control-plane-opencp"
+    location                  = "westus2"
+    cluster_name              = "opencp-dev-aks"
+    dns_prefix                = "opencp-dev-aks"
+    kubernetes_version        = "1.36.2"
+    node_vm_size              = "Standard_D4s_v7"
+    node_count                = 3
+    zones                     = ["1", "2", "3"]
+    max_pods                  = 250
+    node_subnet_id            = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
+    network_plugin            = "kubenet"
+    network_data_plane        = "azure"
+    pod_cidr                  = "172.16.0.0/13"
+    service_cidr              = "172.24.0.0/14"
+    dns_service_ip            = "172.24.0.10"
+    outbound_type             = "loadBalancer"
+    control_plane_uami_id     = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
+    kubelet_uami_id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
+    kubelet_uami_client_id    = "11111111-1111-1111-1111-111111111111"
+    kubelet_uami_object_id    = "22222222-2222-2222-2222-222222222222"
+    local_account_disabled    = true
+    oidc_issuer_enabled       = true
+    workload_identity_enabled = true
   }
 
   assert {
@@ -255,27 +267,30 @@ run "default_node_pool_autoscaling_disabled_nulls_min_max" {
   }
 
   variables {
-    resource_group_name    = "opencp-dev-control-plane-opencp"
-    location               = "westus2"
-    cluster_name           = "opencp-dev-aks"
-    dns_prefix             = "opencp-dev-aks"
-    kubernetes_version     = "1.36.2"
-    node_vm_size           = "Standard_D4s_v7"
-    node_count             = 3
-    zones                  = ["1", "2", "3"]
-    max_pods               = 250
-    node_subnet_id         = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
-    autoscaling_enabled    = false
-    autoscaling_min_count  = 3
-    autoscaling_max_count  = 10
-    pod_cidr               = "172.16.0.0/13"
-    service_cidr           = "172.24.0.0/14"
-    dns_service_ip         = "172.24.0.10"
-    outbound_type          = "loadBalancer"
-    control_plane_uami_id  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
-    kubelet_uami_id        = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
-    kubelet_uami_client_id = "11111111-1111-1111-1111-111111111111"
-    kubelet_uami_object_id = "22222222-2222-2222-2222-222222222222"
+    resource_group_name       = "opencp-dev-control-plane-opencp"
+    location                  = "westus2"
+    cluster_name              = "opencp-dev-aks"
+    dns_prefix                = "opencp-dev-aks"
+    kubernetes_version        = "1.36.2"
+    node_vm_size              = "Standard_D4s_v7"
+    node_count                = 3
+    zones                     = ["1", "2", "3"]
+    max_pods                  = 250
+    node_subnet_id            = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
+    autoscaling_enabled       = false
+    autoscaling_min_count     = 3
+    autoscaling_max_count     = 10
+    pod_cidr                  = "172.16.0.0/13"
+    service_cidr              = "172.24.0.0/14"
+    dns_service_ip            = "172.24.0.10"
+    outbound_type             = "loadBalancer"
+    control_plane_uami_id     = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
+    kubelet_uami_id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
+    kubelet_uami_client_id    = "11111111-1111-1111-1111-111111111111"
+    kubelet_uami_object_id    = "22222222-2222-2222-2222-222222222222"
+    local_account_disabled    = true
+    oidc_issuer_enabled       = true
+    workload_identity_enabled = true
   }
 
   assert {
@@ -300,25 +315,28 @@ run "private_cluster_system_dns_and_vnet_integration_when_apiserver_subnet_set" 
   }
 
   variables {
-    resource_group_name    = "opencp-dev-control-plane-opencp"
-    location               = "westus2"
-    cluster_name           = "opencp-dev-aks"
-    dns_prefix             = "opencp-dev-aks"
-    kubernetes_version     = "1.36.2"
-    node_vm_size           = "Standard_D4s_v7"
-    node_count             = 3
-    zones                  = ["1", "2", "3"]
-    max_pods               = 250
-    node_subnet_id         = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
-    pod_cidr               = "172.16.0.0/13"
-    service_cidr           = "172.24.0.0/14"
-    dns_service_ip         = "172.24.0.10"
-    outbound_type          = "loadBalancer"
-    control_plane_uami_id  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
-    kubelet_uami_id        = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
-    kubelet_uami_client_id = "11111111-1111-1111-1111-111111111111"
-    kubelet_uami_object_id = "22222222-2222-2222-2222-222222222222"
-    apiserver_subnet_id    = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-snet-apiserver"
+    resource_group_name       = "opencp-dev-control-plane-opencp"
+    location                  = "westus2"
+    cluster_name              = "opencp-dev-aks"
+    dns_prefix                = "opencp-dev-aks"
+    kubernetes_version        = "1.36.2"
+    node_vm_size              = "Standard_D4s_v7"
+    node_count                = 3
+    zones                     = ["1", "2", "3"]
+    max_pods                  = 250
+    node_subnet_id            = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
+    pod_cidr                  = "172.16.0.0/13"
+    service_cidr              = "172.24.0.0/14"
+    dns_service_ip            = "172.24.0.10"
+    outbound_type             = "loadBalancer"
+    control_plane_uami_id     = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
+    kubelet_uami_id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
+    kubelet_uami_client_id    = "11111111-1111-1111-1111-111111111111"
+    kubelet_uami_object_id    = "22222222-2222-2222-2222-222222222222"
+    local_account_disabled    = true
+    oidc_issuer_enabled       = true
+    workload_identity_enabled = true
+    apiserver_subnet_id       = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-snet-apiserver"
   }
 
   assert {
@@ -356,25 +374,28 @@ run "vnet_integration_skipped_when_apiserver_subnet_empty" {
   }
 
   variables {
-    resource_group_name    = "opencp-dev-control-plane-opencp"
-    location               = "westus2"
-    cluster_name           = "opencp-dev-aks"
-    dns_prefix             = "opencp-dev-aks"
-    kubernetes_version     = "1.36.2"
-    node_vm_size           = "Standard_D4s_v7"
-    node_count             = 3
-    zones                  = ["1", "2", "3"]
-    max_pods               = 250
-    node_subnet_id         = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
-    pod_cidr               = "172.16.0.0/13"
-    service_cidr           = "172.24.0.0/14"
-    dns_service_ip         = "172.24.0.10"
-    outbound_type          = "loadBalancer"
-    control_plane_uami_id  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
-    kubelet_uami_id        = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
-    kubelet_uami_client_id = "11111111-1111-1111-1111-111111111111"
-    kubelet_uami_object_id = "22222222-2222-2222-2222-222222222222"
-    apiserver_subnet_id    = null
+    resource_group_name       = "opencp-dev-control-plane-opencp"
+    location                  = "westus2"
+    cluster_name              = "opencp-dev-aks"
+    dns_prefix                = "opencp-dev-aks"
+    kubernetes_version        = "1.36.2"
+    node_vm_size              = "Standard_D4s_v7"
+    node_count                = 3
+    zones                     = ["1", "2", "3"]
+    max_pods                  = 250
+    node_subnet_id            = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
+    pod_cidr                  = "172.16.0.0/13"
+    service_cidr              = "172.24.0.0/14"
+    dns_service_ip            = "172.24.0.10"
+    outbound_type             = "loadBalancer"
+    control_plane_uami_id     = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
+    kubelet_uami_id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
+    kubelet_uami_client_id    = "11111111-1111-1111-1111-111111111111"
+    kubelet_uami_object_id    = "22222222-2222-2222-2222-222222222222"
+    local_account_disabled    = true
+    oidc_issuer_enabled       = true
+    workload_identity_enabled = true
+    apiserver_subnet_id       = null
   }
 
   assert {
@@ -404,26 +425,29 @@ run "aad_rbac_managed_with_admin_groups" {
   }
 
   variables {
-    resource_group_name    = "opencp-dev-control-plane-opencp"
-    location               = "westus2"
-    cluster_name           = "opencp-dev-aks"
-    dns_prefix             = "opencp-dev-aks"
-    kubernetes_version     = "1.36.2"
-    node_vm_size           = "Standard_D4s_v7"
-    node_count             = 3
-    zones                  = ["1", "2", "3"]
-    max_pods               = 250
-    node_subnet_id         = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
-    pod_cidr               = "172.16.0.0/13"
-    service_cidr           = "172.24.0.0/14"
-    dns_service_ip         = "172.24.0.10"
-    outbound_type          = "loadBalancer"
-    control_plane_uami_id  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
-    kubelet_uami_id        = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
-    kubelet_uami_client_id = "11111111-1111-1111-1111-111111111111"
-    kubelet_uami_object_id = "22222222-2222-2222-2222-222222222222"
-    enable_azure_rbac      = true
-    admin_group_object_ids = ["11111111-1111-1111-1111-111111111111"]
+    resource_group_name       = "opencp-dev-control-plane-opencp"
+    location                  = "westus2"
+    cluster_name              = "opencp-dev-aks"
+    dns_prefix                = "opencp-dev-aks"
+    kubernetes_version        = "1.36.2"
+    node_vm_size              = "Standard_D4s_v7"
+    node_count                = 3
+    zones                     = ["1", "2", "3"]
+    max_pods                  = 250
+    node_subnet_id            = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
+    pod_cidr                  = "172.16.0.0/13"
+    service_cidr              = "172.24.0.0/14"
+    dns_service_ip            = "172.24.0.10"
+    outbound_type             = "loadBalancer"
+    control_plane_uami_id     = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
+    kubelet_uami_id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
+    kubelet_uami_client_id    = "11111111-1111-1111-1111-111111111111"
+    kubelet_uami_object_id    = "22222222-2222-2222-2222-222222222222"
+    local_account_disabled    = true
+    oidc_issuer_enabled       = true
+    workload_identity_enabled = true
+    enable_azure_rbac         = true
+    admin_group_object_ids    = ["11111111-1111-1111-1111-111111111111"]
   }
 
   assert {
@@ -449,26 +473,29 @@ run "aad_rbac_disabled_when_config_says_false" {
   }
 
   variables {
-    resource_group_name    = "opencp-dev-control-plane-opencp"
-    location               = "westus2"
-    cluster_name           = "opencp-dev-aks"
-    dns_prefix             = "opencp-dev-aks"
-    kubernetes_version     = "1.36.2"
-    node_vm_size           = "Standard_D4s_v7"
-    node_count             = 3
-    zones                  = ["1", "2", "3"]
-    max_pods               = 250
-    node_subnet_id         = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
-    pod_cidr               = "172.16.0.0/13"
-    service_cidr           = "172.24.0.0/14"
-    dns_service_ip         = "172.24.0.10"
-    outbound_type          = "loadBalancer"
-    control_plane_uami_id  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
-    kubelet_uami_id        = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
-    kubelet_uami_client_id = "11111111-1111-1111-1111-111111111111"
-    kubelet_uami_object_id = "22222222-2222-2222-2222-222222222222"
-    enable_azure_rbac      = false
-    admin_group_object_ids = []
+    resource_group_name       = "opencp-dev-control-plane-opencp"
+    location                  = "westus2"
+    cluster_name              = "opencp-dev-aks"
+    dns_prefix                = "opencp-dev-aks"
+    kubernetes_version        = "1.36.2"
+    node_vm_size              = "Standard_D4s_v7"
+    node_count                = 3
+    zones                     = ["1", "2", "3"]
+    max_pods                  = 250
+    node_subnet_id            = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
+    pod_cidr                  = "172.16.0.0/13"
+    service_cidr              = "172.24.0.0/14"
+    dns_service_ip            = "172.24.0.10"
+    outbound_type             = "loadBalancer"
+    control_plane_uami_id     = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
+    kubelet_uami_id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
+    kubelet_uami_client_id    = "11111111-1111-1111-1111-111111111111"
+    kubelet_uami_object_id    = "22222222-2222-2222-2222-222222222222"
+    local_account_disabled    = true
+    oidc_issuer_enabled       = true
+    workload_identity_enabled = true
+    enable_azure_rbac         = false
+    admin_group_object_ids    = []
   }
 
   assert {
@@ -495,24 +522,27 @@ run "identity_is_user_assigned_with_control_plane_and_kubelet_uami" {
   }
 
   variables {
-    resource_group_name    = "opencp-dev-control-plane-opencp"
-    location               = "westus2"
-    cluster_name           = "opencp-dev-aks"
-    dns_prefix             = "opencp-dev-aks"
-    kubernetes_version     = "1.36.2"
-    node_vm_size           = "Standard_D4s_v7"
-    node_count             = 3
-    zones                  = ["1", "2", "3"]
-    max_pods               = 250
-    node_subnet_id         = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
-    pod_cidr               = "172.16.0.0/13"
-    service_cidr           = "172.24.0.0/14"
-    dns_service_ip         = "172.24.0.10"
-    outbound_type          = "loadBalancer"
-    control_plane_uami_id  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
-    kubelet_uami_id        = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
-    kubelet_uami_client_id = "33333333-3333-3333-3333-333333333333"
-    kubelet_uami_object_id = "44444444-4444-4444-4444-444444444444"
+    resource_group_name       = "opencp-dev-control-plane-opencp"
+    location                  = "westus2"
+    cluster_name              = "opencp-dev-aks"
+    dns_prefix                = "opencp-dev-aks"
+    kubernetes_version        = "1.36.2"
+    node_vm_size              = "Standard_D4s_v7"
+    node_count                = 3
+    zones                     = ["1", "2", "3"]
+    max_pods                  = 250
+    node_subnet_id            = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
+    pod_cidr                  = "172.16.0.0/13"
+    service_cidr              = "172.24.0.0/14"
+    dns_service_ip            = "172.24.0.10"
+    outbound_type             = "loadBalancer"
+    control_plane_uami_id     = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
+    kubelet_uami_id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
+    kubelet_uami_client_id    = "33333333-3333-3333-3333-333333333333"
+    kubelet_uami_object_id    = "44444444-4444-4444-4444-444444444444"
+    local_account_disabled    = true
+    oidc_issuer_enabled       = true
+    workload_identity_enabled = true
   }
 
   assert {
@@ -538,5 +568,105 @@ run "identity_is_user_assigned_with_control_plane_and_kubelet_uami" {
   assert {
     condition     = azurerm_kubernetes_cluster.this.kubelet_identity[0].object_id == "44444444-4444-4444-4444-444444444444"
     error_message = "kubelet_identity.object_id must equal var.kubelet_uami_object_id (the kubelet UAMI's principal_id), not hardcoded (R-01 lesson: uses a non-placeholder value)"
+  }
+}
+
+run "local_account_oidc_and_workload_identity_all_enabled" {
+  # I-07: written BEFORE these 3 attributes exist on the resource — expected
+  # red first (mock_provider defaults them to null/false-ish garbage until
+  # explicitly wired).
+  command = plan
+
+  module {
+    source = "./modules/aks"
+  }
+
+  variables {
+    resource_group_name       = "opencp-dev-control-plane-opencp"
+    location                  = "westus2"
+    cluster_name              = "opencp-dev-aks"
+    dns_prefix                = "opencp-dev-aks"
+    kubernetes_version        = "1.36.2"
+    node_vm_size              = "Standard_D4s_v7"
+    node_count                = 3
+    zones                     = ["1", "2", "3"]
+    max_pods                  = 250
+    node_subnet_id            = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
+    pod_cidr                  = "172.16.0.0/13"
+    service_cidr              = "172.24.0.0/14"
+    dns_service_ip            = "172.24.0.10"
+    outbound_type             = "loadBalancer"
+    control_plane_uami_id     = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
+    kubelet_uami_id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
+    kubelet_uami_client_id    = "55555555-5555-5555-5555-555555555555"
+    kubelet_uami_object_id    = "66666666-6666-6666-6666-666666666666"
+    local_account_disabled    = true
+    oidc_issuer_enabled       = true
+    workload_identity_enabled = true
+  }
+
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.local_account_disabled == true
+    error_message = "local_account_disabled must equal var.local_account_disabled"
+  }
+
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.oidc_issuer_enabled == true
+    error_message = "oidc_issuer_enabled must equal var.oidc_issuer_enabled"
+  }
+
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.workload_identity_enabled == true
+    error_message = "workload_identity_enabled must equal var.workload_identity_enabled"
+  }
+}
+
+run "local_account_oidc_and_workload_identity_read_var_not_hardcoded" {
+  # I-07, R-01 lesson: a same-as-PRD-default (all true) test can't
+  # distinguish "reads config" from "hardcoded to true" — supplies false to
+  # prove all 3 are genuinely wired, not always emitting PRD's stated values.
+  command = plan
+
+  module {
+    source = "./modules/aks"
+  }
+
+  variables {
+    resource_group_name       = "opencp-dev-control-plane-opencp"
+    location                  = "westus2"
+    cluster_name              = "opencp-dev-aks"
+    dns_prefix                = "opencp-dev-aks"
+    kubernetes_version        = "1.36.2"
+    node_vm_size              = "Standard_D4s_v7"
+    node_count                = 3
+    zones                     = ["1", "2", "3"]
+    max_pods                  = 250
+    node_subnet_id            = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
+    pod_cidr                  = "172.16.0.0/13"
+    service_cidr              = "172.24.0.0/14"
+    dns_service_ip            = "172.24.0.10"
+    outbound_type             = "loadBalancer"
+    control_plane_uami_id     = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
+    kubelet_uami_id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
+    kubelet_uami_client_id    = "77777777-7777-7777-7777-777777777777"
+    kubelet_uami_object_id    = "88888888-8888-8888-8888-888888888888"
+    local_account_disabled    = false
+    oidc_issuer_enabled       = false
+    workload_identity_enabled = false
+  }
+
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.local_account_disabled == false
+    error_message = "local_account_disabled must reflect a false var.local_account_disabled, not always emit true"
+  }
+
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.oidc_issuer_enabled == false
+    error_message = "oidc_issuer_enabled must reflect a false var.oidc_issuer_enabled, not always emit true"
+  }
+
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.workload_identity_enabled == false
+    error_message = "workload_identity_enabled must reflect a false var.workload_identity_enabled, not always emit true"
   }
 }

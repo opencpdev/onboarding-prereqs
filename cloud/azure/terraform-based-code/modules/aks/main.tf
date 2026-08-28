@@ -103,4 +103,9 @@ resource "azurerm_kubernetes_cluster" "this" {
     client_id                 = var.kubelet_uami_client_id
     object_id                 = var.kubelet_uami_object_id
   }
+
+  # I-07: local accounts / OIDC issuer / workload identity.
+  local_account_disabled    = var.local_account_disabled
+  oidc_issuer_enabled       = var.oidc_issuer_enabled
+  workload_identity_enabled = var.workload_identity_enabled
 }

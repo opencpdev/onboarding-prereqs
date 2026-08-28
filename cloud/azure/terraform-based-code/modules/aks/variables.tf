@@ -159,3 +159,23 @@ variable "kubelet_uami_object_id" {
   description = "Kubelet UAMI object id — Azure AD's term for the UAMI's principal_id (from the identity module's kubelet_uami_principal_id output)."
   type        = string
 }
+
+# ---- I-07: local accounts / OIDC issuer / workload identity --------------
+
+variable "local_account_disabled" {
+  description = "Disable local (non-AAD) cluster accounts (from aks.disableLocalAccounts); defaults to the PRD §8.4 decision (true) when the config omits it."
+  type        = bool
+  default     = true
+}
+
+variable "oidc_issuer_enabled" {
+  description = "Enable the OIDC issuer, required for workload identity federation (from aks.enableOidcIssuer); defaults to the PRD §8.4 decision (true) when the config omits it."
+  type        = bool
+  default     = true
+}
+
+variable "workload_identity_enabled" {
+  description = "Enable Azure AD Workload Identity (from aks.enableWorkloadIdentity); defaults to the PRD §8.4 decision (true) when the config omits it."
+  type        = bool
+  default     = true
+}

@@ -122,6 +122,10 @@ module "aks" {
   kubelet_uami_id        = try(module.identity[0].kubelet_uami_id, null)
   kubelet_uami_client_id = try(module.identity[0].kubelet_uami_client_id, null)
   kubelet_uami_object_id = try(module.identity[0].kubelet_uami_principal_id, null)
+
+  local_account_disabled    = try(local.aks.disableLocalAccounts, true)
+  oidc_issuer_enabled       = try(local.aks.enableOidcIssuer, true)
+  workload_identity_enabled = try(local.aks.enableWorkloadIdentity, true)
 }
 
 module "bastion" {
