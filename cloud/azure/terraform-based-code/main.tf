@@ -69,9 +69,14 @@ module "egress" {
 }
 
 module "aks" {
-  source     = "./modules/aks"
-  count      = try(local.aks.enabled, false) ? 1 : 0
-  depends_on = [terraform_data.validation, terraform_data.naming]
+  source = "./modules/aks"
+  count  = try(local.aks.enabled, false) ? 1 : 0
+  # I-06/R-5/DL-4: explicit whole-module depends_on on identity — referencing
+  # only module.identity[0]'s UAMI id OUTPUTS below does NOT wait for the
+  # Network Contributor role assignment (a sibling resource inside that
+  # module, not something the UAMI outputs depend on) to be effective before
+  # cluster create, the classic Terraform-on-AKS ordering failure.
+  depends_on = [terraform_data.validation, terraform_data.naming, module.identity]
 
   resource_group_name = local.config.resourceGroup
   location            = local.config.location
@@ -112,6 +117,11 @@ module "aks" {
 
   enable_azure_rbac      = try(local.aks.enableAzureRbac, true)
   admin_group_object_ids = try(local.aks.aadAdminGroupObjectIds, [])
+
+  control_plane_uami_id  = try(module.identity[0].cp_uami_id, null)
+  kubelet_uami_id        = try(module.identity[0].kubelet_uami_id, null)
+  kubelet_uami_client_id = try(module.identity[0].kubelet_uami_client_id, null)
+  kubelet_uami_object_id = try(module.identity[0].kubelet_uami_principal_id, null)
 }
 
 module "bastion" {

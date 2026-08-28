@@ -89,8 +89,18 @@ resource "azurerm_kubernetes_cluster" "this" {
     admin_group_object_ids = var.admin_group_object_ids
   }
 
-  # PLACEHOLDER — replaced by I-06 (UserAssigned + real UAMI wiring, DL-4).
+  # I-06: user-assigned identity + kubelet identity (DL-4, R-5). Replaces the
+  # I-01 SystemAssigned placeholder. Kubelet identity wiring is the classic
+  # Terraform-on-AKS failure mode (R-5) — object_id is Azure AD's term for
+  # the kubelet UAMI's principal_id.
   identity {
-    type = "SystemAssigned"
+    type         = "UserAssigned"
+    identity_ids = [var.control_plane_uami_id]
+  }
+
+  kubelet_identity {
+    user_assigned_identity_id = var.kubelet_uami_id
+    client_id                 = var.kubelet_uami_client_id
+    object_id                 = var.kubelet_uami_object_id
   }
 }

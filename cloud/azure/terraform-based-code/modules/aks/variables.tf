@@ -137,3 +137,25 @@ variable "admin_group_object_ids" {
   type        = list(string)
   default     = []
 }
+
+# ---- I-06: user-assigned identity + kubelet identity (DL-4, R-5) --------
+
+variable "control_plane_uami_id" {
+  description = "Control-plane UAMI id (from the identity module's cp_uami_id output)."
+  type        = string
+}
+
+variable "kubelet_uami_id" {
+  description = "Kubelet UAMI id (from the identity module's kubelet_uami_id output)."
+  type        = string
+}
+
+variable "kubelet_uami_client_id" {
+  description = "Kubelet UAMI client id (from the identity module's kubelet_uami_client_id output)."
+  type        = string
+}
+
+variable "kubelet_uami_object_id" {
+  description = "Kubelet UAMI object id — Azure AD's term for the UAMI's principal_id (from the identity module's kubelet_uami_principal_id output)."
+  type        = string
+}

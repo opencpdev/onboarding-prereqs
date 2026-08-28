@@ -76,6 +76,24 @@ run "egress_enabled_wiring_resolves_to_real_network_subnet_ids" {
     }
   }
 
+  # I-06: aks's identity.identity_ids / kubelet_identity.* = identity
+  # module's UAMI ids/client_id/principal_id — same chained id issue.
+  override_resource {
+    target = module.identity[0].azurerm_user_assigned_identity.control_plane
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
+    }
+  }
+
+  override_resource {
+    target = module.identity[0].azurerm_user_assigned_identity.kubelet
+    values = {
+      id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
+      client_id    = "11111111-1111-1111-1111-111111111111"
+      principal_id = "22222222-2222-2222-2222-222222222222"
+    }
+  }
+
   override_resource {
     target = module.egress[0].azurerm_public_ip.firewall
     values = {

@@ -111,6 +111,24 @@ run "all_levels_enabled_produces_real_outputs" {
     }
   }
 
+  # I-06: aks's identity.identity_ids / kubelet_identity.user_assigned_identity_id
+  # = identity module's UAMI ids — same chained cross-module id issue.
+  override_resource {
+    target = module.identity[0].azurerm_user_assigned_identity.control_plane
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
+    }
+  }
+
+  override_resource {
+    target = module.identity[0].azurerm_user_assigned_identity.kubelet
+    values = {
+      id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
+      client_id    = "11111111-1111-1111-1111-111111111111"
+      principal_id = "22222222-2222-2222-2222-222222222222"
+    }
+  }
+
   variables {
     input_file = "tests/data/valid.yaml"
   }
