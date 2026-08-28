@@ -179,3 +179,16 @@ variable "workload_identity_enabled" {
   type        = bool
   default     = true
 }
+
+# ---- I-08: linux_profile (node SSH over Bastion, DL-7) -------------------
+
+variable "admin_username" {
+  description = "Node OS admin username. No matching config field exists (unlike other aks.* fields) — this is a genuine fixed default, not a passthrough."
+  type        = string
+  default     = "azureuser"
+}
+
+variable "ssh_public_key" {
+  description = "Node SSH public key CONTENTS (the caller reads config.sshPublicKeyPath via file(), this variable takes the resulting string, not a path)."
+  type        = string
+}

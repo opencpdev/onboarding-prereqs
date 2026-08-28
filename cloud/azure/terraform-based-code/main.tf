@@ -126,6 +126,12 @@ module "aks" {
   local_account_disabled    = try(local.aks.disableLocalAccounts, true)
   oidc_issuer_enabled       = try(local.aks.enableOidcIssuer, true)
   workload_identity_enabled = try(local.aks.enableWorkloadIdentity, true)
+
+  # admin_username has no matching config field (fixed default, see the
+  # module variable's own doc). ssh_public_key is the file's CONTENTS —
+  # validation.tf's own precondition already guarantees this path is
+  # readable before this ever plans.
+  ssh_public_key = file(pathexpand(local.config.sshPublicKeyPath))
 }
 
 module "bastion" {

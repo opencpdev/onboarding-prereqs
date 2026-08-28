@@ -108,4 +108,14 @@ resource "azurerm_kubernetes_cluster" "this" {
   local_account_disabled    = var.local_account_disabled
   oidc_issuer_enabled       = var.oidc_issuer_enabled
   workload_identity_enabled = var.workload_identity_enabled
+
+  # I-08 (DL-7): required for the node-SSH-over-Bastion path — no key means
+  # no user to SSH as. The caller resolves config.sshPublicKeyPath via
+  # file(); this module only ever sees the resulting key content.
+  linux_profile {
+    admin_username = var.admin_username
+    ssh_key {
+      key_data = var.ssh_public_key
+    }
+  }
 }

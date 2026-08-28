@@ -36,6 +36,8 @@ run "cluster_skeleton_has_dns_prefix_version_sku_tier" {
     local_account_disabled    = true
     oidc_issuer_enabled       = true
     workload_identity_enabled = true
+    admin_username            = "azureuser"
+    ssh_public_key            = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYKEYFORTESTFIXTURESONLYDONOTUSE00 dummy-test-key@opencp-dev-tests"
   }
 
   assert {
@@ -91,6 +93,8 @@ run "default_node_pool_references_node_subnet_and_autoscaler" {
     local_account_disabled    = true
     oidc_issuer_enabled       = true
     workload_identity_enabled = true
+    admin_username            = "azureuser"
+    ssh_public_key            = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYKEYFORTESTFIXTURESONLYDONOTUSE00 dummy-test-key@opencp-dev-tests"
   }
 
   assert {
@@ -160,6 +164,8 @@ run "network_profile_overlay_cilium_cidrs_outbound_type" {
     local_account_disabled    = true
     oidc_issuer_enabled       = true
     workload_identity_enabled = true
+    admin_username            = "azureuser"
+    ssh_public_key            = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYKEYFORTESTFIXTURESONLYDONOTUSE00 dummy-test-key@opencp-dev-tests"
   }
 
   assert {
@@ -236,6 +242,8 @@ run "network_profile_plugin_fields_read_var_not_hardcoded" {
     local_account_disabled    = true
     oidc_issuer_enabled       = true
     workload_identity_enabled = true
+    admin_username            = "azureuser"
+    ssh_public_key            = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYKEYFORTESTFIXTURESONLYDONOTUSE00 dummy-test-key@opencp-dev-tests"
   }
 
   assert {
@@ -291,6 +299,8 @@ run "default_node_pool_autoscaling_disabled_nulls_min_max" {
     local_account_disabled    = true
     oidc_issuer_enabled       = true
     workload_identity_enabled = true
+    admin_username            = "azureuser"
+    ssh_public_key            = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYKEYFORTESTFIXTURESONLYDONOTUSE00 dummy-test-key@opencp-dev-tests"
   }
 
   assert {
@@ -336,6 +346,8 @@ run "private_cluster_system_dns_and_vnet_integration_when_apiserver_subnet_set" 
     local_account_disabled    = true
     oidc_issuer_enabled       = true
     workload_identity_enabled = true
+    admin_username            = "azureuser"
+    ssh_public_key            = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYKEYFORTESTFIXTURESONLYDONOTUSE00 dummy-test-key@opencp-dev-tests"
     apiserver_subnet_id       = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-snet-apiserver"
   }
 
@@ -395,6 +407,8 @@ run "vnet_integration_skipped_when_apiserver_subnet_empty" {
     local_account_disabled    = true
     oidc_issuer_enabled       = true
     workload_identity_enabled = true
+    admin_username            = "azureuser"
+    ssh_public_key            = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYKEYFORTESTFIXTURESONLYDONOTUSE00 dummy-test-key@opencp-dev-tests"
     apiserver_subnet_id       = null
   }
 
@@ -446,6 +460,8 @@ run "aad_rbac_managed_with_admin_groups" {
     local_account_disabled    = true
     oidc_issuer_enabled       = true
     workload_identity_enabled = true
+    admin_username            = "azureuser"
+    ssh_public_key            = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYKEYFORTESTFIXTURESONLYDONOTUSE00 dummy-test-key@opencp-dev-tests"
     enable_azure_rbac         = true
     admin_group_object_ids    = ["11111111-1111-1111-1111-111111111111"]
   }
@@ -494,6 +510,8 @@ run "aad_rbac_disabled_when_config_says_false" {
     local_account_disabled    = true
     oidc_issuer_enabled       = true
     workload_identity_enabled = true
+    admin_username            = "azureuser"
+    ssh_public_key            = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYKEYFORTESTFIXTURESONLYDONOTUSE00 dummy-test-key@opencp-dev-tests"
     enable_azure_rbac         = false
     admin_group_object_ids    = []
   }
@@ -543,6 +561,8 @@ run "identity_is_user_assigned_with_control_plane_and_kubelet_uami" {
     local_account_disabled    = true
     oidc_issuer_enabled       = true
     workload_identity_enabled = true
+    admin_username            = "azureuser"
+    ssh_public_key            = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYKEYFORTESTFIXTURESONLYDONOTUSE00 dummy-test-key@opencp-dev-tests"
   }
 
   assert {
@@ -603,6 +623,8 @@ run "local_account_oidc_and_workload_identity_all_enabled" {
     local_account_disabled    = true
     oidc_issuer_enabled       = true
     workload_identity_enabled = true
+    admin_username            = "azureuser"
+    ssh_public_key            = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYKEYFORTESTFIXTURESONLYDONOTUSE00 dummy-test-key@opencp-dev-tests"
   }
 
   assert {
@@ -653,6 +675,8 @@ run "local_account_oidc_and_workload_identity_read_var_not_hardcoded" {
     local_account_disabled    = false
     oidc_issuer_enabled       = false
     workload_identity_enabled = false
+    admin_username            = "azureuser"
+    ssh_public_key            = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDUMMYKEYFORTESTFIXTURESONLYDONOTUSE00 dummy-test-key@opencp-dev-tests"
   }
 
   assert {
@@ -668,5 +692,57 @@ run "local_account_oidc_and_workload_identity_read_var_not_hardcoded" {
   assert {
     condition     = azurerm_kubernetes_cluster.this.workload_identity_enabled == false
     error_message = "workload_identity_enabled must reflect a false var.workload_identity_enabled, not always emit true"
+  }
+}
+
+run "linux_profile_carries_admin_username_and_ssh_key" {
+  # I-08 (DL-7): written BEFORE linux_profile exists on the resource —
+  # expected red first. Required for the node-SSH-over-Bastion path (no key
+  # => no user to SSH as). Uses a non-default admin_username/key value (R-01
+  # lesson) since there's no matching config field for admin_username at all
+  # (unlike I-03/I-05/I-07's fields) — a plain default-value test here could
+  # never distinguish "reads the variable" from "hardcoded", so this run
+  # deliberately supplies values that do NOT match modules/aks's own
+  # var.admin_username default ("azureuser").
+  command = plan
+
+  module {
+    source = "./modules/aks"
+  }
+
+  variables {
+    resource_group_name       = "opencp-dev-control-plane-opencp"
+    location                  = "westus2"
+    cluster_name              = "opencp-dev-aks"
+    dns_prefix                = "opencp-dev-aks"
+    kubernetes_version        = "1.36.2"
+    node_vm_size              = "Standard_D4s_v7"
+    node_count                = 3
+    zones                     = ["1", "2", "3"]
+    max_pods                  = 250
+    node_subnet_id            = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
+    pod_cidr                  = "172.16.0.0/13"
+    service_cidr              = "172.24.0.0/14"
+    dns_service_ip            = "172.24.0.10"
+    outbound_type             = "loadBalancer"
+    control_plane_uami_id     = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
+    kubelet_uami_id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
+    kubelet_uami_client_id    = "99999999-9999-9999-9999-999999999999"
+    kubelet_uami_object_id    = "88888888-8888-8888-8888-888888888888"
+    local_account_disabled    = true
+    oidc_issuer_enabled       = true
+    workload_identity_enabled = true
+    admin_username            = "opencp-node-admin"
+    ssh_public_key            = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5NOT-THE-DEFAULT-KEY opencp-non-default-test-key"
+  }
+
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.linux_profile[0].admin_username == "opencp-node-admin"
+    error_message = "linux_profile.admin_username must equal var.admin_username, not hardcoded (R-01 lesson: uses a non-default value)"
+  }
+
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.linux_profile[0].ssh_key[0].key_data == "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5NOT-THE-DEFAULT-KEY opencp-non-default-test-key"
+    error_message = "linux_profile.ssh_key.key_data must equal var.ssh_public_key, not hardcoded (R-01 lesson: uses a non-default value)"
   }
 }
