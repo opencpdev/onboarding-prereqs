@@ -34,6 +34,24 @@ resource "azurerm_kubernetes_cluster" "this" {
     max_count            = var.autoscaling_enabled ? var.autoscaling_max_count : null
   }
 
+  # I-03: network_profile. plugin/mode/data_plane are real config passthroughs
+  # (aks.networkPlugin/networkPluginMode/networkDataplane) whose variable
+  # defaults just happen to match the PRD §8.4 architecture decision (Azure
+  # CNI Overlay + Cilium) — unlike sku_tier, these values need no transform
+  # to match azurerm's schema, so there's no reason to hardcode them and
+  # silently ignore the matching config field. outbound_type IS genuinely
+  # derived cross-module (from egress.enabled via root local.outbound_type,
+  # B-02) — I-11 covers proving that cross-module wiring end-to-end.
+  network_profile {
+    network_plugin      = var.network_plugin
+    network_plugin_mode = var.network_plugin_mode
+    network_data_plane  = var.network_data_plane
+    pod_cidr            = var.pod_cidr
+    service_cidr        = var.service_cidr
+    dns_service_ip      = var.dns_service_ip
+    outbound_type       = var.outbound_type
+  }
+
   # PLACEHOLDER — replaced by I-06 (UserAssigned + real UAMI wiring, DL-4).
   identity {
     type = "SystemAssigned"

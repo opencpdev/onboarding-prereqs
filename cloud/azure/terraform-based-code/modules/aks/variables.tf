@@ -75,3 +75,43 @@ variable "autoscaling_max_count" {
   type        = number
   default     = null
 }
+
+# ---- I-03: network_profile ---------------------------------------------
+
+variable "network_plugin" {
+  description = "Azure CNI (from aks.networkPlugin); defaults to the PRD §8.4 architecture decision (\"azure\") when the config omits it."
+  type        = string
+  default     = "azure"
+}
+
+variable "network_plugin_mode" {
+  description = "CNI Overlay mode (from aks.networkPluginMode); defaults to the PRD §8.4 decision (\"overlay\") when the config omits it."
+  type        = string
+  default     = "overlay"
+}
+
+variable "network_data_plane" {
+  description = "Data plane (from aks.networkDataplane); defaults to the PRD §8.4 decision (\"cilium\") when the config omits it."
+  type        = string
+  default     = "cilium"
+}
+
+variable "pod_cidr" {
+  description = "Pod CIDR (from aks.podCidr)."
+  type        = string
+}
+
+variable "service_cidr" {
+  description = "Service CIDR (from aks.serviceCidr)."
+  type        = string
+}
+
+variable "dns_service_ip" {
+  description = "Cluster DNS service IP, must lie inside service_cidr (from aks.dnsServiceIp)."
+  type        = string
+}
+
+variable "outbound_type" {
+  description = "DERIVED from egress.enabled (B-02/local.outbound_type), not authored — I-11 wires the cross-module value."
+  type        = string
+}

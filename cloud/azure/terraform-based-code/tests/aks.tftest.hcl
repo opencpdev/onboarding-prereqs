@@ -25,6 +25,10 @@ run "cluster_skeleton_has_dns_prefix_version_sku_tier" {
     zones               = ["1", "2", "3"]
     max_pods            = 250
     node_subnet_id      = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
+    pod_cidr            = "172.16.0.0/13"
+    service_cidr        = "172.24.0.0/14"
+    dns_service_ip      = "172.24.0.10"
+    outbound_type       = "loadBalancer"
   }
 
   assert {
@@ -69,6 +73,10 @@ run "default_node_pool_references_node_subnet_and_autoscaler" {
     autoscaling_enabled   = true
     autoscaling_min_count = 3
     autoscaling_max_count = 10
+    pod_cidr              = "172.16.0.0/13"
+    service_cidr          = "172.24.0.0/14"
+    dns_service_ip        = "172.24.0.10"
+    outbound_type         = "loadBalancer"
   }
 
   assert {
@@ -99,6 +107,117 @@ run "default_node_pool_references_node_subnet_and_autoscaler" {
   assert {
     condition     = azurerm_kubernetes_cluster.this.default_node_pool[0].min_count == 3 && azurerm_kubernetes_cluster.this.default_node_pool[0].max_count == 10
     error_message = "node pool min_count/max_count must equal var.autoscaling_min_count/max_count"
+  }
+}
+
+run "network_profile_overlay_cilium_cidrs_outbound_type" {
+  # I-03: written BEFORE network_profile exists on the resource — expected
+  # red first. All fields here are plain Required attributes driven directly
+  # by module variables (adversarial-review correction: network_plugin/mode/
+  # data_plane are real config passthroughs whose defaults happen to match
+  # PRD §8.4's architecture decision, NOT hardcoded like sku_tier), so `plan`
+  # is enough — nothing here is Optional+Computed the way the node pool's
+  # autoscaler fields are.
+  command = plan
+
+  module {
+    source = "./modules/aks"
+  }
+
+  variables {
+    resource_group_name = "opencp-dev-control-plane-opencp"
+    location            = "westus2"
+    cluster_name        = "opencp-dev-aks"
+    dns_prefix          = "opencp-dev-aks"
+    kubernetes_version  = "1.36.2"
+    node_vm_size        = "Standard_D4s_v7"
+    node_count          = 3
+    zones               = ["1", "2", "3"]
+    max_pods            = 250
+    node_subnet_id      = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
+    pod_cidr            = "172.16.0.0/13"
+    service_cidr        = "172.24.0.0/14"
+    dns_service_ip      = "172.24.0.10"
+    outbound_type       = "userDefinedRouting"
+  }
+
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.network_profile[0].network_plugin == "azure"
+    error_message = "network_profile.network_plugin must equal var.network_plugin (defaults to the PRD §8.4 decision \"azure\")"
+  }
+
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.network_profile[0].network_plugin_mode == "overlay"
+    error_message = "network_profile.network_plugin_mode must equal var.network_plugin_mode (defaults to the PRD §8.4 decision \"overlay\")"
+  }
+
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.network_profile[0].network_data_plane == "cilium"
+    error_message = "network_profile.network_data_plane must equal var.network_data_plane (defaults to the PRD §8.4 decision \"cilium\")"
+  }
+
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.network_profile[0].pod_cidr == "172.16.0.0/13"
+    error_message = "network_profile.pod_cidr must equal var.pod_cidr"
+  }
+
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.network_profile[0].service_cidr == "172.24.0.0/14"
+    error_message = "network_profile.service_cidr must equal var.service_cidr"
+  }
+
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.network_profile[0].dns_service_ip == "172.24.0.10"
+    error_message = "network_profile.dns_service_ip must equal var.dns_service_ip"
+  }
+
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.network_profile[0].outbound_type == "userDefinedRouting"
+    error_message = "network_profile.outbound_type must equal var.outbound_type (derived cross-module, not authored — I-11)"
+  }
+}
+
+run "network_profile_plugin_fields_read_var_not_hardcoded" {
+  # I-03, adversarial-review finding #1: a single run using network_plugin/
+  # mode/data_plane's own default values (as the run above does) can't
+  # distinguish "reads var.network_plugin etc." from "hardcoded to match the
+  # one value everyone configures" — the same R-01 lesson applied here.
+  # Supplies deliberately different, non-default values to prove the module
+  # genuinely reads them from config rather than always emitting the PRD
+  # §8.4 defaults regardless of input.
+  command = plan
+
+  module {
+    source = "./modules/aks"
+  }
+
+  variables {
+    resource_group_name = "opencp-dev-control-plane-opencp"
+    location            = "westus2"
+    cluster_name        = "opencp-dev-aks"
+    dns_prefix          = "opencp-dev-aks"
+    kubernetes_version  = "1.36.2"
+    node_vm_size        = "Standard_D4s_v7"
+    node_count          = 3
+    zones               = ["1", "2", "3"]
+    max_pods            = 250
+    node_subnet_id      = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
+    network_plugin      = "kubenet"
+    network_data_plane  = "azure"
+    pod_cidr            = "172.16.0.0/13"
+    service_cidr        = "172.24.0.0/14"
+    dns_service_ip      = "172.24.0.10"
+    outbound_type       = "loadBalancer"
+  }
+
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.network_profile[0].network_plugin == "kubenet"
+    error_message = "network_profile.network_plugin must reflect a non-default var.network_plugin, not always emit \"azure\""
+  }
+
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.network_profile[0].network_data_plane == "azure"
+    error_message = "network_profile.network_data_plane must reflect a non-default var.network_data_plane, not always emit \"cilium\""
   }
 }
 
@@ -133,6 +252,10 @@ run "default_node_pool_autoscaling_disabled_nulls_min_max" {
     autoscaling_enabled   = false
     autoscaling_min_count = 3
     autoscaling_max_count = 10
+    pod_cidr              = "172.16.0.0/13"
+    service_cidr          = "172.24.0.0/14"
+    dns_service_ip        = "172.24.0.10"
+    outbound_type         = "loadBalancer"
   }
 
   assert {

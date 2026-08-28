@@ -90,6 +90,21 @@ module "aks" {
   autoscaling_enabled   = try(local.aks.autoscaler.enabled, false)
   autoscaling_min_count = try(local.aks.autoscaler.minCount, null)
   autoscaling_max_count = try(local.aks.autoscaler.maxCount, null)
+
+  # I-03 adversarial-review finding: unlike sku_tier, aks.networkPlugin/
+  # networkPluginMode/networkDataplane match azurerm's expected values
+  # exactly (no case-transform barrier) — wiring them for real, with the
+  # variables' PRD §8.4 values kept only as defaults for a config that omits
+  # them. Leaving them hardcoded would silently ignore a real, matching
+  # schema field, unlike outboundType (which has an explicit precondition +
+  # "DERIVED, do not hand-set" doc comment for its own hardcode).
+  network_plugin      = try(local.aks.networkPlugin, "azure")
+  network_plugin_mode = try(local.aks.networkPluginMode, "overlay")
+  network_data_plane  = try(local.aks.networkDataplane, "cilium")
+  pod_cidr            = try(local.aks.podCidr, null)
+  service_cidr        = try(local.aks.serviceCidr, null)
+  dns_service_ip      = try(local.aks.dnsServiceIp, null)
+  outbound_type       = local.outbound_type
 }
 
 module "bastion" {
