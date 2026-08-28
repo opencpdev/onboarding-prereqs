@@ -1057,3 +1057,114 @@ run "upgrade_channels_null_when_config_omits_them" {
     error_message = "node_os_upgrade_channel must be null when var.node_os_upgrade_channel is omitted, not error and not a hardcoded default"
   }
 }
+
+run "full_acceptance_private_systemdns_vnetinteg_uami_rbac_disablelocal_linuxprofile" {
+  # I-13: the Tracker row's own Acceptance text names 7 features together —
+  # "private+systemDNS+integ+UAMI+RBAC+disableLocal+linux_profile" — and every
+  # prior I-01..I-12 run above ASSERTS exactly ONE (or one narrow pair) of
+  # those. None of them asserts all 7 hold SIMULTANEOUSLY on a single resource
+  # instance, which is what catches a cross-feature interaction bug (e.g. one
+  # dynamic block's for_each condition accidentally keying off another
+  # feature's variable) that no single-feature run could ever see. This run is
+  # that consolidated proof.
+  #
+  # Precision on that claim (adversarial-review finding, round 1): the
+  # isolation above is in the ASSERTIONS, not the fixtures — several prior
+  # runs already SET most of the 7 features' variables jointly (run
+  # "private_cluster_system_dns_and_vnet_integration_when_apiserver_subnet_set"
+  # sets disableLocal/OIDC/workload-identity/admin/ssh too, and
+  # var.enable_azure_rbac defaults to true everywhere). The genuinely new
+  # CONFIGURATION combination here is enable_azure_rbac +
+  # admin_group_object_ids together with apiserver_subnet_id. The review
+  # confirmed this run's marginal fault-detection power is real and non-zero:
+  # a cross-feature mutation making admin_group_object_ids depend on
+  # apiserver_subnet_id is caught by this run alone and by none of the 19.
+  #
+  # All 7 features are implemented already (I-04..I-08); this run is
+  # expected to be green on first execution — its TDD value is as a
+  # regression guard against future cross-feature breakage, not as a driver
+  # of new implementation (same "verification consolidation" shape as the
+  # D-02/F-05/G-05 native-test items elsewhere in the Tracker). Mutation
+  # testing, not a red phase, is therefore this run's correctness proof.
+  #
+  # R-01 lesson, applied per-attribute (adversarial-review findings 1 and 2):
+  # every literal below that could otherwise be hardcoded in the module is
+  # deliberately DISTINCT from the value every other run uses — the "-i13"
+  # apiserver subnet suffix, admin_username, and the ssh key. The review
+  # proved this mattered: the apiserver subnet literal had been byte-identical
+  # across this file AND both root test files, so hardcoding
+  # api_server_access_profile.subnet_id to it left all 20 runs green — an
+  # R-01-class hole no run in the suite could see until this one varied it.
+  command = plan
+
+  module {
+    source = "./modules/aks"
+  }
+
+  variables {
+    resource_group_name       = "opencp-dev-control-plane-opencp"
+    location                  = "westus2"
+    cluster_name              = "opencp-dev-aks"
+    dns_prefix                = "opencp-dev-aks"
+    kubernetes_version        = "1.36.2"
+    node_vm_size              = "Standard_D4s_v7"
+    node_count                = 3
+    zones                     = ["1", "2", "3"]
+    max_pods                  = 250
+    node_subnet_id            = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
+    pod_cidr                  = "172.16.0.0/13"
+    service_cidr              = "172.24.0.0/14"
+    dns_service_ip            = "172.24.0.10"
+    outbound_type             = "loadBalancer"
+    apiserver_subnet_id       = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-snet-apiserver-i13"
+    enable_azure_rbac         = true
+    admin_group_object_ids    = ["99999999-9999-9999-9999-999999999999"]
+    control_plane_uami_id     = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
+    kubelet_uami_id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
+    kubelet_uami_client_id    = "aaaaaaaa-1111-2222-3333-444444444444"
+    kubelet_uami_object_id    = "bbbbbbbb-1111-2222-3333-444444444444"
+    local_account_disabled    = true
+    oidc_issuer_enabled       = true
+    workload_identity_enabled = true
+    admin_username            = "opencp-i13-node-admin"
+    ssh_public_key            = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5I13-CONSOLIDATED-RUN-KEY opencp-i13-test-key"
+    upgrade_channel           = "stable"
+    node_os_upgrade_channel   = "NodeImage"
+  }
+
+  # private + systemDNS (I-04)
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.private_cluster_enabled == true && azurerm_kubernetes_cluster.this.private_dns_zone_id == "System"
+    error_message = "full-acceptance: private_cluster_enabled must be true with private_dns_zone_id \"System\" (private + systemDNS)"
+  }
+
+  # integ — API Server VNet Integration (I-04)
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.api_server_access_profile[0].subnet_id == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-snet-apiserver-i13" && azurerm_kubernetes_cluster.this.api_server_access_profile[0].virtual_network_integration_enabled == true
+    error_message = "full-acceptance: api_server_access_profile must carry the apiserver subnet id with virtual_network_integration_enabled = true (integ)"
+  }
+
+  # UAMI — control-plane + kubelet identity (I-06)
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.identity[0].type == "UserAssigned" && toset(azurerm_kubernetes_cluster.this.identity[0].identity_ids) == toset(["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"]) && azurerm_kubernetes_cluster.this.kubelet_identity[0].user_assigned_identity_id == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami" && azurerm_kubernetes_cluster.this.kubelet_identity[0].client_id == "aaaaaaaa-1111-2222-3333-444444444444" && azurerm_kubernetes_cluster.this.kubelet_identity[0].object_id == "bbbbbbbb-1111-2222-3333-444444444444"
+    error_message = "full-acceptance: identity must be UserAssigned with the control-plane UAMI, and kubelet_identity must carry the kubelet UAMI's id/client_id/object_id (UAMI)"
+  }
+
+  # RBAC — managed Azure AD RBAC (I-05)
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.azure_active_directory_role_based_access_control[0].azure_rbac_enabled == true && toset(azurerm_kubernetes_cluster.this.azure_active_directory_role_based_access_control[0].admin_group_object_ids) == toset(["99999999-9999-9999-9999-999999999999"])
+    error_message = "full-acceptance: azure_active_directory_role_based_access_control must have azure_rbac_enabled = true with the configured admin group (RBAC)"
+  }
+
+  # disableLocal (I-07)
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.local_account_disabled == true
+    error_message = "full-acceptance: local_account_disabled must be true (disableLocal)"
+  }
+
+  # linux_profile (I-08, DL-7)
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.linux_profile[0].admin_username == "opencp-i13-node-admin" && azurerm_kubernetes_cluster.this.linux_profile[0].ssh_key[0].key_data == "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5I13-CONSOLIDATED-RUN-KEY opencp-i13-test-key"
+    error_message = "full-acceptance: linux_profile must carry admin_username and the ssh_key key_data (linux_profile)"
+  }
+}
