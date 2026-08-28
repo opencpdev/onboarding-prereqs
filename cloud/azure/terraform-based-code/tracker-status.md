@@ -1,0 +1,217 @@
+# Tracker status — openCP-dev AKS prerequisites · Terraform track
+
+_Generated 2026-08-28 from `../prd-and-tracker-files/terraform/Tracker.md` (104 rows) + `git log` + on-disk verification._
+
+
+## Why this file exists
+
+`Tracker.md` is a **READ-ONLY reference** per `CLAUDE.md`, so its own `Status`
+column has never been updated — **all 104 rows there still read `Backlog`**,
+including items finished long ago. That column carries no information.
+
+This file is the **durable, committed** status record. It mirrors the pattern
+already proven by `reviewer-agent-first-synthesis-items-tracker.md`. It exists
+because the only complete record was previously `claude-chat-memory.md`, which
+is `.gitignore`d and never committed, so it lives outside git entirely.
+
+**Statuses:** `Done` · `Partial` (artifact exists but the row's full acceptance
+is not met — see Notes) · `Backlog` (not started).
+
+**Commit column:** a bare SHA is that item's *own* commit (its subject begins
+with the ID). `(bundled)` means no commit is dedicated to the row — the SHA
+shown merely references it, so completion was verified **on disk**, not from
+git history. `—` means neither exists.
+
+**Maintenance:** update the row here in the same turn the item is finished,
+alongside the `claude-chat-memory.md` entry.
+
+## Summary
+
+| Status | Rows |
+|---|---|
+| Done | 60 |
+| Partial | 5 |
+| Backlog | 39 |
+| **Total** | **104** |
+
+**Epics A–I are complete (A-01 … I-13).** Epics J, K, L are untouched. Epics M, N, O are untouched except the incidental items noted below.
+
+
+## EPIC A — Scaffolding & foundation (S0)
+
+| ID | Task | Status | Commit | Notes |
+|---|---|---|---|---|
+| A-01 | Init root config (`versions.tf`: terraform ≥1.7 + `required_providers` azurerm/azuread/azapi) | Done | — | `versions.tf` present. |
+| A-02 | `providers.tf` (`azurerm { features {} }`, `azuread`, `azapi`; subscription wiring) | Done | `8fc9402` (bundled) |  |
+| A-03 | Skeleton: `modules/{network,identity,egress,aks,bastion,access,remote_dns}` (code) + `inputs/` (input files) + `scripts/` (helpers) + `tests/{terratest,data}` | Done | — | All 7 module dirs + `inputs/`, `scripts/`, `tests/` present. |
+| A-04 | `.gitignore` (`.terraform/`, `*.tfstate*`, `*.tfvars` w/ secrets, `.terraform.lock.hcl` kept) | Done | — | 11 ignore entries present. |
+| A-05 | `README.md` quickstart stub (install, init, plan, up) | Done | `8fc9402` (bundled) |  |
+| A-06 | Commit `.terraform.lock.hcl` (pinned provider hashes) | Done | — | `.terraform.lock.hcl` confirmed tracked in git. |
+
+## EPIC B — Config layer (locals + validation) (S0)
+
+| ID | Task | Status | Commit | Notes |
+|---|---|---|---|---|
+| B-01 | `locals.tf`: `yamldecode(file(var.input_file))` → typed locals mirroring `input.example.yaml` | Done | `2465f0f` |  |
+| B-02 | Derived locals: `outbound_type` from `egress.enabled`; subnet-name→cidr maps | Done | `0f72714` (bundled) |  |
+| B-03 | `precondition` gate: presence of required keys per enabled level | Done | `03033f4` (bundled) |  |
+| B-04 | `precondition` gate: subnet CIDRs parse+fit VNet+non-overlap; **pod/service CIDRs** non-overlap (each other + VNet); `dnsServiceIp` ∈ serviceCidr | Done | `3e5caf5` (bundled) |  |
+| B-05 | `precondition` gate: reserved subnet names unchanged (`AzureFirewallSubnet`/`AzureBastionSubnet`) | Done | `4e1f28a` (bundled) |  |
+| B-06 | `precondition` gate: cross-ref + cross-level (`nodeSubnet`/`apiServerSubnet` exist; `useUAMI`⇒identity; `aks`⇒network+identity; `access`⇒aks; `bastion`/`egress`/`dnsResolver`⇒network; reject UDR w/ egress off) | Done | `60a62f9` (bundled) |  |
+| B-07 | Advisory `check {}` blocks (apiserver subnet size, k8s version EOL) | Done | — | `check {}` blocks live in `validation.tf`. |
+| B-08 | `variable "input_file"` validation + `sshPublicKeyPath` readable + `backend.type` sanity | Done | `1b438a4` (bundled) |  |
+| B-09 | Negative test datasets (`tests/data/bad-*.yaml`) authored | Done | — | `tests/data/bad-*.yaml` present. |
+| B-10 | **Native tests** `validation.tftest.hcl` (valid + all negatives via `expect_failures`) | Done | `44f1005` (bundled) |  |
+| B-11 | **CUE schema** (`inputs/schema.cue`) + `.yamllint` for `input.yaml` (T6) | Done | — | `inputs/schema.cue` + yamllint both green. |
+
+## EPIC C — Backend selection (S0)
+
+| ID | Task | Status | Commit | Notes |
+|---|---|---|---|---|
+| C-01 | `backend.tf` partial `backend "azurerm" {}` + `backend.hcl.example` | Done | — | `backend.tf` + `inputs/backend.hcl.example` present. |
+| C-02 | Local backend path in `backend.hcl.example` (type=local) | Done | — | Local-backend stanza documented in `backend.hcl.example`. |
+| C-03 | `init` task builds `-backend-config` from YAML via `yq`; reject type ∉ {azurerm, local} (NG1/B-4) | Done | — | `init` task assembles `-backend-config` via `yq`. |
+| C-04 | **Native/shell test**: backend-config assembled correctly for azurerm & local; pg rejected | Done | — | `tests/test_backend.sh`. |
+| C-05 | `backend:bootstrap` task: create state storage account + container via `az storage` (R-6) | Done | `8fc9402` (bundled) |  |
+
+## EPIC D — Naming & report utils (S0)
+
+| ID | Task | Status | Commit | Notes |
+|---|---|---|---|---|
+| D-01 | `naming.tf`: prefix **validation** + reserved-name guard (DL-1) | Done | `6f42202` |  |
+| D-02 | **Native test** `naming.tftest.hcl` | Done | `5739d3e` |  |
+| D-03 | `scripts/report.sh` (jq): `terraform output -json` → {JSON, aligned table} (DL-13) | Done | `fef3768` |  |
+| D-04 | **Golden-file test** for `report.sh` (sample output json) | Done | `bc2ad22` |  |
+| D-05 | **OPA/Rego policy pack** (`policy/*.rego`) over `terraform show -json` + `opa test` cases (T5) | Done | `3a92a61` |  |
+
+## EPIC E — Root wiring / dispatch (S0)
+
+| ID | Task | Status | Commit | Notes |
+|---|---|---|---|---|
+| E-01 | `main.tf`: module calls with `count = local.<level>.enabled ? 1 : 0` (DL-T5) | Done | `79c9d34` |  |
+| E-02 | Disabled level ⇒ zero resources | Done | `44a2240` (bundled) |  |
+| E-03 | `outputs.tf` aggregates module outputs for the report | Done | — | `outputs.tf` aggregates all 7 modules. |
+
+## EPIC F — Module: network (S1)
+
+| ID | Task | Status | Commit | Notes |
+|---|---|---|---|---|
+| F-01 | `azurerm_resource_group` from config | Done | `c004fc7` |  |
+| F-02 | `azurerm_virtual_network` multi-prefix `address_space` (DL-3) | Done | `460fcdc` |  |
+| F-03 | `azurerm_subnet` (`for_each`) + `delegation {}` only where set | Done | `2f57a8e` |  |
+| F-04 | Outputs: subnet-name→id map, vnet id, rg name | Done | `9543a6e` |  |
+| F-05 | **Native test** `network.tftest.hcl` (mock_provider) | Done | `9543a6e` (bundled) |  |
+
+## EPIC G — Module: identity (S1)
+
+| ID | Task | Status | Commit | Notes |
+|---|---|---|---|---|
+| G-01 | Control-plane `azurerm_user_assigned_identity` | Done | `900bc98` |  |
+| G-02 | Kubelet `azurerm_user_assigned_identity` | Done | `51ec525` |  |
+| G-03 | `azurerm_role_assignment` (Network Contributor, principal=cp UAMI, scope=vnet) + `depends_on` for pre-create ordering (DL-4, R-5) | Done | `f503c75` |  |
+| G-04 | Outputs: UAMI ids/principal_ids/client_ids | Done | `d9a1a10` |  |
+| G-05 | **Native test** `identity.tftest.hcl` | Done | `d9a1a10` (bundled) |  |
+
+## EPIC H — Module: egress (optional) (S2)
+
+| ID | Task | Status | Commit | Notes |
+|---|---|---|---|---|
+| H-01 | `count` guard (no resources when disabled) | Done | `ead08b7` |  |
+| H-02 | `azurerm_public_ip` (Standard/Static) | Done | `ead08b7` (bundled) |  |
+| H-03 | `azurerm_firewall` in `AzureFirewallSubnet` | Done | `62a1cc1` |  |
+| H-04 | `azurerm_route_table` + `azurerm_route` (0.0.0.0/0 → fw private IP) | Done | `f2c5873` |  |
+| H-05 | `azurerm_subnet_route_table_association` on node subnets (`egress.associateSubnets`) | Done | `96c4bbb` |  |
+| H-06 | **Native test** `egress.tftest.hcl` | Done | `24c28ee` |  |
+
+## EPIC I — Module: aks (S2)
+
+| ID | Task | Status | Commit | Notes |
+|---|---|---|---|---|
+| I-01 | Base `azurerm_kubernetes_cluster` (dns_prefix, version, sku_tier Standard) | Done | `6ab0f37` |  |
+| I-02 | `default_node_pool` (count, vm_size, zones, max_pods, node subnet, autoscaler) | Done | `ebbd58b` |  |
+| I-03 | `network_profile` overlay+cilium+cidrs+outbound_type | Done | `e857a60` |  |
+| I-04 | Private cluster + `private_dns_zone_id="System"` + `api_server_access_profile` VNet-integ (DL-2/DL-5); azapi fallback if needed | Done | `1ddca24` |  |
+| I-05 | `azure_active_directory_role_based_access_control` (managed + azure_rbac_enabled + admin groups) | Done | `aaa19c8` |  |
+| I-06 | User-assigned `identity {}` + `kubelet_identity {}` wiring (DL-4, R-5) | Done | `abc2fde` |  |
+| I-07 | `local_account_disabled` + `oidc_issuer_enabled` + `workload_identity_enabled` | Done | `be6fc88` |  |
+| I-08 | `linux_profile` admin_username + SSH key from `config.sshPublicKeyPath` (DL-7) | Done | `4786a35` |  |
+| I-09 | Addons: `oms_agent` (monitoring) + `monitor_metrics` | Done | `077f454` |  |
+| I-10 | `automatic_channel_upgrade` + `node_os_channel_upgrade` | Done | `1df0eb0` |  |
+| I-11 | Cross-module: `outbound_type="userDefinedRouting"` when `egress.enabled` (DL-6) | Done | `3b91429` |  |
+| I-12 | Outputs: cluster id, `private_fqdn`, oidc issuer url | Done | `789eea6` |  |
+| I-13 | **Native test** `aks.tftest.hcl` (mock_provider) | Done | `2e13535` |  |
+
+## EPIC J — Module: bastion (optional) (S3)
+
+| ID | Task | Status | Commit | Notes |
+|---|---|---|---|---|
+| J-01 | `count` guard | Backlog | — |  |
+| J-02 | `azurerm_public_ip` (Standard/Static) | Backlog | — |  |
+| J-03 | `azurerm_bastion_host` (SKU Standard/Premium, `tunneling_enabled`, `AzureBastionSubnet`) (DL-7) | Backlog | — |  |
+| J-04 | Outputs: bastion name/id | Backlog | — |  |
+| J-05 | **Native test** `bastion.tftest.hcl` | Backlog | — |  |
+
+## EPIC K — Module: access + zero-trust (S3)
+
+| ID | Task | Status | Commit | Notes |
+|---|---|---|---|---|
+| K-01 | `count` guard | Backlog | — |  |
+| K-02 | AKS RBAC `azurerm_role_assignment`(s) group→cluster scope (DL-8) | Backlog | — |  |
+| K-03 | Optional `azuread_conditional_access_policy` (report-only default, disabled by default) (DL-8, R-4) | Backlog | — |  |
+| K-04 | Outputs: RBAC ids + CA policy id | Backlog | — |  |
+| K-05 | **Native test** `access.tftest.hcl` | Backlog | — |  |
+
+## EPIC L — Module: remote-dns (optional) (S3)
+
+| ID | Task | Status | Commit | Notes |
+|---|---|---|---|---|
+| L-01 | `count` guard | Backlog | — |  |
+| L-02 | `azurerm_private_dns_resolver` linked to VNet | Backlog | — |  |
+| L-03 | `azurerm_private_dns_resolver_inbound_endpoint` in reserved inbound subnet (DL-9) | Backlog | — |  |
+| L-04 | Outputs: resolver id + inbound private IP | Backlog | — |  |
+| L-05 | **Native test** `remote_dns.tftest.hcl` | Backlog | — |  |
+
+## EPIC M — Orchestration (Taskfile) (S4)
+
+| ID | Task | Status | Commit | Notes |
+|---|---|---|---|---|
+| M-01 | `preflight` task (terraform/tofu, az login+subscription, jq/yq) (DL-13) | Backlog | — |  |
+| M-02 | `install` task (provider init + Go deps for terratest) | Backlog | — |  |
+| M-03 | `init` task (`terraform init -backend-config` from YAML) | Done | — | Satisfied as a side-effect of C-03 (the `init` task in `Taskfile.yml`), not as deliberate Epic M work. |
+| M-04 | `validate` task (`terraform fmt -check` + `validate` + optional `tflint`) | Backlog | — |  |
+| M-05 | `test` (native `terraform test`) + `test:integration` (terratest) tasks | Backlog | — | `tests/terratest/` is empty; no `test` task in `Taskfile.yml`. |
+| M-06 | `plan` task (`terraform plan`) (U1) | Backlog | — |  |
+| M-07 | `up` task (interactive apply; `-auto-approve` in CI) (U1) | Backlog | — |  |
+| M-08 | `output` task (`terraform output -json` → `report.sh`) (U3) | Backlog | — |  |
+| M-09 | `refresh` + `destroy` tasks | Backlog | — |  |
+| M-10 | Optional `up:<level>` targeted tasks (`-target=module.<level>`) with `deps:` order (U5) | Backlog | — |  |
+| M-11 | CI pipeline example (PR: preflight+init+lint+validate+test+plan+policy; main: up+output behind approval) (DL-12) | Backlog | — |  |
+| M-12 | `lint` task (yamllint + `cue vet`) + `policy` task (`opa eval`/`conftest` on `terraform show -json`) (T5/T6/T9) | Backlog | — |  |
+| M-13 | Enable `.pre-commit-config.yaml` (`pre-commit install`); it runs the offline slice (hygiene + yamllint + `terraform_fmt`/tflint + `cue vet` + `opa check`) on commit | Partial | — | `.pre-commit-config.yaml` exists with 11 hooks; running `pre-commit install` is an operator step, not verified here. |
+
+## EPIC N — Docs & hardening (S4)
+
+| ID | Task | Status | Commit | Notes |
+|---|---|---|---|---|
+| N-01 | README: quickstart + **backend bootstrap** (storage acct chicken-egg, R-6) | Backlog | — |  |
+| N-02 | Secrets handling decision + doc (env vars vs Key Vault data sources, O-1) | Backlog | — |  |
+| N-03 | Provider version pinning + **schema verification pass** (R-3); `azapi` fallbacks where needed | Partial | — | Pinning **done** (`versions.tf` + committed `.terraform.lock.hcl`). The R-3 schema-verification *pass* was done ad-hoc per item across Epic I, never as the formal sweep this row asks for. |
+| N-04 | Kubelet identity + role-assignment ordering verification (R-5) | Partial | — | Substantively done in I-06: explicit `depends_on = [module.identity]`, proven via `terraform graph` that the role-assignment edge exists with it and vanishes without. Never formally signed off as an N-row. |
+| N-05 | Idempotency check: re-run `up` = no-change (AC-4) | Backlog | — |  |
+| N-06 | OpenTofu compatibility pass (DL-T6) | Backlog | — |  |
+| N-07 | Acceptance-criteria checklist pass (AC-1..AC-10) | Backlog | — |  |
+| N-08 | Fill this track's column in the shared `../COMPARISON.md` (authoring, provider coverage, validation, testing, LOC) | Backlog | — |  |
+| N-09 | Author **`end-user-guide.md`** at the project root (operator guide, AC-10) | Backlog | — | `end-user-guide.md` does not exist — required deliverable per `CLAUDE.md` / AC-10. |
+
+## EPIC O — Lifecycle & human-in-loop (cross-cutting) (S0/S4)
+
+| ID | Task | Status | Commit | Notes |
+|---|---|---|---|---|
+| O-01 | `lifecycle.tf`: resolve `lifecycle.{create,delete}` per scope (item→level→`defaults`) → `count` inputs; `enabled` = sugar (DL-16) | Backlog | — | `lifecycle.tf` does not exist. |
+| O-02 | `precondition` gate: reject `create&&delete` conflict + decommission-dependents | Backlog | — | Explicitly deferred; documented as a KNOWN GAP at `tests/validation.tftest.hcl:491`. |
+| O-03 | `count = create ? 1 : 0` across modules; `removed { lifecycle { destroy = false } }` for retain | Partial | — | `count = enabled ? 1 : 0` dispatch **is** live for all 7 modules (E-01/E-02, covered by `root_dispatch.tftest.hcl`), but it keys off `enabled`, not the `create`/`delete` intent this row specifies, and `removed.tf` does not exist. |
+| O-04 | `scripts/approve.sh` (jq): `terraform show -json tfplan` → per-item rows (action/address/diff) | Backlog | — | `scripts/approve.sh` does not exist. |
+| O-05 | Prompts `y/n/a/q` + elevated destroy confirm (U8) + CI destroy-guard; `--partial` via `-target` | Backlog | — |  |
+| O-06 | `humanInteraction` routing in `up` (approve vs `-auto-approve`); `decommission` task | Backlog | — |  |
+| O-07 | `check` block + report surfacing **retained** resources (R-8) | Backlog | — |  |
+| O-08 | Tests: conflict cases in `validation.tftest.hcl` + golden test for `approve.sh` | Partial | — | `bad_lifecycle_conflict_plans_clean_for_now` exists in `validation.tftest.hcl` but deliberately pins TODAY's unguarded behaviour, commented to start failing once O-02 lands. Golden report test (D-04) is done. |

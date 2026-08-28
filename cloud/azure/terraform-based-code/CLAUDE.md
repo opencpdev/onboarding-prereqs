@@ -12,6 +12,19 @@ Read these before writing code — do **not** edit them:
 - `../prd-and-tracker-files/terraform/README.md` — plain-English overview.
 - `../prd-and-tracker-files/terraform/input.example.yaml` and `input.minimal.yaml` — the config contract. **Copy these into `./inputs/`** as the working inputs.
 
+## Item status lives in `tracker-status.md` (HERE) — REQUIRED, keep current
+`Tracker.md` is READ-ONLY, so its own `Status` column is never updated and reads
+`Backlog` for **all 104 rows** regardless of real progress — **never read status
+from it.** The authoritative, committed status record is `tracker-status.md` at
+this project root (one row per Tracker ID: `Done` / `Partial` / `Backlog`, plus
+the owning commit). It exists because the only complete record used to be
+`claude-chat-memory.md`, which is gitignored and never committed.
+- **Update the item's row in `tracker-status.md` in the same turn you finish it**,
+  alongside the `claude-chat-memory.md` entry — before giving the commit message.
+- Unlike `claude-chat-memory.md`, this file **is** committed. Stage it with the
+  item's own changes so status and code land together.
+- Read it at the start of a session to see what's actually done.
+
 ## Where code goes (HERE)
 Follow PRD §19.1. Create, in this folder:
 ```
