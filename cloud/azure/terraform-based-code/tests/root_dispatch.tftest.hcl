@@ -158,6 +158,17 @@ run "all_levels_enabled_produces_real_outputs" {
     error_message = "access.enabled=true must produce a real rbac_assignment_ids output"
   }
 
+  # I-11 (DL-6): egress.enabled=false here (valid.yaml) — the REAL
+  # azurerm_kubernetes_cluster.network_profile.outbound_type must reflect
+  # "loadBalancer" end-to-end through root main.tf's local.outbound_type
+  # wiring, not just at the locals/module-in-isolation level (R-05/I-03
+  # already proved those separately, but never the full root-to-resource
+  # chain with a real apply).
+  assert {
+    condition     = module.aks[0].outbound_type == "loadBalancer"
+    error_message = "module.aks[0].outbound_type must be \"loadBalancer\" end-to-end when egress.enabled=false (DL-6)"
+  }
+
   # + the same expected /28 advisory as every other valid.yaml-derived run —
   # its apiServerSubnet is deliberately /28 (Azure's documented minimum).
   expect_failures = [check.aks_apiserver_subnet_size]

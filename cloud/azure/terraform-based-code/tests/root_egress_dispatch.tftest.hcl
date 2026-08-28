@@ -127,6 +127,18 @@ run "egress_enabled_wiring_resolves_to_real_network_subnet_ids" {
     error_message = "associate_subnet_ids wiring must resolve 'opencp-dev-aks-nodepool2' to its own real subnet id, not swapped with nodepool1's — proves the for-map isn't hardcoded/swapped"
   }
 
+  # I-11 (DL-6): egress.enabled=true here (egress-enabled.yaml) — the REAL
+  # azurerm_kubernetes_cluster.network_profile.outbound_type must reflect
+  # "userDefinedRouting" end-to-end through root main.tf's
+  # local.outbound_type wiring, not just at the locals/module-in-isolation
+  # level (R-05/I-03 already proved those separately; this is the full
+  # root-to-resource chain with a real apply that neither of those covers —
+  # I-06's own adversarial review explicitly flagged this as still missing).
+  assert {
+    condition     = module.aks[0].outbound_type == "userDefinedRouting"
+    error_message = "module.aks[0].outbound_type must be \"userDefinedRouting\" end-to-end when egress.enabled=true (DL-6)"
+  }
+
   # + the same expected /28 advisory as every other valid.yaml-derived
   # fixture — its apiServerSubnet is deliberately /28 (Azure's minimum).
   # + the I-09 oms_agent-without-workspace advisory (egress-enabled.yaml
