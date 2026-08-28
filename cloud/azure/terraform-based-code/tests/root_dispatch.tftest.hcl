@@ -49,7 +49,7 @@ run "all_levels_disabled_produces_null_outputs_everywhere" {
   }
 
   assert {
-    condition     = output.cluster_id == null && output.private_fqdn == null && output.oidc_issuer_url == null
+    condition     = output.cluster_id == null && output.private_fqdn == null && output.oidc_issuer_url == null && output.cluster_name == null && output.node_resource_group == null
     error_message = "aks.enabled=false must not produce any aks outputs"
   }
 
@@ -129,6 +129,21 @@ run "all_levels_enabled_produces_real_outputs" {
     }
   }
 
+  # I-12: cluster_id/private_fqdn/oidc_issuer_url are now REAL resource
+  # attribute references (modules/aks/outputs.tf), not MOCK strings — same
+  # chained-id override need as every other cross-module computed value in
+  # this run, so the strengthened asserts below can check exact values
+  # instead of just non-null.
+  override_resource {
+    target = module.aks[0].azurerm_kubernetes_cluster.this
+    values = {
+      id                  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ContainerService/managedClusters/opencp-dev-aks"
+      private_fqdn        = "opencp-dev-aks-12345678.privatelink.westus2.azmk8s.io"
+      oidc_issuer_url     = "https://westus2.oic.prod-aks.azure.com/00000000-0000-0000-0000-000000000000/11111111-1111-1111-1111-111111111111/"
+      node_resource_group = "MC_opencp-dev-control-plane-opencp_opencp-dev-aks_westus2"
+    }
+  }
+
   variables {
     input_file = "tests/data/valid.yaml"
   }
@@ -144,8 +159,13 @@ run "all_levels_enabled_produces_real_outputs" {
   }
 
   assert {
-    condition     = output.cluster_id != null && output.private_fqdn != null && output.oidc_issuer_url != null
-    error_message = "aks.enabled=true must produce real aks outputs"
+    # I-12: strengthened from a weak != null check (which passed trivially
+    # against the old MOCK-string outputs) to exact-value equality against
+    # the overridden REAL resource attributes, proving the root output ->
+    # module output -> resource attribute chain is genuinely wired, not
+    # just non-null by coincidence.
+    condition     = output.cluster_id == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ContainerService/managedClusters/opencp-dev-aks" && output.private_fqdn == "opencp-dev-aks-12345678.privatelink.westus2.azmk8s.io" && output.oidc_issuer_url == "https://westus2.oic.prod-aks.azure.com/00000000-0000-0000-0000-000000000000/11111111-1111-1111-1111-111111111111/" && output.cluster_name == "opencp-dev-aks" && output.node_resource_group == "MC_opencp-dev-control-plane-opencp_opencp-dev-aks_westus2"
+    error_message = "aks.enabled=true must produce real aks outputs matching the actual azurerm_kubernetes_cluster resource's id/private_fqdn/oidc_issuer_url/name/node_resource_group (PRD §8.4 full Exports list), not MOCK placeholders"
   }
 
   assert {

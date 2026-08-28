@@ -1,20 +1,26 @@
 # =============================================================================
-# modules/aks/outputs.tf — MOCK outputs (temporary, per operator request).
-# Real outputs (resource attribute references) land here in the module's own
-# Tracker epic — see ../../../prd-and-tracker-files/terraform/Tracker.md and
-# PRD §8's per-level Exports list, which these names/shapes mirror. Replace
-# entirely once the module has real resources; do not build on these values.
+# modules/aks/outputs.tf — I-12: real outputs (PRD §8.4 Exports: cluster id,
+# private_fqdn, oidc issuer url — "available to access/remote-dns", the two
+# still-stub modules that will consume these once their own epics land).
 # =============================================================================
 output "cluster_id" {
-  value = "MOCK-cluster_id"
+  value = azurerm_kubernetes_cluster.this.id
 }
 
 output "private_fqdn" {
-  value = "MOCK-private_fqdn"
+  value = azurerm_kubernetes_cluster.this.private_fqdn
 }
 
 output "oidc_issuer_url" {
-  value = "MOCK-oidc_issuer_url"
+  value = azurerm_kubernetes_cluster.this.oidc_issuer_url
+}
+
+output "cluster_name" {
+  value = azurerm_kubernetes_cluster.this.name
+}
+
+output "node_resource_group" {
+  value = azurerm_kubernetes_cluster.this.node_resource_group
 }
 
 # I-11 (DL-6): the one REAL output landing ahead of I-12's own general

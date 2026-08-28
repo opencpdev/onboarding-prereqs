@@ -68,6 +68,14 @@ output "oidc_issuer_url" {
   value = try(module.aks[0].oidc_issuer_url, null)
 }
 
+output "cluster_name" {
+  value = try(module.aks[0].cluster_name, null)
+}
+
+output "node_resource_group" {
+  value = try(module.aks[0].node_resource_group, null)
+}
+
 output "bastion_id" {
   value = try(module.bastion[0].bastion_id, null)
 }
