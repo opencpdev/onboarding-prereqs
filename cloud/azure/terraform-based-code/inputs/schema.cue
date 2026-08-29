@@ -45,9 +45,16 @@ package inputs
 }
 
 #ConditionalAccess: {
-	enabled:               bool
-	policyName?:           string
-	state?:                string
+	enabled:     bool
+	policyName?: string
+	// K-03/DL-8 (adversarial-review finding 3): Entra accepts three states, but
+	// this program deliberately admits only the two NON-ENFORCING ones.
+	// "enabled" would enforce the compliant-device requirement and is a
+	// documented lockout risk (NG-4); CLAUDE.md's hard rule states report-only
+	// flatly, and policy/access.rego denies an enforced policy outright — so
+	// allowing it here would only produce a late, contradictory gate failure.
+	// Made unreachable by configuration instead.
+	state?: "enabledForReportingButNotEnforced" | "disabled"
 	includeGroupObjectId?: string
 	targetAppId?:          string
 }

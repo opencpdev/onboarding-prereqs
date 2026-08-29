@@ -94,6 +94,28 @@ resource "terraform_data" "validation" {
       error_message = "bastion.sku must be \"Standard\" or \"Premium\" — Basic and Developer SKUs do not support the native-client tunneling the node-SSH-over-Bastion path depends on (DL-7)."
     }
 
+    # K-03 (DL-8/NG-4): CA state is restricted to the TWO NON-ENFORCING values.
+    # Entra accepts three; the enforcing "enabled" is deliberately excluded so
+    # it is unreachable by configuration.
+    #
+    # Corrected after adversarial review: this comment previously argued that
+    # PRD §8.6's "default" wording made `state` a free passthrough needing only
+    # an enum of all three values. That reasoning was overruled — CLAUDE.md's
+    # hard rule states report-only flatly, NG-4 names the lockout risk, and
+    # policy/access.rego denies an enforced policy outright, so admitting
+    # "enabled" here only produced a late, contradictory gate failure.
+    precondition {
+      condition     = !try(local.access.enabled, false) || try(local.access.conditionalAccess.enabled, false) != true || contains(["enabledForReportingButNotEnforced", "disabled"], coalesce(try(local.access.conditionalAccess.state, null), "enabledForReportingButNotEnforced"))
+      error_message = "access.conditionalAccess.state must be \"enabledForReportingButNotEnforced\" or \"disabled\" — the enforcing state \"enabled\" is deliberately unreachable by configuration (DL-8/NG-4: lockout risk; policy/access.rego denies it outright)."
+    }
+
+    # K-03 (DL-8): CA cannot be created without the two ids it targets —
+    # otherwise the policy would apply to a null group or a null app.
+    precondition {
+      condition     = !try(local.access.enabled, false) || try(local.access.conditionalAccess.enabled, false) != true || (try(local.access.conditionalAccess.includeGroupObjectId, "") != "" && try(local.access.conditionalAccess.targetAppId, "") != "" && try(local.access.conditionalAccess.policyName, "") != "")
+      error_message = "access.conditionalAccess.enabled requires policyName, includeGroupObjectId, and targetAppId."
+    }
+
     # ---- access -------------------------------------------------------------------
     precondition {
       condition     = !try(local.access.enabled, false) || length(try(local.access.aksRbacRoleAssignments, null) != null ? local.access.aksRbacRoleAssignments : []) > 0

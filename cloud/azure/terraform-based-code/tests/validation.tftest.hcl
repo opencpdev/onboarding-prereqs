@@ -17,6 +17,11 @@
 
 mock_provider "azurerm" {}
 
+# K-03: modules/access now declares an azuread resource, so the provider is
+# configured during plan even when the CA policy is count-gated to zero.
+# Without this mock, every root-level run fails on Azure CLI authentication.
+mock_provider "azuread" {}
+
 run "valid_example_plans_clean" {
   # `terraform test` treats a failed check{} assertion as a run failure (even
   # though plan/apply only warn) — valid.yaml's apiServerSubnet is /28
@@ -221,6 +226,71 @@ run "bad_access_null_rbac_fails" {
   }
 
   # + the same expected /28 advisory as every other valid.yaml-derived fixture.
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+run "bad_ca_state_not_a_legal_value_fails" {
+  # K-03 (DL-8): the CA state enum precondition. Single-field diff from
+  # valid.yaml apart from flipping conditionalAccess.enabled on (the guard
+  # cannot fire while CA is off), so nothing else can be the cause.
+  command = plan
+
+  variables {
+    input_file = "tests/data/bad-ca-state.yaml"
+  }
+
+  # + the same expected /28 advisory as every other valid.yaml-derived fixture.
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+run "bad_ca_enabled_without_targetappid_fails" {
+  # K-03 (DL-8): enabling CA without the ids it targets would apply the policy
+  # to a null app. Same shape as the required-keys guards from R-22.
+  command = plan
+
+  variables {
+    input_file = "tests/data/bad-ca-missing-appid.yaml"
+  }
+
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+run "bad_ca_enabled_without_group_fails" {
+  # K-03 (review finding 5): R-22's precedent is one negative fixture per
+  # required key. Only targetAppId was covered — dropping the group clause left
+  # the suite green. Single-field deletion from ca-enabled.yaml.
+  command = plan
+
+  variables {
+    input_file = "tests/data/bad-ca-missing-group.yaml"
+  }
+
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+run "bad_ca_enabled_without_policyname_fails" {
+  # K-03 (review finding 5): the third required key, same reasoning.
+  command = plan
+
+  variables {
+    input_file = "tests/data/bad-ca-missing-policyname.yaml"
+  }
+
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+run "bad_ca_enforcing_state_is_rejected" {
+  # K-03 (DL-8/NG-4, review finding 3): the ENFORCING state "enabled" is now
+  # unreachable by configuration — schema.cue and validation.tf both admit only
+  # the two non-enforcing states, and policy/access.rego denies it outright.
+  # This pins that guarantee: an enforced policy is the one outcome that can
+  # lock every admin out of the cluster's Entra app.
+  command = plan
+
+  variables {
+    input_file = "tests/data/bad-ca-state-enabled.yaml"
+  }
+
   expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
 }
 

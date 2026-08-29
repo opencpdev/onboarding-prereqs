@@ -27,6 +27,11 @@
 
 mock_provider "azurerm" {}
 
+# K-03: modules/access now declares an azuread resource, so the provider is
+# configured during plan even when the CA policy is count-gated to zero.
+# Without this mock, every root-level run fails on Azure CLI authentication.
+mock_provider "azuread" {}
+
 run "egress_enabled_wiring_resolves_to_real_network_subnet_ids" {
   # tests/data/egress-enabled.yaml (from R-05): valid.yaml with egress.enabled
   # flipped to true; associateSubnets = [nodepool1, nodepool2]. It ALSO carries

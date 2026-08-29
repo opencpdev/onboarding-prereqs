@@ -184,6 +184,15 @@ module "access" {
       group_object_id = ra.groupObjectId
     }
   ]
+
+  # K-03 (DL-8): CA defaults to DISABLED — `try(..., false)` is the safe
+  # direction here, and the module's own default is false too, so a missing
+  # config block can never switch it on.
+  conditional_access_enabled       = try(local.access.conditionalAccess.enabled, false)
+  conditional_access_policy_name   = try(local.access.conditionalAccess.policyName, null)
+  conditional_access_state         = try(local.access.conditionalAccess.state, "enabledForReportingButNotEnforced")
+  conditional_access_group_id      = try(local.access.conditionalAccess.includeGroupObjectId, null)
+  conditional_access_target_app_id = try(local.access.conditionalAccess.targetAppId, null)
 }
 
 module "remote_dns" {

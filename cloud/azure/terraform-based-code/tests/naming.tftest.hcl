@@ -13,6 +13,11 @@
 
 mock_provider "azurerm" {}
 
+# K-03: modules/access now declares an azuread resource, so the provider is
+# configured during plan even when the CA policy is count-gated to zero.
+# Without this mock, every root-level run fails on Azure CLI authentication.
+mock_provider "azuread" {}
+
 run "valid_names_all_prefixed" {
   # valid.yaml's names are all correctly prefixed (DL-1), and the two
   # reserved subnet names (AzureFirewallSubnet/AzureBastionSubnet) are

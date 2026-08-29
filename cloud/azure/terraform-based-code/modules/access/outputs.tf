@@ -31,5 +31,13 @@ output "wiring" {
     principal_ids    = { for k, ra in azurerm_role_assignment.aks_rbac : k => ra.principal_id }
     principal_types  = { for k, ra in azurerm_role_assignment.aks_rbac : k => ra.principal_type }
     assignment_count = length(azurerm_role_assignment.aks_rbac)
+
+    # K-03 (DL-8): `ca_policy_count` is the end-to-end proof that CA is absent
+    # when disabled — the root cannot see the count-gated resource otherwise.
+    ca_policy_count = length(azuread_conditional_access_policy.this)
+    ca_state        = try(azuread_conditional_access_policy.this[0].state, null)
+    ca_display_name = try(azuread_conditional_access_policy.this[0].display_name, null)
+    ca_target_app   = try(azuread_conditional_access_policy.this[0].conditions[0].applications[0].included_applications, null)
+    ca_group        = try(azuread_conditional_access_policy.this[0].conditions[0].users[0].included_groups, null)
   }
 }

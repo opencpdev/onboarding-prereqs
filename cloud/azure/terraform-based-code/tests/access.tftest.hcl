@@ -12,6 +12,7 @@
 # =============================================================================
 
 mock_provider "azurerm" {}
+mock_provider "azuread" {}
 
 run "aks_rbac_role_assignments_scoped_to_cluster_with_group_principal" {
   # K-02: written BEFORE azurerm_role_assignment.aks_rbac exists — expected red
@@ -217,4 +218,256 @@ run "wiring_output_faithfully_echoes_the_real_resources" {
     condition     = output.wiring.principal_types == { for k, ra in azurerm_role_assignment.aks_rbac : k => ra.principal_type }
     error_message = "wiring.principal_types must echo the real resources' principal_type — NOTE: cannot discriminate a literal \"Group\" (equivalent mutant, see HONEST LIMIT above); kept for symmetry and for regression value if principal_type ever becomes configurable"
   }
+}
+
+run "conditional_access_absent_when_disabled" {
+  # K-03 (DL-8, the safety-critical half): CA is automated but **disabled by
+  # default**. Written BEFORE azuread_conditional_access_policy.this exists —
+  # expected red first. This run is the one that matters most: a CA policy
+  # created when the operator did not ask for it can lock every admin out of
+  # the cluster's Entra app.
+  command = plan
+
+  module {
+    source = "./modules/access"
+  }
+
+  variables {
+    cluster_id                 = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ContainerService/managedClusters/opencp-dev-aks"
+    aks_rbac_role_assignments  = []
+    conditional_access_enabled = false
+  }
+
+  assert {
+    condition     = length(azuread_conditional_access_policy.this) == 0
+    error_message = "conditionalAccess.enabled=false must create NO policy (DL-8: disabled by default)"
+  }
+}
+
+run "conditional_access_is_report_only_with_target_app_and_group" {
+  # K-03: R-3 verified against the pinned azuread 3.9.0 (isolated scratch-dir
+  # probe) — display_name/state are required attributes; conditions requires
+  # client_app_types plus min-1 `applications` and `users` blocks;
+  # grant_controls takes operator + built_in_controls. Every name PRD §8.6
+  # states matches the real schema; no drift, no azapi fallback.
+  command = plan
+
+  module {
+    source = "./modules/access"
+  }
+
+  variables {
+    cluster_id                       = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ContainerService/managedClusters/opencp-dev-aks"
+    aks_rbac_role_assignments        = []
+    conditional_access_enabled       = true
+    conditional_access_policy_name   = "openCP-AKS-require-compliant-device"
+    conditional_access_state         = "enabledForReportingButNotEnforced"
+    conditional_access_group_id      = "77777777-7777-7777-7777-777777777777"
+    conditional_access_target_app_id = "6dae42f8-4368-4678-94ff-3960e28e3630"
+  }
+
+  assert {
+    condition     = length(azuread_conditional_access_policy.this) == 1
+    error_message = "conditionalAccess.enabled=true must create exactly one policy"
+  }
+
+  assert {
+    condition     = azuread_conditional_access_policy.this[0].state == "enabledForReportingButNotEnforced"
+    error_message = "state must be report-only (DL-8) — an enforced policy can lock admins out of the cluster's Entra app"
+  }
+
+  assert {
+    condition     = azuread_conditional_access_policy.this[0].display_name == "openCP-AKS-require-compliant-device"
+    error_message = "display_name must equal the configured policyName"
+  }
+
+  assert {
+    condition     = join(",", azuread_conditional_access_policy.this[0].conditions[0].applications[0].included_applications) == "6dae42f8-4368-4678-94ff-3960e28e3630"
+    error_message = "conditions.applications.included_applications must be exactly [targetAppId] (PRD §8.6)"
+  }
+
+  assert {
+    condition     = join(",", azuread_conditional_access_policy.this[0].conditions[0].users[0].included_groups) == "77777777-7777-7777-7777-777777777777"
+    error_message = "conditions.users.included_groups must be exactly [includeGroupObjectId]"
+  }
+
+  assert {
+    condition     = join(",", azuread_conditional_access_policy.this[0].conditions[0].client_app_types) == "all"
+    error_message = "conditions.client_app_types must be [\"all\"] (PRD §8.6)"
+  }
+
+  assert {
+    condition     = azuread_conditional_access_policy.this[0].grant_controls[0].operator == "OR" && join(",", azuread_conditional_access_policy.this[0].grant_controls[0].built_in_controls) == "compliantDevice"
+    error_message = "grant_controls must be operator=OR with built_in_controls=[\"compliantDevice\"] (PRD §8.6)"
+  }
+}
+
+run "conditional_access_fields_read_vars_not_hardcoded" {
+  # K-03, R-01 lesson applied per-attribute: the run above uses PRD's own stated
+  # values (the report-only state, the documented AKS server app id), so it
+  # cannot distinguish "reads config" from "hardcoded to PRD's values". This
+  # run supplies deliberately DISTINCT values for every one of the five
+  # config-driven fields.
+  command = plan
+
+  module {
+    source = "./modules/access"
+  }
+
+  variables {
+    cluster_id                       = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-k03-rg/providers/Microsoft.ContainerService/managedClusters/opencp-k03-aks"
+    aks_rbac_role_assignments        = []
+    conditional_access_enabled       = true
+    conditional_access_policy_name   = "opencp-k03-distinct-policy"
+    conditional_access_state         = "disabled"
+    conditional_access_group_id      = "88888888-8888-8888-8888-888888888888"
+    conditional_access_target_app_id = "99999999-9999-9999-9999-999999999999"
+  }
+
+  assert {
+    condition     = azuread_conditional_access_policy.this[0].display_name == "opencp-k03-distinct-policy" && azuread_conditional_access_policy.this[0].state == "disabled"
+    error_message = "display_name and state must reflect non-default config values, not always emit PRD's stated ones"
+  }
+
+  assert {
+    condition     = join(",", azuread_conditional_access_policy.this[0].conditions[0].applications[0].included_applications) == "99999999-9999-9999-9999-999999999999" && join(",", azuread_conditional_access_policy.this[0].conditions[0].users[0].included_groups) == "88888888-8888-8888-8888-888888888888"
+    error_message = "targetAppId and includeGroupObjectId must reflect non-default values, not be hardcoded"
+  }
+}
+
+run "conditional_access_state_defaults_to_report_only_at_module_level" {
+  # K-03 (adversarial-review finding 2): the MODULE's own report-only default
+  # had zero coverage — every other run passes `conditional_access_state`
+  # explicitly, so mutating the default to the enforcing "enabled" left the
+  # whole suite green. On the repo's highest-blast-radius resource that is the
+  # one default that must never drift. This run omits it entirely.
+  command = plan
+
+  module {
+    source = "./modules/access"
+  }
+
+  variables {
+    cluster_id                       = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-k03-default-rg/providers/Microsoft.ContainerService/managedClusters/opencp-k03-default-aks"
+    aks_rbac_role_assignments        = []
+    conditional_access_enabled       = true
+    conditional_access_policy_name   = "opencp-k03-default-policy"
+    conditional_access_group_id      = "cccccccc-1111-2222-3333-444444444444"
+    conditional_access_target_app_id = "dddddddd-1111-2222-3333-444444444444"
+    # conditional_access_state DELIBERATELY OMITTED — relying on the default.
+  }
+
+  assert {
+    condition     = azuread_conditional_access_policy.this[0].state == "enabledForReportingButNotEnforced"
+    error_message = "omitting conditional_access_state must default to REPORT-ONLY, never to an enforced policy (DL-8)"
+  }
+}
+
+run "module_rejects_conditional_access_with_null_ids" {
+  # K-03 (review finding 8): proves the module-level guard, not the root's.
+  # A standalone reuse with CA on and null ids used to plan cleanly, because
+  # the azuread provider accepts `included_applications = [null]`.
+  command = plan
+
+  module {
+    source = "./modules/access"
+  }
+
+  variables {
+    cluster_id                 = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-k03-null-rg/providers/Microsoft.ContainerService/managedClusters/opencp-k03-null-aks"
+    aks_rbac_role_assignments  = []
+    conditional_access_enabled = true
+    # policy_name / group_id / target_app_id deliberately OMITTED (all null).
+  }
+
+  expect_failures = [azuread_conditional_access_policy.this]
+}
+
+run "module_rejects_the_enforcing_state" {
+  # K-03 (review round-2 finding 1): the module's own `validation {}` on
+  # conditional_access_state had ZERO coverage — neutering it, or widening it
+  # to admit "enabled", left the suite fully green, because no module run ever
+  # passed an illegal state and at root validation.tf fires first. This is the
+  # MODULE-boundary half of the DL-8 guarantee that "enabled" is unreachable.
+  command = plan
+
+  module {
+    source = "./modules/access"
+  }
+
+  variables {
+    cluster_id                       = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-k03-enum-rg/providers/Microsoft.ContainerService/managedClusters/opencp-k03-enum-aks"
+    aks_rbac_role_assignments        = []
+    conditional_access_enabled       = true
+    conditional_access_policy_name   = "opencp-k03-enum-policy"
+    conditional_access_group_id      = "eeeeeeee-1111-2222-3333-444444444444"
+    conditional_access_target_app_id = "ffffffff-1111-2222-3333-444444444444"
+    conditional_access_state         = "enabled"
+  }
+
+  expect_failures = [var.conditional_access_state]
+}
+
+run "module_rejects_ca_missing_group_id_only" {
+  # K-03 (review round-2 finding 2): the lifecycle precondition's three clauses
+  # were only ever tested JOINTLY — the null-ids run omits all three, so any one
+  # surviving clause still fires and each could be dropped individually with the
+  # suite green. R-22's precedent is one negative case per required key; these
+  # three runs each supply two ids and omit exactly one.
+  command = plan
+
+  module {
+    source = "./modules/access"
+  }
+
+  variables {
+    cluster_id                       = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-k03-g-rg/providers/Microsoft.ContainerService/managedClusters/opencp-k03-g-aks"
+    aks_rbac_role_assignments        = []
+    conditional_access_enabled       = true
+    conditional_access_policy_name   = "opencp-k03-g-policy"
+    conditional_access_target_app_id = "ffffffff-1111-2222-3333-444444444444"
+    # conditional_access_group_id deliberately OMITTED (null).
+  }
+
+  expect_failures = [azuread_conditional_access_policy.this]
+}
+
+run "module_rejects_ca_missing_target_app_only" {
+  # K-03 (review round-2 finding 2): second of three.
+  command = plan
+
+  module {
+    source = "./modules/access"
+  }
+
+  variables {
+    cluster_id                     = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-k03-a-rg/providers/Microsoft.ContainerService/managedClusters/opencp-k03-a-aks"
+    aks_rbac_role_assignments      = []
+    conditional_access_enabled     = true
+    conditional_access_policy_name = "opencp-k03-a-policy"
+    conditional_access_group_id    = "eeeeeeee-1111-2222-3333-444444444444"
+    # conditional_access_target_app_id deliberately OMITTED (null).
+  }
+
+  expect_failures = [azuread_conditional_access_policy.this]
+}
+
+run "module_rejects_ca_missing_policy_name_only" {
+  # K-03 (review round-2 finding 2): third of three.
+  command = plan
+
+  module {
+    source = "./modules/access"
+  }
+
+  variables {
+    cluster_id                       = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-k03-p-rg/providers/Microsoft.ContainerService/managedClusters/opencp-k03-p-aks"
+    aks_rbac_role_assignments        = []
+    conditional_access_enabled       = true
+    conditional_access_group_id      = "eeeeeeee-1111-2222-3333-444444444444"
+    conditional_access_target_app_id = "ffffffff-1111-2222-3333-444444444444"
+    # conditional_access_policy_name deliberately OMITTED (null).
+  }
+
+  expect_failures = [azuread_conditional_access_policy.this]
 }

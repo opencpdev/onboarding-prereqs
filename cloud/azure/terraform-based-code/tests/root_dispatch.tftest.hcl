@@ -25,6 +25,11 @@
 
 mock_provider "azurerm" {}
 
+# K-03: modules/access now declares an azuread resource, so the provider is
+# configured during plan even when the CA policy is count-gated to zero.
+# Without this mock, every root-level run fails on Azure CLI authentication.
+mock_provider "azuread" {}
+
 run "all_levels_disabled_produces_null_outputs_everywhere" {
   # tests/data/all-levels-disabled.yaml: every one of the 7 top-level
   # `enabled` flags is false. Plan-only is enough — a disabled module's
@@ -357,6 +362,15 @@ run "all_levels_enabled_produces_real_outputs" {
     error_message = "access module wiring (assignment count, cluster scope, role, group principal id, principal_type) must come from the configured values in main.tf"
   }
 
+  # K-03 (DL-8), the safety-critical assertion: valid.yaml has
+  # conditionalAccess.enabled = false, so NO policy may exist. This is the
+  # end-to-end version of the module-level test — it proves the root's own
+  # `try(..., false)` default is safe, not just the module's.
+  assert {
+    condition     = module.access[0].wiring.ca_policy_count == 0
+    error_message = "conditionalAccess.enabled=false must create NO Conditional Access policy end-to-end (DL-8: disabled by default)"
+  }
+
   # I-11 (DL-6): egress.enabled=false here (valid.yaml) — the REAL
   # azurerm_kubernetes_cluster.network_profile.outbound_type must reflect
   # "loadBalancer" end-to-end through root main.tf's local.outbound_type
@@ -370,6 +384,127 @@ run "all_levels_enabled_produces_real_outputs" {
 
   # + the same expected /28 advisory as every other valid.yaml-derived run —
   # its apiServerSubnet is deliberately /28 (Azure's documented minimum).
+  expect_failures = [check.aks_apiserver_subnet_size]
+}
+
+run "conditional_access_defaults_off_when_config_omits_the_block" {
+  # K-03 (DL-8), safety-critical default path. Mutation-proven at the time:
+  # flipping the ROOT fallback `try(..., false)` to `true` stayed fully green,
+  # because every other fixture sets `enabled` explicitly. That default is the
+  # single line standing between "CA is opt-in" and "CA is created for any
+  # config that never mentions it" — exactly the J-03 enableTunneling lesson,
+  # here on the resource that can lock admins out of the cluster's Entra app.
+  command = plan
+
+  variables {
+    input_file = "tests/data/ca-omitted.yaml"
+  }
+
+  assert {
+    condition     = module.access[0].wiring.ca_policy_count == 0
+    error_message = "omitting the conditionalAccess block entirely must create NO policy — the root default must be false (DL-8)"
+  }
+
+  expect_failures = [check.aks_apiserver_subnet_size]
+}
+
+run "conditional_access_state_defaults_to_report_only" {
+  # K-03 (DL-8), the other half of the same class: with `state` omitted the
+  # ROOT fallback must yield report-only. Mutation-proven when written: changing
+  # that fallback stayed green before this run existed. (The specific mutation
+  # used then — to "enabled" — is now itself illegal per the narrowed enum; the
+  # live regression value is against any other fallback drift, e.g. to
+  # "disabled", which this run still catches.)
+  command = plan
+
+  variables {
+    input_file = "tests/data/ca-state-omitted.yaml"
+  }
+
+  assert {
+    condition     = module.access[0].wiring.ca_policy_count == 1 && module.access[0].wiring.ca_state == "enabledForReportingButNotEnforced"
+    error_message = "omitting conditionalAccess.state must default to REPORT-ONLY, never to an enforced policy (DL-8)"
+  }
+
+  # K-03 (review finding 4): hardcoding a root passthrough to ca-enabled.yaml's
+  # own values was undetectable — "distinct from valid.yaml" is not the R-01
+  # standard once a second fixture reaches the same path. Each enabled-path
+  # fixture is distinct on the AXIS it exists to falsify: this one carries
+  # valid.yaml's CA ids (discriminating policyName/group/targetAppId against
+  # ca-enabled.yaml), while ca-state-disabled.yaml discriminates `state`.
+  assert {
+    condition = (
+      module.access[0].wiring.ca_display_name == "openCP-AKS-require-compliant-device" &&
+      join(",", module.access[0].wiring.ca_target_app) == "6dae42f8-4368-4678-94ff-3960e28e3630" &&
+      join(",", module.access[0].wiring.ca_group) == "00000000-0000-0000-0000-000000000000"
+    )
+    error_message = "CA policyName/targetAppId/includeGroupObjectId must READ their config keys — hardcoding to ca-enabled.yaml's values must fail here"
+  }
+
+  expect_failures = [check.aks_apiserver_subnet_size]
+}
+
+run "conditional_access_state_passthrough_is_read_not_defaulted" {
+  # K-03 (review finding 4a/b/c): with every fixture carrying the report-only
+  # value, hardcoding the root `state` passthrough to that literal — or
+  # deleting the line so the default supplied it — was undetectable. This
+  # fixture uses the other LEGAL non-enforcing state, so both mutations fail.
+  command = plan
+
+  variables {
+    input_file = "tests/data/ca-state-disabled.yaml"
+  }
+
+  assert {
+    condition     = module.access[0].wiring.ca_policy_count == 1 && module.access[0].wiring.ca_state == "disabled"
+    error_message = "conditionalAccess.state must be READ from config — a hardcoded or dropped passthrough would yield the report-only default and fail here"
+  }
+
+  expect_failures = [check.aks_apiserver_subnet_size]
+}
+
+run "conditional_access_enabled_is_report_only_end_to_end" {
+  # K-03 (DL-8) Acceptance, enabled half: "created only when enabled;
+  # state=report-only; targetAppId param". valid.yaml has CA off (proven absent
+  # in the run above). THREE fixtures reach the enabled path — this one,
+  # ca-state-omitted.yaml and ca-state-disabled.yaml — and each is distinct on
+  # the AXIS it exists to falsify, not across the board: ca-state-omitted
+  # carries valid.yaml's ids (so it discriminates policyName/group/targetAppId
+  # against this one), and ca-state-disabled differs from this one ONLY in
+  # `state` (so it discriminates that). Per-axis distinctness, not "distinct
+  # from valid.yaml", is what makes each root passthrough falsifiable.
+  command = plan
+
+  variables {
+    input_file = "tests/data/ca-enabled.yaml"
+  }
+
+  assert {
+    condition     = module.access[0].wiring.ca_policy_count == 1
+    error_message = "conditionalAccess.enabled=true must create exactly one policy"
+  }
+
+  assert {
+    condition     = module.access[0].wiring.ca_state == "enabledForReportingButNotEnforced"
+    error_message = "CA must be created REPORT-ONLY (DL-8) — an enforced policy can lock admins out of the cluster's Entra app"
+  }
+
+  assert {
+    condition     = module.access[0].wiring.ca_display_name == "opencp-ca-fixture-policy"
+    error_message = "CA display_name must READ access.conditionalAccess.policyName, not emit a hardcoded name"
+  }
+
+  assert {
+    condition     = join(",", module.access[0].wiring.ca_target_app) == "bbbbbbbb-1111-2222-3333-444444444444"
+    error_message = "CA included_applications must READ access.conditionalAccess.targetAppId (the Acceptance's \"targetAppId param\"), not a hardcoded app id"
+  }
+
+  assert {
+    condition     = join(",", module.access[0].wiring.ca_group) == "aaaaaaaa-1111-2222-3333-444444444444"
+    error_message = "CA included_groups must READ access.conditionalAccess.includeGroupObjectId, not a hardcoded group"
+  }
+
+  # + the same expected /28 advisory as every other valid.yaml-derived fixture.
   expect_failures = [check.aks_apiserver_subnet_size]
 }
 
