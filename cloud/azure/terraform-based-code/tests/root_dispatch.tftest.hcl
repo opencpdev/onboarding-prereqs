@@ -173,6 +173,26 @@ run "all_levels_enabled_produces_real_outputs" {
     error_message = "bastion.enabled=true must produce a real bastion_id output"
   }
 
+  # J-02 (adversarial-review finding, round 1): the root->module passthroughs
+  # added with J-02 (main.tf: public_ip_name/resource_group_name/location) had
+  # ZERO coverage — modules/bastion's own tests hand-supply those values, so
+  # they prove the module, never the WIRING. Proven live: swapping
+  # `local.bastion.publicIp` for `local.bastion.name` at the root left the
+  # whole suite green, silently creating the PIP under the Bastion HOST's name
+  # (and colliding with J-03's host). Same class R-10 was created to close for
+  # egress; same fix — module pass-through outputs asserted from the root.
+  # valid.yaml deliberately has distinct values (name: opencp-dev-bastion vs
+  # publicIp: opencp-dev-bastion-pip), so this assertion discriminates the swap.
+  assert {
+    condition     = module.bastion[0].public_ip_name == "opencp-dev-bastion-pip"
+    error_message = "bastion public IP name must come from bastion.publicIp, not bastion.name or a hardcoded value"
+  }
+
+  assert {
+    condition     = module.bastion[0].public_ip_resource_group_name == "opencp-dev-control-plane-opencp" && module.bastion[0].public_ip_location == "westus2"
+    error_message = "bastion public IP must be wired to config.resourceGroup/config.location from the root, not hardcoded"
+  }
+
   assert {
     condition     = output.rbac_assignment_ids != null
     error_message = "access.enabled=true must produce a real rbac_assignment_ids output"
@@ -210,6 +230,18 @@ run "dnsresolver_enabled_produces_real_outputs" {
   assert {
     condition     = output.resolver_id != null && output.inbound_private_ip != null
     error_message = "dnsResolver.enabled=true must produce real remote_dns outputs"
+  }
+
+  # J-02, R-01 lesson applied at the ROOT boundary (self-caught while verifying
+  # the round-1 fix): the assertion added to the run above uses valid.yaml,
+  # whose bastion.publicIp IS the conventional "opencp-dev-bastion-pip" — so it
+  # catches a publicIp->name SWAP but could never catch the root being hardcoded
+  # to that same conventional string (mutation-confirmed: that one stayed
+  # green). This fixture's publicIp is deliberately distinct from every other
+  # fixture in the suite, making the passthrough genuinely falsifiable.
+  assert {
+    condition     = module.bastion[0].public_ip_name == "opencp-dev-dnsres-bastion-pip"
+    error_message = "bastion public IP name must READ bastion.publicIp, not emit a hardcoded conventional name"
   }
 
   # + the same expected /28 advisory as every other valid.yaml-derived run,

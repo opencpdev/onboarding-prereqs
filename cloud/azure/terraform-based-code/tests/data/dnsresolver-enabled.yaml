@@ -140,7 +140,7 @@ aks:
 bastion:
   enabled: true
   name: opencp-dev-bastion
-  publicIp: opencp-dev-bastion-pip
+  publicIp: opencp-dev-dnsres-bastion-pip   # deliberately DISTINCT from every other fixture (R-01): proves the root passthrough reads bastion.publicIp rather than hardcoding the conventional name
   sku: Standard                      # Standard/Premium required for tunneling
   enableTunneling: true
 

@@ -145,6 +145,10 @@ module "bastion" {
   source     = "./modules/bastion"
   count      = try(local.bastion.enabled, false) ? 1 : 0
   depends_on = [terraform_data.validation, terraform_data.naming]
+
+  resource_group_name = local.config.resourceGroup
+  location            = local.config.location
+  public_ip_name      = try(local.bastion.publicIp, null)
 }
 
 module "access" {
