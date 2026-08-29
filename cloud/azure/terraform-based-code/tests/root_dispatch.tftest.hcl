@@ -173,6 +173,104 @@ run "all_levels_enabled_produces_real_outputs" {
     error_message = "bastion.enabled=true must produce a real bastion_id output"
   }
 
+  # R-29 (Epic-A-I-fixes): root->module passthrough WIRING proof. A 57-arg
+  # mutation sweep over main.tf found 49 passthroughs in its two rounds (30, then
+  # 19 more once the round-1 mutants were corrected to be semantically legal),
+  # plus several more surfaced by adversarial review — see R-29's row in
+  # reviewer-agent-first-synthesis-items-tracker.md for the authoritative
+  # tally, kept there so this comment does not churn — where a wrong value was
+  # silently accepted by the whole suite — each module's own tests hand-supply
+  # these values, so they prove the RESOURCE and never main.tf's wiring. The
+  # `wiring` outputs read the values back off the REAL resources, so these
+  # assertions fail if main.tf sources any of them from the wrong config key.
+  assert {
+    condition = (
+      module.network[0].wiring.resource_group_name == "opencp-dev-control-plane-opencp" &&
+      module.network[0].wiring.location == "westus2" &&
+      module.network[0].wiring.vnet_name == "opencp-dev-vnet" &&
+      join(",", module.network[0].wiring.vnet_address_prefixes) == "10.68.18.0/24,10.68.19.0/24" &&
+      module.network[0].wiring.subnet_delegations["opencp-dev-snet-dns-private-resolver-inbound"] == "Microsoft.Network/dnsResolvers" &&
+      module.network[0].wiring.subnet_delegations["opencp-dev-aks-nodepool1"] == null &&
+      module.network[0].wiring.subnet_prefixes["AzureFirewallSubnet"] == "10.68.18.0/26" &&
+      module.network[0].wiring.subnet_prefixes["AzureBastionSubnet"] == "10.68.18.64/26" &&
+
+      # R-29 round 3 (review findings 1+2): asserting only a couple of map
+      # entries left two holes — the SET of subnets created was never checked
+      # (silently dropping opencp-dev-snet-management or the outbound resolver
+      # subnet stayed 79/0 green; only subnets some OTHER assert happened to
+      # index were incidentally protected), and the load-bearing delegation was
+      # not among the entries asserted. Dropping the apiserver subnet's
+      # Microsoft.ContainerService/managedClusters delegation — the one DL-5 /
+      # API Server VNet Integration actually requires — also stayed green.
+      # Assert the whole collection: exact key set, then every delegation.
+      join(",", sort(keys(module.network[0].subnet_ids))) == "AzureBastionSubnet,AzureFirewallSubnet,opencp-dev-aks-nodepool1,opencp-dev-aks-nodepool2,opencp-dev-snet-apiserver,opencp-dev-snet-dns-private-resolver-inbound,opencp-dev-snet-dns-private-resolver-outbound,opencp-dev-snet-management" &&
+      length(module.network[0].wiring.subnet_delegations) == 8 &&
+      module.network[0].wiring.subnet_delegations["opencp-dev-snet-apiserver"] == "Microsoft.ContainerService/managedClusters" &&
+      module.network[0].wiring.subnet_delegations["opencp-dev-snet-dns-private-resolver-outbound"] == "Microsoft.Network/dnsResolvers" &&
+      module.network[0].wiring.subnet_delegations["AzureFirewallSubnet"] == null
+    )
+    error_message = "network module wiring (rg/location/vnet name/vnet address prefixes/per-subnet delegations/per-subnet prefixes) must come from the configured values in main.tf"
+  }
+
+  assert {
+    condition = (
+      module.identity[0].wiring.resource_group_name == "opencp-dev-control-plane-opencp" &&
+      module.identity[0].wiring.location == "westus2" &&
+      module.identity[0].wiring.control_plane_uami_name == "opencp-dev-aks-cp-uami" &&
+      module.identity[0].wiring.kubelet_uami_name == "opencp-dev-aks-kubelet-uami" &&
+      module.identity[0].wiring.role_assignment_roles["0"] == "Network Contributor" &&
+      module.identity[0].wiring.role_assignment_scopes["0"] == module.network[0].vnet_id &&
+      module.identity[0].wiring.role_assignment_principal_ids["0"] == module.identity[0].cp_uami_principal_id
+    )
+    error_message = "identity module wiring (rg/location/both UAMI names/role-assignment scope, role and principal) must come from the configured values in main.tf"
+  }
+
+  assert {
+    condition = (
+      module.aks[0].wiring.resource_group_name == "opencp-dev-control-plane-opencp" &&
+      module.aks[0].wiring.location == "westus2" &&
+      module.aks[0].wiring.dns_prefix == "opencp-dev-aks" &&
+      module.aks[0].wiring.kubernetes_version == "1.36.2" &&
+      module.aks[0].wiring.node_vm_size == "Standard_D4s_v7" &&
+      join(",", module.aks[0].wiring.zones) == "1,2,3" &&
+      module.aks[0].wiring.max_pods == 250 &&
+      module.aks[0].wiring.autoscaling_enabled == true &&
+      module.aks[0].wiring.enable_azure_rbac == true &&
+      module.aks[0].wiring.kubelet_uami_client_id == "11111111-1111-1111-1111-111111111111" &&
+      module.aks[0].wiring.kubelet_uami_object_id == "22222222-2222-2222-2222-222222222222" &&
+      module.aks[0].wiring.local_account_disabled == true &&
+      module.aks[0].wiring.oidc_issuer_enabled == true &&
+      module.aks[0].wiring.workload_identity_enabled == true &&
+      module.aks[0].wiring.ssh_public_key == file("tests/data/dummy_id_ed25519.pub") &&
+      module.aks[0].wiring.monitoring_enabled == true &&
+      module.aks[0].wiring.azure_monitor_metrics_enabled == true &&
+      module.aks[0].wiring.node_count == 3 &&
+      module.aks[0].wiring.autoscaling_min_count == 3 &&
+      module.aks[0].wiring.autoscaling_max_count == 10 &&
+      module.aks[0].wiring.network_plugin == "azure" &&
+      module.aks[0].wiring.network_plugin_mode == "overlay" &&
+      module.aks[0].wiring.network_data_plane == "cilium" &&
+      module.aks[0].wiring.pod_cidr == "172.16.0.0/13" &&
+      module.aks[0].wiring.service_cidr == "172.24.0.0/14" &&
+      module.aks[0].wiring.dns_service_ip == "172.24.0.10" &&
+      module.aks[0].wiring.upgrade_channel == "stable" &&
+      module.aks[0].wiring.node_os_upgrade_channel == "NodeImage" &&
+      module.aks[0].wiring.log_analytics_workspace_id == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.OperationalInsights/workspaces/opencp-dev-law" &&
+      join(",", module.aks[0].wiring.admin_group_object_ids) == "00000000-0000-0000-0000-000000000000" &&
+
+      # Cross-module id wiring — asserted against the OTHER module's real
+      # output, so swapping node<->apiserver subnet or cp<->kubelet UAMI is
+      # caught. The UAMI pair is the DL-4/R-5 guarantee I-06 exists to protect;
+      # the adversarial review proved a straight swap of the two left the whole
+      # 79-test suite green before these four lines existed.
+      module.aks[0].wiring.node_subnet_id == module.network[0].subnet_ids["opencp-dev-aks-nodepool1"] &&
+      module.aks[0].wiring.apiserver_subnet_id == module.network[0].subnet_ids["opencp-dev-snet-apiserver"] &&
+      join(",", module.aks[0].wiring.control_plane_uami_ids) == module.identity[0].cp_uami_id &&
+      module.aks[0].wiring.kubelet_uami_id == module.identity[0].kubelet_uami_id
+    )
+    error_message = "aks module wiring (33 fields; the R-29 sweep proved these root passthroughs were silently accepting wrong values, incl. a cp<->kubelet UAMI swap) must come from the configured values in main.tf"
+  }
+
   # J-02 (adversarial-review finding, round 1): the root->module passthroughs
   # added with J-02 (main.tf: public_ip_name/resource_group_name/location) had
   # ZERO coverage — modules/bastion's own tests hand-supply those values, so
@@ -242,6 +340,32 @@ run "dnsresolver_enabled_produces_real_outputs" {
   assert {
     condition     = module.bastion[0].public_ip_name == "opencp-dev-dnsres-bastion-pip"
     error_message = "bastion public IP name must READ bastion.publicIp, not emit a hardcoded conventional name"
+  }
+
+  # R-29 (adversarial-review finding 3): the wiring assertions in the run above
+  # compare against valid.yaml's CONVENTIONAL literals, so they catch a SWAP
+  # but not a HARDCODE — the same R-01 trap that bit J-02's own fix. This
+  # fixture carries deliberately DISTINCT values for a representative subset,
+  # making those seven (3 names + 4 booleans) genuinely hardcode-proof. The remaining fields asserted
+  # off valid.yaml stay swap-proof but hardcode-vulnerable; that residual is
+  # disclosed explicitly in R-29's row rather than left silent.
+  assert {
+    condition = (
+      module.identity[0].wiring.control_plane_uami_name == "opencp-dev-dnsres-cp-uami" &&
+      module.identity[0].wiring.kubelet_uami_name == "opencp-dev-dnsres-kubelet-uami" &&
+      module.aks[0].wiring.dns_prefix == "opencp-dev-dnsres-aks" &&
+
+      # R-29 round 2 (reviewer's tier-3 residual): these four aks args have a
+      # module default EQUAL to valid.yaml's value, so simply DELETING the
+      # passthrough line from main.tf left the suite green — the sharpest form
+      # of the hardcode class. This fixture sets all four to their non-default
+      # value, so a dropped or hardcoded arg now fails here.
+      module.aks[0].wiring.enable_azure_rbac == false &&
+      module.aks[0].wiring.local_account_disabled == false &&
+      module.aks[0].wiring.oidc_issuer_enabled == false &&
+      module.aks[0].wiring.workload_identity_enabled == false
+    )
+    error_message = "identity UAMI names, aks dns_prefix, and the four default-equal aks booleans must READ their config keys — not emit hardcoded conventional values, and not be silently droppable from main.tf"
   }
 
   # + the same expected /28 advisory as every other valid.yaml-derived run,

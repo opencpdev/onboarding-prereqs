@@ -78,8 +78,8 @@ network:
 # ---- LEVEL: identity (user-assigned; must precede AKS) ----------------------
 identity:
   enabled: true
-  controlPlaneUami: opencp-dev-aks-cp-uami
-  kubeletUami: opencp-dev-aks-kubelet-uami
+  controlPlaneUami: opencp-dev-dnsres-cp-uami
+  kubeletUami: opencp-dev-dnsres-kubelet-uami
   roleAssignments:
     - role: Network Contributor      # required on the VNet before cluster create (DL-4); module uses depends_on (R-5)
       assignee: controlPlaneUami
@@ -101,7 +101,7 @@ egress:
 aks:
   enabled: true
   name: opencp-dev-aks
-  dnsPrefix: opencp-dev-aks          # required by AKS even for private clusters
+  dnsPrefix: opencp-dev-dnsres-aks          # required by AKS even for private clusters
   kubernetesVersion: "1.36.2"
   nodeCount: 3
   nodeVmSize: Standard_D4s_v7
@@ -118,10 +118,10 @@ aks:
   apiServerSubnet: opencp-dev-snet-apiserver   # "" to skip VNet Integration
   privateCluster: true
   privateDnsZone: system             # Azure system-managed private DNS (DL-2) -> private_dns_zone_id = "System"
-  disableLocalAccounts: true
-  enableAzureRbac: true
-  enableWorkloadIdentity: true
-  enableOidcIssuer: true
+  disableLocalAccounts: false   # R-29: deliberately NON-default so a DROPPED main.tf passthrough is caught
+  enableAzureRbac: false        # R-29: deliberately non-default (see above)
+  enableWorkloadIdentity: false # R-29: deliberately non-default (see above)
+  enableOidcIssuer: false       # R-29: deliberately non-default (see above)
   useUserAssignedIdentity: true      # ties to identity level UAMIs
   aadAdminGroupObjectIds:
     - 00000000-0000-0000-0000-000000000000   # example — replace with your Entra group object id
@@ -137,6 +137,14 @@ aks:
   outboundType: loadBalancer         # DERIVED — leave as loadBalancer; locals force userDefinedRouting when egress.enabled=true. Do NOT hand-set UDR with egress disabled (validation rejects it).
 
 # ---- LEVEL: bastion (independent; any time after network) -------------------
+# NOTE (R-29): this fixture deliberately carries NON-DEFAULT values for several
+# aks keys (enableAzureRbac / disableLocalAccounts / enableOidcIssuer /
+# enableWorkloadIdentity are all false, and controlPlaneUami / kubeletUami /
+# dnsPrefix / bastion.publicIp are distinct from every other fixture). That is
+# ON PURPOSE: it is what makes a hardcoded or silently-DROPPED main.tf
+# passthrough detectable. It intentionally contradicts the CLAUDE.md/PRD hard
+# rules for a real deployment — it is a wiring-proof fixture, never a template.
+# If a future guard enforces those invariants, exempt or update this fixture.
 bastion:
   enabled: true
   name: opencp-dev-bastion

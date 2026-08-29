@@ -27,3 +27,20 @@ output "associated_subnet_ids" {
   value = { for name, assoc in azurerm_subnet_route_table_association.this : name => assoc.subnet_id }
 }
 
+# R-29 (Epic-A-I-fixes): root->module passthrough wiring proof. A `terraform
+# test` assert can only read a module's DECLARED outputs, never its internal
+# resource attributes, when the module is exercised through root main.tf (the
+# R-10 finding). This module's own tests hand-supply these values, so they
+# prove the RESOURCE but can never prove the WIRING in main.tf. A 57-arg
+# mutation sweep found a wrong value here was silently accepted. These echo
+# the config-derived values back OFF THE REAL RESOURCES (not off var.*), so a
+# root-level test can assert main.tf wired them correctly.
+output "wiring" {
+  value = {
+    resource_group_name     = azurerm_public_ip.firewall.resource_group_name
+    location                = azurerm_public_ip.firewall.location
+    firewall_public_ip_name = azurerm_public_ip.firewall.name
+    firewall_name           = azurerm_firewall.this.name
+    route_table_name        = azurerm_route_table.this.name
+  }
+}

@@ -80,8 +80,27 @@ original audit flagged) surfaced 4 MORE genuinely-uncovered gaps the original
 audit missed — tracked as R-22..R-25. Total action items: 14 (not the original 10).
 See R-06's row in the backlog tracker for the full finding.
 
-**Gate — do not resume Epic I at I-03 or later until this line says Done:**
-Status: **Done** (17/17 action items Done as of 2026-08-26 — R-01 through R-10 and R-22 through R-28 all fixed and adversarial-review PASSed. This round included a genuine methodology audit chain: R-26 found `terraform test`'s skip-after-failure artifact had let several earlier "stayed green" claims go unverified; R-27, prompted by the operator directly after a background-agent trust concern, swept the whole suite for the broader class of that mistake (an isolation boundary too broad to prove anything) and found a real, previously-hidden bug in R-28 (`bad_podcidr_overlap_fails` was passing via an unrelated guard, never its claimed one) — fixed and mutation-test-proven. Epic-A-I-fixes is fully closed; `/next` may resume Epic I at I-03.).
+**Gate — do not resume the main Tracker (currently Epic J at J-03) until this line says Done:**
+Status: **Done** (18/18 action items Done as of 2026-08-28). R-29 was the last:
+a 57-arg mutation sweep of `main.tf`'s root->module passthroughs found **30 of
+57 silently accepted a wrong value** (aks 17, egress 5, network 4, identity 4)
+— each module's own tests hand-supply those values, so they prove the resource
+but never the WIRING. Closed all 30 with R-10-style `wiring` pass-through
+outputs asserted from the root tests. The round-1 adversarial review then found
+the sweep itself was flawed — its "wrong" values were semantically invalid, so
+24 args scored as caught merely because the plan crashed; re-run with legal
+values, **19 were still uncovered**, including a `control_plane_uami_id` <->
+`kubelet_uami_id` swap that left the whole suite green (the DL-4/R-5 guarantee).
+All 19 closed. A round-2 review then found 2 more (`role_assignments[].assignee`
+— which silently gave the VNet role to the kubelet UAMI — and
+`subnets[].address_prefix`), both sub-fields of compound args, plus a
+dropped-arg class where deleting a passthrough whose module default matched the
+fixture left the suite green. All closed and mutation-verified.
+Lesson: a mutation proves nothing unless it is both DIFFERENT from the real
+value and LEGAL enough to reach the assertion; and compound args need their
+SUB-FIELDS covered, not just the arg. Epic J may resume at J-03.
+
+Prior history of this gate: **Done** (17/17 action items Done as of 2026-08-26 — R-01 through R-10 and R-22 through R-28 all fixed and adversarial-review PASSed. This round included a genuine methodology audit chain: R-26 found `terraform test`'s skip-after-failure artifact had let several earlier "stayed green" claims go unverified; R-27, prompted by the operator directly after a background-agent trust concern, swept the whole suite for the broader class of that mistake (an isolation boundary too broad to prove anything) and found a real, previously-hidden bug in R-28 (`bad_podcidr_overlap_fails` was passing via an unrelated guard, never its claimed one) — fixed and mutation-test-proven. Epic-A-I-fixes is fully closed; `/next` may resume Epic I at I-03.).
 
 ## Scope boundary
 Stay in this folder. **Do NOT** read from or write to `../pulumi-based-code/` or `../prd-and-tracker-files/pulumi/` — that is a separate, parallel session. The optional cross-tool comparison lives in `../prd-and-tracker-files/COMPARISON.md` and is not needed here.

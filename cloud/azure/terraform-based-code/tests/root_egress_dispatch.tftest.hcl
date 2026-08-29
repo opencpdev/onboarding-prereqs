@@ -127,6 +127,22 @@ run "egress_enabled_wiring_resolves_to_real_network_subnet_ids" {
     error_message = "associate_subnet_ids wiring must resolve 'opencp-dev-aks-nodepool2' to its own real subnet id, not swapped with nodepool1's — proves the for-map isn't hardcoded/swapped"
   }
 
+  # R-29 (Epic-A-I-fixes): egress's own root->module passthrough wiring. The
+  # 57-arg mutation sweep found 5 of egress's 7 passthroughs silently accepted
+  # a wrong value — including `firewall_public_ip_name`, the exact instance the
+  # J-02 adversarial review flagged as still-live in already-Done H-02. R-10
+  # created this pattern for egress but only ever closed the subnet-id half.
+  assert {
+    condition = (
+      module.egress[0].wiring.resource_group_name == "opencp-dev-control-plane-opencp" &&
+      module.egress[0].wiring.location == "westus2" &&
+      module.egress[0].wiring.firewall_public_ip_name == "opencp-dev-fw-pip" &&
+      module.egress[0].wiring.firewall_name == "opencp-dev-fw" &&
+      module.egress[0].wiring.route_table_name == "opencp-dev-rt-egress"
+    )
+    error_message = "egress module wiring (rg/location/firewall PIP name/firewall name/route table name) must come from the configured values in main.tf"
+  }
+
   # I-11 (DL-6): egress.enabled=true here (egress-enabled.yaml) — the REAL
   # azurerm_kubernetes_cluster.network_profile.outbound_type must reflect
   # "userDefinedRouting" end-to-end through root main.tf's
