@@ -28,8 +28,11 @@
 mock_provider "azurerm" {}
 
 run "egress_enabled_wiring_resolves_to_real_network_subnet_ids" {
-  # tests/data/egress-enabled.yaml (from R-05): valid.yaml with only
-  # egress.enabled flipped to true; associateSubnets = [nodepool1, nodepool2].
+  # tests/data/egress-enabled.yaml (from R-05): valid.yaml with egress.enabled
+  # flipped to true; associateSubnets = [nodepool1, nodepool2]. It ALSO carries
+  # distinct config.location/resourceGroup (R-29 discriminator — see the
+  # fixture's own NOTE); egress's rg/location passthroughs are reachable only
+  # here, so this file is where their hardcode detection lives.
   # Uses apply — the ids under test are all Optional+Computed.
   command = apply
 
@@ -42,28 +45,28 @@ run "egress_enabled_wiring_resolves_to_real_network_subnet_ids" {
   override_resource {
     target = module.network[0].azurerm_virtual_network.this
     values = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet"
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-egress-rg/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet"
     }
   }
 
   override_resource {
     target = module.network[0].azurerm_subnet.this["AzureFirewallSubnet"]
     values = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/AzureFirewallSubnet"
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-egress-rg/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/AzureFirewallSubnet"
     }
   }
 
   override_resource {
     target = module.network[0].azurerm_subnet.this["opencp-dev-aks-nodepool1"]
     values = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-egress-rg/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
     }
   }
 
   override_resource {
     target = module.network[0].azurerm_subnet.this["opencp-dev-aks-nodepool2"]
     values = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool2"
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-egress-rg/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool2"
     }
   }
 
@@ -72,7 +75,7 @@ run "egress_enabled_wiring_resolves_to_real_network_subnet_ids" {
   override_resource {
     target = module.network[0].azurerm_subnet.this["opencp-dev-snet-apiserver"]
     values = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-snet-apiserver"
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-egress-rg/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-snet-apiserver"
     }
   }
 
@@ -81,14 +84,14 @@ run "egress_enabled_wiring_resolves_to_real_network_subnet_ids" {
   override_resource {
     target = module.identity[0].azurerm_user_assigned_identity.control_plane
     values = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-egress-rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
     }
   }
 
   override_resource {
     target = module.identity[0].azurerm_user_assigned_identity.kubelet
     values = {
-      id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
+      id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-egress-rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
       client_id    = "11111111-1111-1111-1111-111111111111"
       principal_id = "22222222-2222-2222-2222-222222222222"
     }
@@ -97,14 +100,33 @@ run "egress_enabled_wiring_resolves_to_real_network_subnet_ids" {
   override_resource {
     target = module.egress[0].azurerm_public_ip.firewall
     values = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/publicIPAddresses/opencp-dev-fw-pip"
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-egress-rg/providers/Microsoft.Network/publicIPAddresses/opencp-dev-fw-pip"
     }
   }
 
   override_resource {
     target = module.egress[0].azurerm_route_table.this
     values = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/routeTables/opencp-dev-rt-egress"
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-egress-rg/providers/Microsoft.Network/routeTables/opencp-dev-rt-egress"
+    }
+  }
+
+  # J-03: the bastion host consumes two chained ids — network's
+  # AzureBastionSubnet and its own public IP — so both need realistic
+  # override values or azurerm's client-side ID parser rejects
+  # mock_provider's random strings (same H-03 root cause as every other
+  # cross-module id in this run).
+  override_resource {
+    target = module.network[0].azurerm_subnet.this["AzureBastionSubnet"]
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-egress-rg/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/AzureBastionSubnet"
+    }
+  }
+
+  override_resource {
+    target = module.bastion[0].azurerm_public_ip.this
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-egress-rg/providers/Microsoft.Network/publicIPAddresses/opencp-dev-bastion-pip"
     }
   }
 
@@ -134,8 +156,10 @@ run "egress_enabled_wiring_resolves_to_real_network_subnet_ids" {
   # created this pattern for egress but only ever closed the subnet-id half.
   assert {
     condition = (
-      module.egress[0].wiring.resource_group_name == "opencp-dev-control-plane-opencp" &&
-      module.egress[0].wiring.location == "westus2" &&
+      # round-2 finding 1: these two were hardcodable undetected until this
+      # fixture was given distinct values (every fixture shared the same pair).
+      module.egress[0].wiring.resource_group_name == "opencp-dev-egress-rg" &&
+      module.egress[0].wiring.location == "eastus2" &&
       module.egress[0].wiring.firewall_public_ip_name == "opencp-dev-fw-pip" &&
       module.egress[0].wiring.firewall_name == "opencp-dev-fw" &&
       module.egress[0].wiring.route_table_name == "opencp-dev-rt-egress"

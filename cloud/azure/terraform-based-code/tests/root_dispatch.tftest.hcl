@@ -54,8 +54,8 @@ run "all_levels_disabled_produces_null_outputs_everywhere" {
   }
 
   assert {
-    condition     = output.bastion_id == null
-    error_message = "bastion.enabled=false must not produce a bastion_id output"
+    condition     = output.bastion_id == null && output.bastion_name == null
+    error_message = "bastion.enabled=false must not produce any bastion outputs"
   }
 
   assert {
@@ -144,6 +144,32 @@ run "all_levels_enabled_produces_real_outputs" {
     }
   }
 
+  # J-03: the bastion host consumes two chained ids — network's
+  # AzureBastionSubnet and its own public IP — so both need realistic
+  # override values or azurerm's client-side ID parser rejects
+  # mock_provider's random strings (same H-03 root cause as every other
+  # cross-module id in this run).
+  override_resource {
+    target = module.network[0].azurerm_subnet.this["AzureBastionSubnet"]
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/AzureBastionSubnet"
+    }
+  }
+
+  override_resource {
+    target = module.bastion[0].azurerm_bastion_host.this
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/bastionHosts/opencp-dev-bastion"
+    }
+  }
+
+  override_resource {
+    target = module.bastion[0].azurerm_public_ip.this
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/publicIPAddresses/opencp-dev-bastion-pip"
+    }
+  }
+
   variables {
     input_file = "tests/data/valid.yaml"
   }
@@ -168,9 +194,28 @@ run "all_levels_enabled_produces_real_outputs" {
     error_message = "aks.enabled=true must produce real aks outputs matching the actual azurerm_kubernetes_cluster resource's id/private_fqdn/oidc_issuer_url/name/node_resource_group (PRD §8.4 full Exports list), not MOCK placeholders"
   }
 
+  # J-04: strengthened from a weak != null check (trivially true against the old
+  # "MOCK-bastion_id" literal, and still trivially true under a wiring bug) to
+  # exact-value equality against the overridden real resource — the I-12
+  # precedent. Also asserts bastion_name, PRD §8.5's other stated Export.
   assert {
-    condition     = output.bastion_id != null
-    error_message = "bastion.enabled=true must produce a real bastion_id output"
+    condition     = output.bastion_id == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/bastionHosts/opencp-dev-bastion" && output.bastion_name == "opencp-dev-bastion"
+    error_message = "bastion.enabled=true must produce real bastion_id/bastion_name outputs from the actual azurerm_bastion_host resource, not MOCK placeholders"
+  }
+
+  # J-03 (R-29 discipline): the root->module passthroughs added with J-03 —
+  # bastion.name / bastion.sku / bastion.enableTunneling, and the reserved
+  # AzureBastionSubnet resolved by name from the network module. The subnet is
+  # asserted against network's own real output so a wrong-subnet wiring bug is
+  # caught, not merely a non-null one.
+  assert {
+    condition = (
+      module.bastion[0].bastion_name == "opencp-dev-bastion" &&
+      module.bastion[0].sku == "Standard" &&
+      module.bastion[0].tunneling_enabled == true &&
+      module.bastion[0].bastion_subnet_id == module.network[0].subnet_ids["AzureBastionSubnet"]
+    )
+    error_message = "bastion module wiring (name/sku/tunneling/AzureBastionSubnet) must come from the configured values in main.tf"
   }
 
   # R-29 (Epic-A-I-fixes): root->module passthrough WIRING proof. A 57-arg
@@ -288,7 +333,7 @@ run "all_levels_enabled_produces_real_outputs" {
 
   assert {
     condition     = module.bastion[0].public_ip_resource_group_name == "opencp-dev-control-plane-opencp" && module.bastion[0].public_ip_location == "westus2"
-    error_message = "bastion public IP must be wired to config.resourceGroup/config.location from the root, not hardcoded"
+    error_message = "bastion public IP must be wired to config.resourceGroup/config.location from the root (hardcode detection for these two lives in the dnsresolver discriminator run, whose fixture carries distinct values)"
   }
 
   assert {
@@ -312,10 +357,39 @@ run "all_levels_enabled_produces_real_outputs" {
   expect_failures = [check.aks_apiserver_subnet_size]
 }
 
+run "bastion_tunneling_defaults_on_when_config_omits_it" {
+  # J-03, review round-2 finding 2: `enableTunneling` is OPTIONAL in
+  # inputs/schema.cue and is NOT in the required-keys precondition, so an
+  # operator may legally omit it — yet every other fixture sets it explicitly,
+  # leaving the DEFAULT path with zero coverage. Mutation-proven at the time:
+  # flipping either the root fallback (main.tf) or the module default
+  # (modules/bastion/variables.tf) from true to false stayed fully green.
+  # A tunneling-disabled Bastion cannot do the one thing it exists for —
+  # DL-7 specifies no jumpbox, and there is no VM anywhere in this repo.
+  command = plan
+
+  variables {
+    input_file = "tests/data/bastion-default-tunneling.yaml"
+  }
+
+  assert {
+    condition     = module.bastion[0].tunneling_enabled == true
+    error_message = "omitting bastion.enableTunneling must still yield a tunneling-ENABLED bastion (J-03 Acceptance \"tunneling on\", default case)"
+  }
+
+  # + the same expected /28 advisory as every other valid.yaml-derived fixture.
+  expect_failures = [check.aks_apiserver_subnet_size]
+}
+
 run "dnsresolver_enabled_produces_real_outputs" {
-  # tests/data/dnsresolver-enabled.yaml: copy of valid.yaml with only
-  # dnsResolver.enabled flipped to true (every other level unchanged from
-  # valid.yaml, including its already-correct inboundSubnet reference).
+  # tests/data/dnsresolver-enabled.yaml: started life as a copy of valid.yaml
+  # with only dnsResolver.enabled flipped to true. It has since become this
+  # suite's R-01 DISCRIMINATOR fixture: it deliberately carries values distinct
+  # from every other fixture (config.location/resourceGroup, bastion
+  # name/publicIp/sku/enableTunneling, identity UAMI names, aks dnsPrefix and
+  # four aks booleans) precisely so that a root passthrough which is HARDCODED
+  # or silently DROPPED is detectable — neither is catchable against fixtures
+  # that all share the conventional values. Do not "normalise" it back.
   # remote_dns's outputs are literal MOCK strings (modules/remote_dns/
   # outputs.tf), not computed provider ids, so plan-only is enough — no
   # apply/override_resource needed for this one.
@@ -363,9 +437,38 @@ run "dnsresolver_enabled_produces_real_outputs" {
       module.aks[0].wiring.enable_azure_rbac == false &&
       module.aks[0].wiring.local_account_disabled == false &&
       module.aks[0].wiring.oidc_issuer_enabled == false &&
-      module.aks[0].wiring.workload_identity_enabled == false
+      module.aks[0].wiring.workload_identity_enabled == false &&
+
+      # J-03: same dropped-arg class — bastion's `sku` and `tunneling_enabled`
+      # module defaults ("Standard"/true) equal valid.yaml's values, so
+      # deleting either passthrough from main.tf was undetectable. This fixture
+      # sets both non-default, so a dropped or hardcoded arg now fails here.
+      module.bastion[0].sku == "Premium" &&
+      module.bastion[0].tunneling_enabled == false &&
+
+      # J-03 (review finding 1): `bastion_name` is a NEW root passthrough with
+      # the same tier-3 property — every other fixture uses the identical
+      # "opencp-dev-bastion", so a pure hardcode was undetectable. Caught here.
+      module.bastion[0].bastion_name == "opencp-dev-dnsres-bastion" &&
+
+      # J-02/J-03 (review findings 3 + round-2 finding 1): config.resourceGroup
+      # and config.location are passed to EVERY module (10 passthroughs across
+      # network/identity/egress/aks/bastion) and every fixture used the same two
+      # values, so hardcoding either at the root was undetectable despite the
+      # error message claiming otherwise. This fixture carries distinct values
+      # and the clauses below cover all 8 of them that this fixture reaches;
+      # egress's 2 are covered in root_egress_dispatch.tftest.hcl, which uses
+      # its own fixture (egress is disabled in this one).
+      module.bastion[0].public_ip_resource_group_name == "opencp-dev-dnsres-rg" &&
+      module.bastion[0].public_ip_location == "eastus2" &&
+      module.network[0].wiring.resource_group_name == "opencp-dev-dnsres-rg" &&
+      module.network[0].wiring.location == "eastus2" &&
+      module.aks[0].wiring.location == "eastus2" &&
+      module.aks[0].wiring.resource_group_name == "opencp-dev-dnsres-rg" &&
+      module.identity[0].wiring.resource_group_name == "opencp-dev-dnsres-rg" &&
+      module.identity[0].wiring.location == "eastus2"
     )
-    error_message = "identity UAMI names, aks dns_prefix, and the four default-equal aks booleans must READ their config keys — not emit hardcoded conventional values, and not be silently droppable from main.tf"
+    error_message = "identity UAMI names + rg/location, aks dns_prefix + rg/location, the four default-equal aks booleans, bastion name/sku/tunneling, and network rg/location must READ their config keys — not emit hardcoded conventional values, and not be silently droppable from main.tf"
   }
 
   # + the same expected /28 advisory as every other valid.yaml-derived run,

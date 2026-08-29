@@ -29,12 +29,12 @@ alongside the `claude-chat-memory.md` entry.
 
 | Status | Rows |
 |---|---|
-| Done | 62 |
+| Done | 65 |
 | Partial | 5 |
-| Backlog | 37 |
+| Backlog | 34 |
 | **Total** | **104** |
 
-**Epics A–I are complete (A-01 … I-13); Epic J is in progress (J-01, J-02 Done).** Epics K, L are untouched. Epics M, N, O are untouched except the incidental items noted below.
+**Epics A–I are complete (A-01 … I-13); Epic J is COMPLETE (J-01 … J-05).** Epics K, L are untouched. Epics M, N, O are untouched except the incidental items noted below.
 
 
 ## EPIC A — Scaffolding & foundation (S0)
@@ -147,9 +147,9 @@ alongside the `claude-chat-memory.md` entry.
 |---|---|---|---|---|
 | J-01 | `count` guard | Done | _pending — bundled with J-02, backfill SHA at commit_ | Guard is `count` on the module CALL (`main.tf`), not internal — same decision as H-01/egress, documented in `modules/bastion/main.tf`. "disabled => none" is a ROOT property, covered by `root_dispatch.tftest.hcl`; mutation-proven load-bearing only once J-02 gave it a real resource to gate. |
 | J-02 | `azurerm_public_ip` (Standard/Static) | Done | _pending — bundled with J-01, backfill SHA at commit_ | Static/Standard are hard Azure requirements for Bastion, so hardcoded (no matching config field); name/rg/location are real passthroughs with a non-default-value proof run. |
-| J-03 | `azurerm_bastion_host` (SKU Standard/Premium, `tunneling_enabled`, `AzureBastionSubnet`) (DL-7) | Backlog | — |  |
-| J-04 | Outputs: bastion name/id | Backlog | — |  |
-| J-05 | **Native test** `bastion.tftest.hcl` | Backlog | — | File already EXISTS (created by J-02 with 2 public-IP runs) — do not recreate it; J-05 extends it to its own Acceptance (SKU + tunneling + subnet), which needs J-03. |
+| J-03 | `azurerm_bastion_host` (SKU Standard/Premium, `tunneling_enabled`, `AzureBastionSubnet`) (DL-7) | Done | _pending — bundled J-03..J-05, backfill SHA at commit_ | R-3 verified: `sku`/`tunneling_enabled`/`ip_configuration` all match PRD §8.5 in azurerm 4.81.0, no drift. sku + enableTunneling wired as real config passthroughs (both exist in schema.cue), not hardcodes. Adversarial review then required two guards that the PRD literals had implicitly provided: a `bastion.sku` enum precondition in `validation.tf` + a `"Standard" | "Premium"` constraint in `schema.cue` (negative fixture `bad-bastion-sku.yaml`), and coverage for the reachable `enableTunneling`-omitted default path at both root and module level (fixture `bastion-default-tunneling.yaml`). |
+| J-04 | Outputs: bastion name/id | Done | _pending — bundled J-03..J-05, backfill SHA at commit_ | Replaced the `MOCK-bastion_id` placeholder with real attrs; strengthened root `!= null` to exact-value equality (I-12 precedent) and added `bastion_name` at module + root level. |
+| J-05 | **Native test** `bastion.tftest.hcl` | Done | _pending — bundled J-03..J-05, backfill SHA at commit_ | Extended to 6 runs incl. the consolidated `full_acceptance_sku_tunneling_and_subnet` run (I-13 shape). **Honest caveat (adversarial review):** unlike I-13, that run adds ZERO unique fault detection — every mutation it catches is already caught by an earlier run. It is a legitimate regression guard, not added coverage; do not read this row as having closed a gap. |
 
 ## EPIC K — Module: access + zero-trust (S3)
 

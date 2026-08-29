@@ -149,6 +149,10 @@ module "bastion" {
   resource_group_name = local.config.resourceGroup
   location            = local.config.location
   public_ip_name      = try(local.bastion.publicIp, null)
+  bastion_name        = try(local.bastion.name, null)
+  sku                 = try(local.bastion.sku, "Standard")
+  tunneling_enabled   = try(local.bastion.enableTunneling, true)
+  bastion_subnet_id   = try(module.network[0].subnet_ids["AzureBastionSubnet"], null)
 }
 
 module "access" {

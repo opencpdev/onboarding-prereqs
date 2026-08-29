@@ -28,9 +28,9 @@ backend:
 # ---- Global config ----------------------------------------------------------
 config:
   prefix: opencp-dev
-  location: westus2
+  location: eastus2                          # R-29/J-03: distinct so a HARDCODED config.location passthrough is caught
   subscriptionId: "<your-subscription-id>"    # reaches azurerm via ARM_SUBSCRIPTION_ID or provider arg
-  resourceGroup: opencp-dev-control-plane-opencp
+  resourceGroup: opencp-dev-dnsres-rg          # R-29/J-03: distinct so a HARDCODED config.resourceGroup passthrough is caught
   sshPublicKeyPath: tests/data/dummy_id_ed25519.pub     # R-02: committed dummy key for test fixtures only — NOT a real credential
 
 # ---- Execution & human-in-loop controls ------------------------------------
@@ -137,20 +137,26 @@ aks:
   outboundType: loadBalancer         # DERIVED — leave as loadBalancer; locals force userDefinedRouting when egress.enabled=true. Do NOT hand-set UDR with egress disabled (validation rejects it).
 
 # ---- LEVEL: bastion (independent; any time after network) -------------------
-# NOTE (R-29): this fixture deliberately carries NON-DEFAULT values for several
-# aks keys (enableAzureRbac / disableLocalAccounts / enableOidcIssuer /
-# enableWorkloadIdentity are all false, and controlPlaneUami / kubeletUami /
-# dnsPrefix / bastion.publicIp are distinct from every other fixture). That is
-# ON PURPOSE: it is what makes a hardcoded or silently-DROPPED main.tf
-# passthrough detectable. It intentionally contradicts the CLAUDE.md/PRD hard
-# rules for a real deployment — it is a wiring-proof fixture, never a template.
-# If a future guard enforces those invariants, exempt or update this fixture.
+# NOTE (R-29 / J-03): this fixture is this suite's **R-01 DISCRIMINATOR**.
+# It deliberately carries values DISTINCT from every other fixture so that a
+# root passthrough which is HARDCODED or silently DROPPED is detectable —
+# neither is catchable against fixtures that all share the conventional values.
+# Currently distinct here: config.location, config.resourceGroup,
+# identity.controlPlaneUami, identity.kubeletUami, aks.dnsPrefix, four aks
+# booleans (enableAzureRbac / disableLocalAccounts / enableOidcIssuer /
+# enableWorkloadIdentity), and bastion name / publicIp / sku / enableTunneling.
+#
+# It therefore INTENTIONALLY contradicts the CLAUDE.md/PRD hard rules for a real
+# deployment. It is a wiring-proof fixture, never a template. **Do not
+# "normalise" these values back** — doing so silently reopens every hardcode
+# hole they exist to close. If a future guard enforces those invariants, exempt
+# or update this fixture rather than reverting the values.
 bastion:
   enabled: true
-  name: opencp-dev-bastion
+  name: opencp-dev-dnsres-bastion   # R-29/J-03: distinct so a HARDCODED main.tf passthrough is caught
   publicIp: opencp-dev-dnsres-bastion-pip   # deliberately DISTINCT from every other fixture (R-01): proves the root passthrough reads bastion.publicIp rather than hardcoding the conventional name
-  sku: Standard                      # Standard/Premium required for tunneling
-  enableTunneling: true
+  sku: Premium                  # R-29/J-03: non-default so a DROPPED/hardcoded main.tf passthrough is caught
+  enableTunneling: false        # R-29/J-03: non-default (see above)
 
 # ---- LEVEL: access + zero-trust --------------------------------------------
 access:

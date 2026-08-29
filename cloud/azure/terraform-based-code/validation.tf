@@ -82,6 +82,18 @@ resource "terraform_data" "validation" {
       error_message = "bastion.enabled requires name, publicIp, and sku."
     }
 
+    # J-03 (adversarial-review finding 2): converting PRD §8.5's literal
+    # `sku = "Standard"` / `tunneling_enabled = true` into config passthroughs
+    # (correct per the I-03 test — both fields exist in schema.cue) inherited a
+    # validation obligation the literals used to satisfy implicitly. Without
+    # this, `sku: Basic` + `enableTunneling: true` passes every offline gate and
+    # fails only at Azure apply time, and any unlisted SKU does the same.
+    # Mirrors the established enum-guard precedent (backend.type, outboundType).
+    precondition {
+      condition     = !try(local.bastion.enabled, false) || contains(["Standard", "Premium"], try(local.bastion.sku, "Standard"))
+      error_message = "bastion.sku must be \"Standard\" or \"Premium\" — Basic and Developer SKUs do not support the native-client tunneling the node-SSH-over-Bastion path depends on (DL-7)."
+    }
+
     # ---- access -------------------------------------------------------------------
     precondition {
       condition     = !try(local.access.enabled, false) || length(try(local.access.aksRbacRoleAssignments, [])) > 0

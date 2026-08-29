@@ -183,7 +183,9 @@ bastion: {
 	lifecycle?:       #Lifecycle
 	name?:            string
 	publicIp?:        string
-	sku?:             string
+	// J-03: Standard or Premium only — Basic/Developer do not support the
+	// native-client tunneling the DL-7 node-SSH-over-Bastion path depends on.
+	sku?:             "Standard" | "Premium"
 	enableTunneling?: bool
 }
 

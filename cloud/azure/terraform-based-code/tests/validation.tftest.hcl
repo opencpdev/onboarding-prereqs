@@ -62,7 +62,8 @@ run "outbound_type_is_loadbalancer_when_egress_disabled" {
 run "outbound_type_is_userdefinedrouting_when_egress_enabled" {
   # R-05 (Epic-A-I-fixes, fixes B-02): the other half of the same coverage
   # gap — uses a new positive fixture (egress-enabled.yaml, a copy of
-  # valid.yaml with only egress.enabled flipped to true; every required
+  # valid.yaml with egress.enabled flipped to true PLUS distinct
+  # config.location/resourceGroup (R-29 discriminator — see the fixture's NOTE); every required
   # egress.* key is already present in valid.yaml so this plans cleanly).
   command = plan
   variables {
@@ -176,6 +177,22 @@ run "bad_bastion_missing_sku_fails" {
   expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
 }
 
+run "bad_bastion_sku_not_standard_or_premium_fails" {
+  # J-03 (adversarial-review finding 2): the new bastion.sku enum precondition.
+  # Without a negative fixture the guard would be implemented-but-unproven —
+  # exactly the R-03/R-22 class this backlog was created to eliminate.
+  # bad-bastion-sku.yaml is valid.yaml with ONLY bastion.sku flipped to Basic,
+  # so nothing else can be the cause of the failure.
+  command = plan
+
+  variables {
+    input_file = "tests/data/bad-bastion-sku.yaml"
+  }
+
+  # + the same expected /28 advisory as every other valid.yaml-derived fixture.
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
 run "bad_access_empty_rbac_fails" {
   # R-22 (Epic-A-I-fixes, fixes B-03): access.enabled's required-keys
   # precondition had ZERO negative-test coverage.
@@ -217,7 +234,10 @@ run "bad_firewallsubnet_renamed_fails" {
   # already had coverage — had ZERO negative-fixture coverage. Needs
   # egress.enabled = true for the guard to fire at all (unlike bastion's
   # guard, which fires under valid.yaml's default bastion.enabled = true);
-  # based on egress-enabled.yaml, not valid.yaml, to keep the diff isolated.
+  # based on egress-enabled.yaml, not valid.yaml, so egress is on. NOTE: the
+  # parent now also differs from valid.yaml in config.location/resourceGroup
+  # (R-29 discriminator), so the diff vs valid.yaml is 3 fields, not 1 — the
+  # isolation that matters is vs its OWN parent, which is still single-field.
   # violates: egress.enabled requires a subnet named exactly "AzureFirewallSubnet"
   # in network.subnets (B-05, DL-1).
   command = plan

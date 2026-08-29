@@ -80,6 +80,10 @@ output "bastion_id" {
   value = try(module.bastion[0].bastion_id, null)
 }
 
+output "bastion_name" {
+  value = try(module.bastion[0].bastion_name, null)
+}
+
 output "rbac_assignment_ids" {
   value = try(module.access[0].rbac_assignment_ids, null)
 }
