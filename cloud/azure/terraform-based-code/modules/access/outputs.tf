@@ -9,3 +9,27 @@ output "rbac_assignment_ids" {
   value = ["MOCK-rbac_assignment_id"]
 }
 
+# R-29 pattern: a `terraform test` assert can only read a module's DECLARED
+# outputs, never its internal resource attributes, when the module is exercised
+# through root main.tf. This module's own tests hand-supply cluster_id and the
+# assignment list, so they prove the RESOURCES but can never prove main.tf's
+# WIRING. These echo the config-derived values back off the REAL resources so
+# root_dispatch.tftest.hcl can assert the wiring — added up front here rather
+# than retrofitted, since R-29 found 30 of 57 root passthroughs silently
+# accepting wrong values when this was left until later.
+#
+# GUARANTEE LIMIT — read this before trusting the phrase "off the REAL
+# resources": several fields here cannot be proven to come from the resource
+# rather than from an equal config-derived expression, because the two values
+# are identical by construction. See the HONEST LIMIT note in
+# tests/access.tftest.hcl's `wiring_output_faithfully_echoes_the_real_resources`
+# for exactly which fields and why.
+output "wiring" {
+  value = {
+    scopes           = { for k, ra in azurerm_role_assignment.aks_rbac : k => ra.scope }
+    roles            = { for k, ra in azurerm_role_assignment.aks_rbac : k => ra.role_definition_name }
+    principal_ids    = { for k, ra in azurerm_role_assignment.aks_rbac : k => ra.principal_id }
+    principal_types  = { for k, ra in azurerm_role_assignment.aks_rbac : k => ra.principal_type }
+    assignment_count = length(azurerm_role_assignment.aks_rbac)
+  }
+}

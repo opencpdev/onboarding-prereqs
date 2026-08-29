@@ -29,12 +29,12 @@ alongside the `claude-chat-memory.md` entry.
 
 | Status | Rows |
 |---|---|
-| Done | 65 |
+| Done | 67 |
 | Partial | 5 |
-| Backlog | 34 |
+| Backlog | 32 |
 | **Total** | **104** |
 
-**Epics A–I are complete (A-01 … I-13); Epic J is COMPLETE (J-01 … J-05).** Epics K, L are untouched. Epics M, N, O are untouched except the incidental items noted below.
+**Epics A–I are complete (A-01 … I-13); Epic J is COMPLETE (J-01 … J-05); Epic K is in progress (K-01, K-02 Done).** Epic L is untouched. Epics M, N, O are untouched except the incidental items noted below.
 
 
 ## EPIC A — Scaffolding & foundation (S0)
@@ -155,8 +155,8 @@ alongside the `claude-chat-memory.md` entry.
 
 | ID | Task | Status | Commit | Notes |
 |---|---|---|---|---|
-| K-01 | `count` guard | Backlog | — |  |
-| K-02 | AKS RBAC `azurerm_role_assignment`(s) group→cluster scope (DL-8) | Backlog | — |  |
+| K-01 | `count` guard | Done | _pending — bundled with K-02, backfill SHA at commit_ | Guard is `count` on the module CALL (`main.tf`), not internal — same decision as H-01/J-01, documented in `modules/access/main.tf`. Mutation-proven load-bearing only once K-02 gave it real resources to gate. |
+| K-02 | AKS RBAC `azurerm_role_assignment`(s) group→cluster scope (DL-8) | Done | _pending — bundled with K-01, backfill SHA at commit_ | `for_each` over `access.aksRbacRoleAssignments[]`, scoped to the cluster id (not RG/subscription). `principal_type="Group"` correctly hardcoded (no config field, no other valid value); `skip_service_principal_aad_check` deliberately NOT set — an SP-only flag. R-29 `wiring` output added UP FRONT rather than retrofitted. **Correction (adversarial review):** my "9/9 incl. hardcode" claim was FALSE — the battery tested the role/groupObjectId passthrough as a swap and a drop but never as a pure HARDCODE, and both root fixtures carried identical values so no root run could discriminate. Closed by giving `egress-enabled.yaml` distinct RBAC values + a root assertion. Also switched `for_each` from positional to CONTENT keys (a reorder in input.yaml would otherwise destroy/recreate live cluster-admin assignments), normalised an explicit-null `aksRbacRoleAssignments`, and added a wiring-faithfulness run. **Documented residual (corrected round 2):** NO wiring field can be proven to come from the resource rather than an equal config-derived expression — inherent to a plan-time mock harness, and the reviewer confirmed it by failing to break it with `apply` + `override_resource`. `assignment_count`/`roles`/`principal_ids` are proven non-CONSTANT; `scopes`/`principal_types` cannot even be shown non-constant since the real value IS a constant. Note the F5 content-key fix widened this class from 2 fields to 4 — safety still wins, but the trade is recorded. Separately, `main.tf`'s null-normalisation is DEAD ON PLAN/APPLY (validation.tf's guard fires first) but retained for destroy plans — which do NOT evaluate preconditions — and module reuse; the load-bearing half is covered by the new `bad_access_null_rbac_fails`. |
 | K-03 | Optional `azuread_conditional_access_policy` (report-only default, disabled by default) (DL-8, R-4) | Backlog | — |  |
 | K-04 | Outputs: RBAC ids + CA policy id | Backlog | — |  |
 | K-05 | **Native test** `access.tftest.hcl` | Backlog | — |  |

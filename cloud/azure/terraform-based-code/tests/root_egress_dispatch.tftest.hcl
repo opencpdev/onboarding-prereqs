@@ -116,6 +116,17 @@ run "egress_enabled_wiring_resolves_to_real_network_subnet_ids" {
   # override values or azurerm's client-side ID parser rejects
   # mock_provider's random strings (same H-03 root cause as every other
   # cross-module id in this run).
+  # K-02: access's role-assignment scope = the aks cluster id, a computed
+  # attribute — mock_provider's random string is rejected by azurerm's
+  # scope parser ("Root scope (/) is invalid"). Same H-03 chained-id cause
+  # as every other cross-module id in this run.
+  override_resource {
+    target = module.aks[0].azurerm_kubernetes_cluster.this
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-egress-rg/providers/Microsoft.ContainerService/managedClusters/opencp-dev-aks"
+    }
+  }
+
   override_resource {
     target = module.network[0].azurerm_subnet.this["AzureBastionSubnet"]
     values = {
@@ -174,6 +185,21 @@ run "egress_enabled_wiring_resolves_to_real_network_subnet_ids" {
   # level (R-05/I-03 already proved those separately; this is the full
   # root-to-resource chain with a real apply that neither of those covers —
   # I-06's own adversarial review explicitly flagged this as still missing).
+  # K-02 (adversarial-review finding 1): the root passthrough of `role` and
+  # `groupObjectId` was completely unproven — both root fixtures carried the
+  # identical conventional pair, so hardcoding either (or replacing the whole
+  # for-comprehension with a literal list) stayed 88/0 green. This fixture now
+  # carries DISTINCT values, making all three mutations detectable.
+  assert {
+    condition = (
+      module.access[0].wiring.assignment_count == 1 &&
+      module.access[0].wiring.roles["Azure Kubernetes Service RBAC Reader|44444444-4444-4444-4444-444444444444"] == "Azure Kubernetes Service RBAC Reader" &&
+      module.access[0].wiring.principal_ids["Azure Kubernetes Service RBAC Reader|44444444-4444-4444-4444-444444444444"] == "44444444-4444-4444-4444-444444444444" &&
+      module.access[0].wiring.scopes["Azure Kubernetes Service RBAC Reader|44444444-4444-4444-4444-444444444444"] == module.aks[0].cluster_id
+    )
+    error_message = "access role/groupObjectId must READ their config keys — this fixture's values are distinct precisely so a hardcoded passthrough fails here"
+  }
+
   assert {
     condition     = module.aks[0].outbound_type == "userDefinedRouting"
     error_message = "module.aks[0].outbound_type must be \"userDefinedRouting\" end-to-end when egress.enabled=true (DL-6)"

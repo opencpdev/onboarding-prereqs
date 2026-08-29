@@ -159,6 +159,31 @@ module "access" {
   source     = "./modules/access"
   count      = try(local.access.enabled, false) ? 1 : 0
   depends_on = [terraform_data.validation, terraform_data.naming]
+
+  cluster_id = try(module.aks[0].cluster_id, null)
+  aks_rbac_role_assignments = [
+    # `try(x, [])` only traps ERRORS, so a schema-shaped-but-null key
+    # (`aksRbacRoleAssignments:` with no value) passes through as null and
+    # would yield "Iteration over null value" here (adversarial-review round-1
+    # finding 4). Normalised explicitly.
+    #
+    # DEAD ON PLAN/APPLY, deliberately kept (round-2/3 verification): validation.tf's
+    # non-empty precondition normalises the same value and fails FIRST, so the
+    # plan aborts before this line is ever reached — reverting this half alone
+    # stays green, and no fixture can make it reachable while that guard stands.
+    # Kept for two cases where that guard is NOT in force (round-3 reviewer
+    # refinement — reasoned, not measured, since verifying it needs a real
+    # apply): (1) `terraform destroy` plans, which do NOT evaluate precondition
+    # blocks, so an operator who blanks this key and destroys would reach this
+    # line with the guard silent; (2) module reuse outside this root. The half
+    # that is load-bearing on a normal plan is validation.tf's, covered by
+    # bad_access_null_rbac_fails. Same shape as J-03's shadowed
+    # `try(local.bastion.sku, "Standard")` fallback.
+    for ra in(try(local.access.aksRbacRoleAssignments, null) != null ? local.access.aksRbacRoleAssignments : []) : {
+      role            = ra.role
+      group_object_id = ra.groupObjectId
+    }
+  ]
 }
 
 module "remote_dns" {

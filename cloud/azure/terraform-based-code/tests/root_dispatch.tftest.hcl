@@ -338,7 +338,23 @@ run "all_levels_enabled_produces_real_outputs" {
 
   assert {
     condition     = output.rbac_assignment_ids != null
-    error_message = "access.enabled=true must produce a real rbac_assignment_ids output"
+    error_message = "access.enabled=true must produce a non-null rbac_assignment_ids output (still the MOCK literal until K-04 replaces it)"
+  }
+
+  # K-02 (R-29 discipline, applied up front rather than retrofitted): the
+  # root->module passthroughs added with K-02. `scopes` is asserted against the
+  # aks module's OWN cluster_id output, not a literal, so wiring the scope to
+  # the wrong resource is caught. Role/principal/type/count are asserted from
+  # valid.yaml's single configured assignment.
+  assert {
+    condition = (
+      module.access[0].wiring.assignment_count == 1 &&
+      module.access[0].wiring.scopes["Azure Kubernetes Service RBAC Cluster Admin|00000000-0000-0000-0000-000000000000"] == module.aks[0].cluster_id &&
+      module.access[0].wiring.roles["Azure Kubernetes Service RBAC Cluster Admin|00000000-0000-0000-0000-000000000000"] == "Azure Kubernetes Service RBAC Cluster Admin" &&
+      module.access[0].wiring.principal_ids["Azure Kubernetes Service RBAC Cluster Admin|00000000-0000-0000-0000-000000000000"] == "00000000-0000-0000-0000-000000000000" &&
+      module.access[0].wiring.principal_types["Azure Kubernetes Service RBAC Cluster Admin|00000000-0000-0000-0000-000000000000"] == "Group"
+    )
+    error_message = "access module wiring (assignment count, cluster scope, role, group principal id, principal_type) must come from the configured values in main.tf"
   }
 
   # I-11 (DL-6): egress.enabled=false here (valid.yaml) — the REAL

@@ -204,6 +204,26 @@ run "bad_access_empty_rbac_fails" {
   expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
 }
 
+run "bad_access_null_rbac_fails" {
+  # K-02 (adversarial-review round 2, finding 1): companion to the empty-list
+  # fixture above. Here the key is PRESENT but VALUELESS, which YAML decodes as
+  # null rather than []. `try(x, [])` traps only ERRORS, so null flowed through
+  # and produced a raw "Invalid function argument" from length(null) instead of
+  # this level's friendly message. The normalisation was implemented but had
+  # ZERO regression coverage — exactly the R-01..R-10 "implemented guard,
+  # missing test" class this backlog existed to eliminate. This run closes it:
+  # reverting either half of the normalisation (main.tf or validation.tf) must
+  # turn it red.
+  command = plan
+
+  variables {
+    input_file = "tests/data/bad-access-null-rbac.yaml"
+  }
+
+  # + the same expected /28 advisory as every other valid.yaml-derived fixture.
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
 run "bad_dnsresolver_missing_inboundendpointname_fails" {
   # R-22 (Epic-A-I-fixes, fixes B-03): dnsResolver.enabled's required-keys
   # precondition had ZERO negative-test coverage (distinct from R-04's

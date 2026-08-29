@@ -96,7 +96,7 @@ resource "terraform_data" "validation" {
 
     # ---- access -------------------------------------------------------------------
     precondition {
-      condition     = !try(local.access.enabled, false) || length(try(local.access.aksRbacRoleAssignments, [])) > 0
+      condition     = !try(local.access.enabled, false) || length(try(local.access.aksRbacRoleAssignments, null) != null ? local.access.aksRbacRoleAssignments : []) > 0
       error_message = "access.enabled requires a non-empty aksRbacRoleAssignments list."
     }
 

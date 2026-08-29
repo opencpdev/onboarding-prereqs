@@ -155,8 +155,11 @@ bastion:
 access:
   enabled: true
   aksRbacRoleAssignments:
-    - role: Azure Kubernetes Service RBAC Cluster Admin
-      groupObjectId: 00000000-0000-0000-0000-000000000000   # example — replace with your Entra group object id
+    # R-29/K-02: deliberately DISTINCT from every other fixture so a HARDCODED
+    # role or groupObjectId passthrough in main.tf is detectable — every other
+    # fixture shares the conventional Cluster Admin + all-zeros pair.
+    - role: Azure Kubernetes Service RBAC Reader
+      groupObjectId: 44444444-4444-4444-4444-444444444444   # example — replace with your Entra group object id
   conditionalAccess:                 # OPTIONAL; report-only; disabled by default (DL-8) — via azuread provider
     enabled: false
     policyName: "openCP-AKS-require-compliant-device"
