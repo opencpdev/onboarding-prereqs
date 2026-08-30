@@ -44,3 +44,8 @@ inputs/backend.hcl
 
 # Retrospective-audit working notes (not a project deliverable)
 #synthesis.md
+
+# R-30 introduced the first Python files in this track (tests/*.py). Their
+# bytecode cache is regenerated on every import and must never be committed.
+__pycache__/
+*.pyc

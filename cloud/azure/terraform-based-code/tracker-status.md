@@ -186,8 +186,8 @@ alongside the `claude-chat-memory.md` entry.
 | M-09 | `refresh` + `destroy` tasks | Backlog | — |  |
 | M-10 | Optional `up:<level>` targeted tasks (`-target=module.<level>`) with `deps:` order (U5) | Backlog | — |  |
 | M-11 | CI pipeline example (PR: preflight+init+lint+validate+test+plan+policy; main: up+output behind approval) (DL-12) | Backlog | — |  |
-| M-12 | `lint` task (yamllint + `cue vet`) + `policy` task (`opa eval`/`conftest` on `terraform show -json`) (T5/T6/T9) | Backlog | — |  |
-| M-13 | Enable `.pre-commit-config.yaml` (`pre-commit install`); it runs the offline slice (hygiene + yamllint + `terraform_fmt`/tflint + `cue vet` + `opa check`) on commit | Partial | — | `.pre-commit-config.yaml` exists with 11 hooks; running `pre-commit install` is an operator step, not verified here. |
+| M-12 | `lint` task (yamllint + `cue vet`) + `policy` task (`opa eval`/`conftest` on `terraform show -json`) (T5/T6/T9) | Backlog | — | **R-30 note:** three verification checkers now live at `tests/check_refs.py`, `tests/new_surface.py` and `tests/mutation_sweep.py`. `check_refs` is already wired into `.pre-commit-config.yaml`'s offline slice (12 hooks total); the other two are deliberately NOT wired into `Taskfile.yml` yet because that is this row's job. When building `lint`, add `check_refs`; `mutation_sweep` takes ~14 min for a full sweep (measured; an earlier note here said "minutes per pair", wrong by an order of magnitude) so it belongs in a separate on-demand task, never in `lint`. |
+| M-13 | Enable `.pre-commit-config.yaml` (`pre-commit install`); it runs the offline slice (hygiene + yamllint + `terraform_fmt`/tflint + `cue vet` + `opa check` + `check_refs`) on commit | Partial | — | `.pre-commit-config.yaml` exists with **12 hooks** (R-30 added `check-refs`); running `pre-commit install` is an operator step, not verified here — and `pre-commit` is not installed in the dev sandbox, so no hook has ever been exercised end-to-end THROUGH pre-commit. That verification is genuinely outstanding. |
 
 ## EPIC N — Docs & hardening (S4)
 

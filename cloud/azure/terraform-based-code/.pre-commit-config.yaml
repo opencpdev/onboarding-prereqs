@@ -3,7 +3,8 @@
 #
 # Runs the fast, OFFLINE slice of the lint/validate gate on `git commit`:
 # hygiene, YAML lint, `terraform fmt`, tflint, CUE schema validation of
-# input.yaml, and a static Rego compile check. Heavier gates (`terraform test`,
+# input.yaml, a static Rego compile check, and `check_refs` (comments must not
+# cite a check/run/fixture that does not exist). Heavier gates (`terraform test`,
 # Terratest, `terraform show -json` + OPA policy eval) stay in the
 # `test`/`policy` Taskfile tasks + CI.
 #
@@ -57,3 +58,15 @@ repos:
         entry: bash -c 'opa check cloud/azure/terraform-based-code/policy/'
         files: ^cloud/azure/terraform-based-code/policy/.*\.rego$
         pass_filenames: false
+
+      # R-30: comments in this repo are CLAIMS, and several are the stated
+      # justification for a design decision. K-03 shipped a comment asserting a
+      # `check` block that did not exist — and that fiction was the whole reason
+      # `state` was left an unconstrained passthrough while an enforcing value
+      # passed every gate silently. No other gate reads comments; this one does.
+      - id: check-refs
+        name: check_refs — comments must not cite checks/runs/fixtures that don't exist
+        language: system
+        pass_filenames: false
+        entry: bash -c 'cd cloud/azure/terraform-based-code && python3 tests/check_refs.py'
+        files: ^cloud/azure/terraform-based-code/(.*\.(tf|tftest\.hcl)|tests/data/.*\.ya?ml)$
