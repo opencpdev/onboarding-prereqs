@@ -64,8 +64,8 @@ run "all_levels_disabled_produces_null_outputs_everywhere" {
   }
 
   assert {
-    condition     = output.rbac_assignment_ids == null
-    error_message = "access.enabled=false must not produce an rbac_assignment_ids output"
+    condition     = output.rbac_assignment_ids == null && output.ca_policy_id == null
+    error_message = "access.enabled=false must not produce any access outputs"
   }
 
   assert {
@@ -158,6 +158,15 @@ run "all_levels_enabled_produces_real_outputs" {
     target = module.network[0].azurerm_subnet.this["AzureBastionSubnet"]
     values = {
       id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/AzureBastionSubnet"
+    }
+  }
+
+  # K-04: the access role-assignment id is computed, so the exact-value
+  # assertion below needs a realistic override (same H-03 chained-id cause).
+  override_resource {
+    target = module.access[0].azurerm_role_assignment.aks_rbac["Azure Kubernetes Service RBAC Cluster Admin|00000000-0000-0000-0000-000000000000"]
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ContainerService/managedClusters/opencp-dev-aks/providers/Microsoft.Authorization/roleAssignments/dddddddd-0000-0000-0000-000000000009"
     }
   }
 
@@ -341,9 +350,15 @@ run "all_levels_enabled_produces_real_outputs" {
     error_message = "bastion public IP must be wired to config.resourceGroup/config.location from the root (hardcode detection for these two lives in the dnsresolver discriminator run, whose fixture carries distinct values)"
   }
 
+  # K-04: strengthened from a weak != null check (trivially true against the old
+  # "MOCK-rbac_assignment_id" literal, and STILL trivially true under a real
+  # wiring bug once the output became real) to exact-value equality against the
+  # overridden resource — the I-12 precedent. valid.yaml has CA off, so
+  # ca_policy_id must be null here; the enabled path is asserted in the
+  # ca-enabled run below.
   assert {
-    condition     = output.rbac_assignment_ids != null
-    error_message = "access.enabled=true must produce a non-null rbac_assignment_ids output (still the MOCK literal until K-04 replaces it)"
+    condition     = output.rbac_assignment_ids == ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ContainerService/managedClusters/opencp-dev-aks/providers/Microsoft.Authorization/roleAssignments/dddddddd-0000-0000-0000-000000000009"] && output.ca_policy_id == null
+    error_message = "access.enabled=true must expose the REAL role-assignment id (not a MOCK literal), and ca_policy_id must be null while CA is off"
   }
 
   # K-02 (R-29 discipline, applied up front rather than retrofitted): the
@@ -384,6 +399,142 @@ run "all_levels_enabled_produces_real_outputs" {
 
   # + the same expected /28 advisory as every other valid.yaml-derived run —
   # its apiServerSubnet is deliberately /28 (Azure's documented minimum).
+  expect_failures = [check.aks_apiserver_subnet_size]
+}
+
+run "ca_policy_id_is_exposed_at_root_when_policy_exists" {
+  # K-04 (review finding 1). Needs the FULL override set that
+  # all_levels_enabled_produces_real_outputs carries — a bare apply run fails
+  # earlier, on identity's role-assignment scope.
+  #
+  # DO NOT "clean up" these ten inherited blocks on the evidence of a green
+  # suite (round-2 reviewer measured this, and nearly mis-called it): in this
+  # run's current POSITION, `terraform test` shares one state per file and the
+  # preceding apply run has already populated it, so dropping any block — or
+  # all ten — still passes. They are load-bearing only in isolation or if this
+  # run is reordered, both of which were verified. The suite therefore cannot
+  # detect their accidental deletion; that gap is stated here rather than
+  # papered over.
+  command = apply
+
+  # K-04 (review finding 1): the root `ca_policy_id` output added in this round
+  # was itself UNCOVERED — hardcoding it to null left the suite 111/111 green,
+  # because every root assertion expected `== null` (valid.yaml has CA off).
+  # Third recurrence of the class that bit twice in K-03. This override makes an
+  # exact-value assertion possible on the only fixture where a policy exists.
+  override_resource {
+    target = module.access[0].azuread_conditional_access_policy.this[0]
+    values = {
+      id = "eeeeeeee-0000-0000-0000-00000000000a"
+    }
+  }
+
+  override_resource {
+    target = module.network[0].azurerm_virtual_network.this
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet"
+    }
+  }
+  override_resource {
+    target = module.network[0].azurerm_subnet.this["opencp-dev-aks-nodepool1"]
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-aks-nodepool1"
+    }
+  }
+  override_resource {
+    target = module.network[0].azurerm_subnet.this["opencp-dev-snet-apiserver"]
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-snet-apiserver"
+    }
+  }
+  override_resource {
+    target = module.identity[0].azurerm_user_assigned_identity.control_plane
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-cp-uami"
+    }
+  }
+  override_resource {
+    target = module.identity[0].azurerm_user_assigned_identity.kubelet
+    values = {
+      id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ManagedIdentity/userAssignedIdentities/opencp-dev-aks-kubelet-uami"
+      client_id    = "11111111-1111-1111-1111-111111111111"
+      principal_id = "22222222-2222-2222-2222-222222222222"
+    }
+  }
+  override_resource {
+    target = module.aks[0].azurerm_kubernetes_cluster.this
+    values = {
+      id                  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ContainerService/managedClusters/opencp-dev-aks"
+      private_fqdn        = "opencp-dev-aks-12345678.privatelink.westus2.azmk8s.io"
+      oidc_issuer_url     = "https://westus2.oic.prod-aks.azure.com/00000000-0000-0000-0000-000000000000/11111111-1111-1111-1111-111111111111/"
+      node_resource_group = "MC_opencp-dev-control-plane-opencp_opencp-dev-aks_westus2"
+    }
+  }
+  override_resource {
+    target = module.network[0].azurerm_subnet.this["AzureBastionSubnet"]
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/AzureBastionSubnet"
+    }
+  }
+  override_resource {
+    target = module.access[0].azurerm_role_assignment.aks_rbac["Azure Kubernetes Service RBAC Cluster Admin|00000000-0000-0000-0000-000000000000"]
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ContainerService/managedClusters/opencp-dev-aks/providers/Microsoft.Authorization/roleAssignments/dddddddd-0000-0000-0000-000000000009"
+    }
+  }
+  override_resource {
+    target = module.bastion[0].azurerm_bastion_host.this
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/bastionHosts/opencp-dev-bastion"
+    }
+  }
+  override_resource {
+    target = module.bastion[0].azurerm_public_ip.this
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/publicIPAddresses/opencp-dev-bastion-pip"
+    }
+  }
+
+  variables {
+    input_file = "tests/data/ca-enabled.yaml"
+  }
+
+  assert {
+    condition     = output.ca_policy_id == "eeeeeeee-0000-0000-0000-00000000000a"
+    error_message = "root ca_policy_id must expose the REAL policy id when a policy exists — a hardcoded null or a wrong module attribute must fail here"
+  }
+
+  # + the same expected /28 advisory as every other valid.yaml-derived fixture.
+  expect_failures = [check.aks_apiserver_subnet_size]
+}
+
+run "access_level_gate_beats_conditional_access_subfeature_gate" {
+  # K-05: the Acceptance ("CA absent when disabled; report-only when enabled")
+  # was already met by the K-03 runs, so a consolidated run would have been
+  # ceremony with zero marginal detection — the J-05 outcome, which the
+  # adversarial review made me disclose. Auditing for what was NOT covered
+  # instead turned up a genuine gap: TWO independent gates exist — K-01's
+  # module-level `count` on access.enabled and K-03's internal `count` on
+  # conditionalAccess.enabled — and no fixture pinned which one wins when they
+  # disagree. The level gate must, or a disabled access level could still
+  # create the repo's highest-blast-radius resource.
+  command = plan
+
+  variables {
+    input_file = "tests/data/ca-on-access-off.yaml"
+  }
+
+  assert {
+    condition = output.rbac_assignment_ids == null && output.ca_policy_id == null
+    # NOTE (review finding 5): these two clauses are NOT independently
+    # falsifiable — both outputs are gated by the same module `count`, so any
+    # gate leak moves them together. The session rule is "check every clause
+    # individually"; this assertion cannot satisfy it by construction, which is
+    # stated here rather than left implied.
+    error_message = "access.enabled=false must suppress the whole level, including a conditionalAccess block that is itself enabled (K-01 gate beats the K-03 sub-feature gate)"
+  }
+
+  # + the same expected /28 advisory as every other valid.yaml-derived fixture.
   expect_failures = [check.aks_apiserver_subnet_size]
 }
 

@@ -88,6 +88,10 @@ output "rbac_assignment_ids" {
   value = try(module.access[0].rbac_assignment_ids, null)
 }
 
+output "ca_policy_id" {
+  value = try(module.access[0].ca_policy_id, null)
+}
+
 output "resolver_id" {
   value = try(module.remote_dns[0].resolver_id, null)
 }

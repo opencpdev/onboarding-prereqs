@@ -471,3 +471,114 @@ run "module_rejects_ca_missing_policy_name_only" {
 
   expect_failures = [azuread_conditional_access_policy.this]
 }
+
+run "outputs_expose_real_rbac_ids_and_ca_policy_id" {
+  # K-04: written BEFORE the real outputs exist — expected red first. Replaces
+  # the "MOCK-rbac_assignment_id" literal that has stood since A-03. PRD §8.6
+  # Exports: "RBAC assignment ids; CA policy id (if created)".
+  #
+  # rbac_assignment_ids is a LIST (matching its plural name and the MOCK shape
+  # the root output already consumes), ordered by the content key.
+  #
+  # NOTE: the `sort()` in the output is REDUNDANT — Terraform's `keys()` already
+  # returns keys in lexical order, so removing it is an equivalent mutant, not a
+  # coverage gap. It stays as belt-and-braces. (An earlier version of this
+  # comment claimed sort() was what made the ordering deterministic and that
+  # "unordered map iteration would churn the report output"; both are false for
+  # HCL.)
+  #
+  # apply + override_resource because resource ids are computed and unknown at
+  # plan time even under mock_provider (same H-03/I-12 chained-id situation),
+  # and these assertions check EXACT ids rather than merely non-null — the
+  # I-12 lesson that a `!= null` output assertion stays trivially true under a
+  # real wiring bug.
+  command = apply
+
+  override_resource {
+    target = azurerm_role_assignment.aks_rbac["Azure Kubernetes Service RBAC Cluster Admin|55555555-aaaa-bbbb-cccc-666666666666"]
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-k04-rg/providers/Microsoft.ContainerService/managedClusters/opencp-k04-aks/providers/Microsoft.Authorization/roleAssignments/aaaaaaaa-0000-0000-0000-000000000001"
+    }
+  }
+
+  override_resource {
+    target = azurerm_role_assignment.aks_rbac["Azure Kubernetes Service RBAC Reader|77777777-aaaa-bbbb-cccc-888888888888"]
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-k04-rg/providers/Microsoft.ContainerService/managedClusters/opencp-k04-aks/providers/Microsoft.Authorization/roleAssignments/aaaaaaaa-0000-0000-0000-000000000002"
+    }
+  }
+
+  override_resource {
+    target = azuread_conditional_access_policy.this[0]
+    values = {
+      id = "cccccccc-0000-0000-0000-000000000003"
+    }
+  }
+
+  module {
+    source = "./modules/access"
+  }
+
+  variables {
+    cluster_id                       = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-k04-rg/providers/Microsoft.ContainerService/managedClusters/opencp-k04-aks"
+    conditional_access_enabled       = true
+    conditional_access_policy_name   = "opencp-k04-policy"
+    conditional_access_group_id      = "11111111-aaaa-bbbb-cccc-222222222222"
+    conditional_access_target_app_id = "33333333-aaaa-bbbb-cccc-444444444444"
+    aks_rbac_role_assignments = [
+      {
+        role            = "Azure Kubernetes Service RBAC Cluster Admin"
+        group_object_id = "55555555-aaaa-bbbb-cccc-666666666666"
+      },
+      {
+        role            = "Azure Kubernetes Service RBAC Reader"
+        group_object_id = "77777777-aaaa-bbbb-cccc-888888888888"
+      },
+    ]
+  }
+
+  assert {
+    condition     = length(output.rbac_assignment_ids) == 2
+    error_message = "rbac_assignment_ids must expose one id per created role assignment"
+  }
+
+  assert {
+    condition = output.rbac_assignment_ids == [
+      "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-k04-rg/providers/Microsoft.ContainerService/managedClusters/opencp-k04-aks/providers/Microsoft.Authorization/roleAssignments/aaaaaaaa-0000-0000-0000-000000000001",
+      "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-k04-rg/providers/Microsoft.ContainerService/managedClusters/opencp-k04-aks/providers/Microsoft.Authorization/roleAssignments/aaaaaaaa-0000-0000-0000-000000000002",
+    ]
+    error_message = "rbac_assignment_ids must be the REAL resource ids, in deterministic content-key order (Cluster Admin before Reader), not MOCK literals"
+  }
+
+  assert {
+    condition     = output.ca_policy_id == "cccccccc-0000-0000-0000-000000000003"
+    error_message = "ca_policy_id must be the real azuread_conditional_access_policy id"
+  }
+}
+
+run "ca_policy_id_is_null_when_no_policy_is_created" {
+  # K-04: PRD §8.6 says "CA policy id (**if created**)". With CA off the output
+  # must be null rather than erroring on an empty count index — the same
+  # soft-absence shape as I-04's apiServerSubnet and I-09's oms_agent.
+  command = plan
+
+  module {
+    source = "./modules/access"
+  }
+
+  variables {
+    cluster_id                 = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-k04-rg/providers/Microsoft.ContainerService/managedClusters/opencp-k04-aks"
+    aks_rbac_role_assignments  = []
+    conditional_access_enabled = false
+  }
+
+  assert {
+    condition     = output.ca_policy_id == null
+    error_message = "ca_policy_id must be null when no policy is created, not an error"
+  }
+
+  assert {
+    condition     = output.rbac_assignment_ids == []
+    error_message = "rbac_assignment_ids must be an empty list when no assignments exist, not null or a MOCK literal"
+  }
+}
