@@ -692,9 +692,38 @@ run "dnsresolver_enabled_produces_real_outputs" {
   # four aks booleans) precisely so that a root passthrough which is HARDCODED
   # or silently DROPPED is detectable — neither is catchable against fixtures
   # that all share the conventional values. Do not "normalise" it back.
-  # remote_dns's outputs are literal MOCK strings (modules/remote_dns/
-  # outputs.tf), not computed provider ids, so plan-only is enough — no
-  # apply/override_resource needed for this one.
+  # remote_dns's two EXPORTS are literal MOCK strings (modules/remote_dns/
+  # outputs.tf), so the null/non-null checks below are plan-safe on their own.
+  #
+  # L-02: the added `wiring.vnet_id == module.network[0].vnet_id` clause compares
+  # two COMPUTED attributes, which plain plan cannot evaluate. It first shipped
+  # relying on an earlier `command = apply` run in this file having populated
+  # state — an R-26/R-27 ordering dependency documented only in a comment. Review
+  # rightly preferred a mechanical guarantee over a comment, and an
+  # `override_resource ... override_during = plan` on the VNet was tried. It was
+  # REMOVED again after measurement, because it did not do the job and quietly
+  # made things worse:
+  #   - in situ it is INERT — deleting the whole override block leaves the suite
+  #     116/116, so the compared value still comes from the earlier apply run;
+  #   - in an ISOLATED file the override does supply the id, but then
+  #     `module.network[0].vnet_id` IS exactly the override literal, so
+  #     hardcoding main.tf's passthrough to that literal PASSES. It converted an
+  #     ordering error into a silently weaker assertion.
+  # `command = apply` without an override is not an alternative either: azurerm's
+  # ARM-id parser rejects mock_provider's generated vnet id at
+  # modules/remote_dns/main.tf ("Segment 0 - not found").
+  #
+  # So the honest statement is the one the tree actually supports: this clause
+  # depends on an earlier `command = apply` run in THIS file having populated
+  # state. Two apply runs precede it, so which one supplies the value is not
+  # proven — but `all_levels_enabled_produces_real_outputs` is the FIRST, at the
+  # top of the file, which is what makes the directive below sufficient. Do not move this run above it, and do not
+  # assume the clause survives a file split — the failure mode is a LOUD
+  # "Unknown condition value" error, never a silent pass.
+  #
+  # Load-bearing note: `vnet_id`'s coverage does NOT rest on this clause.
+  # `mutation_sweep --module remote_dns` proves it one-sidedly (4/4), and
+  # mutating the passthrough to a different legal ARM id is CAUGHT here.
   command = plan
 
   variables {
@@ -704,6 +733,21 @@ run "dnsresolver_enabled_produces_real_outputs" {
   assert {
     condition     = output.resolver_id != null && output.inbound_private_ip != null
     error_message = "dnsResolver.enabled=true must produce real remote_dns outputs"
+  }
+
+  # L-02: remote_dns's four root passthroughs, asserted through the module's
+  # `wiring` output (R-10/R-29 — a root test cannot read a module's internal
+  # resource attributes). This fixture is the R-01 discriminator, so its
+  # resourceGroup and location are deliberately NOT the conventional values: a
+  # hardcoded or dropped passthrough fails here.
+  assert {
+    condition = (
+      module.remote_dns[0].wiring.resolver_name == "opencp-dev-dnsres-resolver" &&
+      module.remote_dns[0].wiring.resource_group_name == "opencp-dev-dnsres-rg" &&
+      module.remote_dns[0].wiring.location == "eastus2" &&
+      module.remote_dns[0].wiring.vnet_id == module.network[0].vnet_id
+    )
+    error_message = "remote_dns wiring (resolver name/rg/location + the VNet it is linked to) must come from the configured values in main.tf"
   }
 
   # J-02, R-01 lesson applied at the ROOT boundary (self-caught while verifying
@@ -862,5 +906,43 @@ run "aks_addon_booleans_are_read_from_their_OWN_config_key" {
   }
 
   # + the same expected /28 advisory as every other valid.yaml-derived fixture.
+  expect_failures = [check.aks_apiserver_subnet_size]
+}
+
+run "remote_dns_disabled_while_five_other_levels_are_on" {
+  # L-01, added after adversarial review proved the guard was NOT falsifiable.
+  # Measured before this run existed: replacing the remote_dns guard with
+  # `count = try(local.bastion.enabled, false) ? 1 : 0` left the entire suite
+  # 115/115 green. The only oracle was
+  # `all_levels_disabled_produces_null_outputs_everywhere`, where EVERY level is
+  # off — so it cannot distinguish which key the guard reads, and `count = 1`
+  # was caught only by a plan CRASH (network is off there too, so
+  # virtual_network_id goes missing), which proves nothing about wiring.
+  #
+  # Operator impact of the bug this closes: someone with `bastion.enabled: true`
+  # and `dnsResolver.enabled: false` would silently get a Private DNS Resolver —
+  # and, once L-03 lands, an inbound endpoint occupying the reserved
+  # `...-resolver-inbound` subnet they never asked to fill.
+  #
+  # Shape mirrors tests/egress_dispatch.tftest.hcl's
+  # `egress_disabled_produces_no_egress_outputs`, the established precedent for
+  # "this level off while the others are on". valid.yaml is exactly that input:
+  # dnsResolver.enabled=false with network/identity/aks/bastion/access all true.
+  # Note egress is ALSO false there, which is why this run is named "five other
+  # levels" and not "every other level" — the earlier name overstated it.
+  # Plan-only is enough — outputs.tf's `try(module.remote_dns[0]...)` wrapper
+  # resolves to a definite null at count=0, not a computed value.
+  command = plan
+
+  variables {
+    input_file = "tests/data/valid.yaml"
+  }
+
+  assert {
+    condition     = output.resolver_id == null && output.inbound_private_ip == null
+    error_message = "dnsResolver.enabled=false must produce no remote_dns outputs even when every other level is enabled — the guard must read dnsResolver.enabled, not some other level's flag"
+  }
+
+  # + the same expected /28 advisory as every other valid.yaml-derived run.
   expect_failures = [check.aks_apiserver_subnet_size]
 }

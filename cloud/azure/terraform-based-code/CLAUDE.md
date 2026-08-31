@@ -95,11 +95,14 @@ audit missed — tracked as R-22..R-25. Total action items: 14 at that point (no
 See R-06's row in the backlog tracker for the full finding.
 
 **Gate — do not resume the main Tracker (currently Epic L at L-01) until this line says Done:**
-Status: **Done** (20/20 action items Done as of 2026-08-30 — R-31 closed the root-passthrough falsifiability residue: the mutation sweep went from a measured `COVERAGE: 44/68` to `64/68` with 0 GREEN and 0 INVALID (both figures are printed by the tool; reproduced independently by reviewers), the remaining 4 being multi-line `list(object)`/`map` args that cannot be mutated in place and now carry a verified `COVERED_ELSEWHERE` citation naming the run that asserts each. One real operator-facing bug was found and fixed on the way: the three AKS addon/autoscaler booleans were only proven in the ON direction, so `main.tf` ignoring `input.yaml` and always enabling monitoring or autoscaling passed the entire suite. A later adversarial review then found the first fix incomplete for the same underlying reason — all three axes set to one value proves each is READ but not that it is read from its OWN key, and two wrong-key mutations stayed green — closed with a second fixture so all six wrong-key pairings fail. Epic-A-I-fixes is fully closed; `/next` may resume the main Tracker at Epic L.)
+Status: **Done** (20/20 action items Done as of 2026-08-30 — R-31 closed the root-passthrough falsifiability residue: the mutation sweep went from a measured `COVERAGE: 44/68` to `64/68` (as measured at R-31, PRE-Epic-L; Epic L's first passthroughs took the tree to 72 args, so re-derive before quoting) with 0 GREEN and 0 INVALID (both figures are printed by the tool; reproduced independently by reviewers), the remaining 4 being multi-line `list(object)`/`map` args that cannot be mutated in place and now carry a verified `COVERED_ELSEWHERE` citation naming the run that asserts each. One real operator-facing bug was found and fixed on the way: the three AKS addon/autoscaler booleans were only proven in the ON direction, so `main.tf` ignoring `input.yaml` and always enabling monitoring or autoscaling passed the entire suite. A later adversarial review then found the first fix incomplete for the same underlying reason — all three axes set to one value proves each is READ but not that it is read from its OWN key, and two wrong-key mutations stayed green — closed with a second fixture so all six wrong-key pairings fail. Epic-A-I-fixes is fully closed; `/next` may resume the main Tracker at Epic L.)
 
 Prior history of this gate (RETIRED — superseded by the Status line above; kept
-for the reasoning, not for its figures, most of which are now stale — its `68`
-is still current): R-30 (the
+for the reasoning, and for the two of its figures that are still current: its
+`68` went stale when Epic L's first passthroughs took the tree to 72 args, but
+its `4` not-testable and `0` no-donor both still hold — re-derived from
+`mutation_sweep.py --list`. An earlier version of this line said ALL its
+figures were stale, which traded a stale number for a false sentence): R-30 (the
 mechanism fixes) is Done, but running the tool it delivered produced a measured
 result that opened R-31 — a substantial fraction of the 68 root passthroughs
 were not proven falsifiable, some aborting as INVALID (a donor value is
@@ -107,7 +110,7 @@ type-legal but not always value-legal), some equivalent mutants, and 12 unable
 to be paired at all. That paragraph also said "the exact figure is deliberately
 not quoted here", warned that R-31 BLOCKED Epic L, and asked for an operator
 decision. All four of those statements are now false: the figure IS quoted above
-(44/68 -> 64/68), the not-testable residue is 4 and not 12 — and
+(44/68 -> 64/68 as measured at R-31, pre-Epic-L), the not-testable residue is 4 and not 12 — and
 of those, ZERO are unpairable: `--list` reports 0 no-donor args, the 4 being
 multi-line RHS that cannot be mutated in place at all — R-31 is Done and
 blocks nothing, and no operator decision is outstanding. The lesson the

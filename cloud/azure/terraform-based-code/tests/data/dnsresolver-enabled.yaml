@@ -142,9 +142,11 @@ aks:
 # root passthrough which is HARDCODED or silently DROPPED is detectable —
 # neither is catchable against fixtures that all share the conventional values.
 # Currently distinct here: config.location, config.resourceGroup,
-# identity.controlPlaneUami, identity.kubeletUami, aks.dnsPrefix, four aks
+# identity.controlPlaneUami, identity.kubeletUami, aks.dnsPrefix, the four aks
 # booleans (enableAzureRbac / disableLocalAccounts / enableOidcIssuer /
-# enableWorkloadIdentity), and bastion name / publicIp / sku / enableTunneling.
+# enableWorkloadIdentity), bastion name / publicIp / sku / enableTunneling, and
+# dnsResolver.name (added at L-02, after review measured that a root hardcode to
+# the conventional resolver name survived the entire suite).
 #
 # It therefore INTENTIONALLY contradicts the CLAUDE.md/PRD hard rules for a real
 # deployment. It is a wiring-proof fixture, never a template. **Do not
@@ -175,6 +177,12 @@ access:
 # ---- LEVEL: remote DNS (OPTIONAL; only for off-VNet clients) ----------------
 dnsResolver:
   enabled: true   # R-07 POSITIVE FIXTURE: dnsResolver enabled, to exercise the remote_dns module's root dispatch
-  name: opencp-dev-dnsresolver
+  # R-01/L-02: DISTINCT from the conventional `opencp-dev-dnsresolver`. Derived,
+  # not estimated: of the 51 fixtures in tests/data, 49 carry that conventional
+  # value and minimal.yaml omits `dnsResolver.name` entirely, leaving this one as
+  # the sole distinct value. Adversarial review MEASURED that hardcoding main.tf's
+  # resolver_name to the conventional string left the whole suite green — the same
+  # trap already fixed for bastion.publicIp, and the reason this fixture exists.
+  name: opencp-dev-dnsres-resolver
   inboundEndpointName: opencp-dev-dnsresolver-inbound
   inboundSubnet: opencp-dev-snet-dns-private-resolver-inbound

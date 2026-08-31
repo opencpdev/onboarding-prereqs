@@ -24,8 +24,11 @@ module "network" {
   vnet_name             = try(local.network.vnet.name, null)
   vnet_address_prefixes = try(local.network.vnet.addressPrefixes, null)
   # R-31: multi-line RHS — tests/mutation_sweep.py cannot mutate this in place
-  # without writing broken HCL, so it is not counted among the 64 PROVEN CAUGHT
-  # of 68 (it IS in the denominator — 68 is every arg).
+  # without writing broken HCL, so it is not among the args the sweep can prove
+  # (it IS in the denominator — the sweep counts every arg). No figures are
+  # quoted here on purpose: L-02 added four passthroughs, which made the figures
+  # recorded at R-31 stale on the day it landed. Read the current numbers off
+  # `mutation_sweep.py --list` and its post-run COVERAGE line.
   # Its coverage lives in root_dispatch.all_levels_enabled_produces_real_outputs
   # (wiring.subnet_prefixes / subnet_delegations + the subnet SET check), and is
   # recorded in mutation_sweep.COVERED_ELSEWHERE so the sweep prints the citation
@@ -49,8 +52,9 @@ module "identity" {
   control_plane_uami_name = try(local.identity.controlPlaneUami, null)
   kubelet_uami_name       = try(local.identity.kubeletUami, null)
   vnet_id                 = try(module.network[0].vnet_id, null)
-  # R-31: multi-line RHS — not sweep-mutable in place, so not among
-  # the 64 PROVEN CAUGHT of 68 (it is still in the denominator).
+  # R-31: multi-line RHS — not sweep-mutable in place, so not among the args the
+  # sweep can prove (still in its denominator). Figures deliberately not quoted
+  # here; read them off the tool.
   # Covered by root_dispatch.all_levels_enabled_produces_real_outputs
   # (wiring.role_assignment_roles["0"], wiring.role_assignment_scopes["0"] and
   # wiring.role_assignment_principal_ids["0"] — all three spelled out, because the
@@ -78,8 +82,9 @@ module "egress" {
   firewall_name           = try(local.egress.firewallName, null)
   firewall_subnet_id      = try(module.network[0].subnet_ids["AzureFirewallSubnet"], null)
   route_table_name        = try(local.egress.routeTable, null)
-  # R-31: multi-line RHS — not sweep-mutable in place, so not among
-  # the 64 PROVEN CAUGHT of 68 (it is still in the denominator).
+  # R-31: multi-line RHS — not sweep-mutable in place, so not among the args the
+  # sweep can prove (still in its denominator). Figures deliberately not quoted
+  # here; read them off the tool.
   # Covered by root_egress_dispatch.egress_enabled_wiring_resolves_to_real_network_subnet_ids,
   # which asserts each key against its OWN module.network subnet id (that per-key
   # form, not a bulk check, is what proves the for-map unswapped); cited in
@@ -183,8 +188,9 @@ module "access" {
   depends_on = [terraform_data.validation, terraform_data.naming]
 
   cluster_id = try(module.aks[0].cluster_id, null)
-  # R-31: multi-line RHS — not sweep-mutable in place, so not among
-  # the 64 PROVEN CAUGHT of 68 (it is still in the denominator).
+  # R-31: multi-line RHS — not sweep-mutable in place, so not among the args the
+  # sweep can prove (still in its denominator). Figures deliberately not quoted
+  # here; read them off the tool.
   # Covered by root_egress_dispatch.egress_enabled_wiring_resolves_to_real_network_subnet_ids
   # — specifically its `wiring.roles[...]` / `wiring.principal_ids[...]` asserts,
   # which are the direct evidence for THIS arg. (An earlier version of this note
@@ -228,7 +234,28 @@ module "access" {
 }
 
 module "remote_dns" {
-  source     = "./modules/remote_dns"
+  source = "./modules/remote_dns"
+  # L-01: the level's guard. Same decision as H-01/egress, J-01/bastion and
+  # K-01/access — `count` on the module CALL, not inside the module — so
+  # "disabled => no resources" is a ROOT property, asserted by TWO runs in
+  # tests/root_dispatch.tftest.hcl (every level off; and this level off with the
+  # other five ON), never in tests/remote_dns.tftest.hcl.
+  #
+  # Disclosed residue: the `try(..., false)` DEFAULT is not falsifiable —
+  # mutating it to `true` leaves the suite green. Classified, as R-30 requires:
+  # an equivalent mutant today, because all 51 fixtures author
+  # `dnsResolver.enabled` explicitly and `cue vet` rejects its omission
+  # ("incomplete value bool"). It becomes REACHABLE, and then untested, if
+  # DL-16's lifecycle-only authoring (inputs/schema.cue:18-20, the block that names DL-16) is ever
+  # supported — see the note on tracker-status.md's M-12 row.
   count      = try(local.dns_resolver.enabled, false) ? 1 : 0
   depends_on = [terraform_data.validation, terraform_data.naming]
+
+  resource_group_name = local.config.resourceGroup
+  location            = local.config.location
+  resolver_name       = try(local.dns_resolver.name, null)
+  # PRD §8.7 "linked to the vnet". Reaches the resolver as the required
+  # `virtual_network_id`; the `try(...)` mirrors every other cross-module id
+  # here, since module.network is itself count-gated.
+  vnet_id = try(module.network[0].vnet_id, null)
 }

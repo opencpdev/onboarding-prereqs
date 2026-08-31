@@ -226,6 +226,14 @@ DONOR_OVERRIDES = {
     ("identity", "vnet_id"): [
         '"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet-r31"'],
     ("network", "vnet_address_prefixes"): ['["10.68.18.0/24", "10.68.19.0/24", "10.68.20.0/24"]'],
+    # L-02: `vnet_id` reaches `azurerm_private_dns_resolver.virtual_network_id`,
+    # which azurerm parses as an ARM id, so none of its same-typed siblings
+    # (rg / location / resolver_name — all plain strings) is value-legal and the
+    # sweep reported INVALID. A legal id differing only in the VNet segment is
+    # CAUGHT by an assertion; verified by hand before adding this entry, since an
+    # override that is merely type-legal reproduces Trap 1 rather than fixing it.
+    ("remote_dns", "vnet_id"): [
+        '"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-dnsres-rg/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet-l02"'],
 }
 
 # R-31. Args this tool structurally CANNOT mutate — their RHS is a multi-line
