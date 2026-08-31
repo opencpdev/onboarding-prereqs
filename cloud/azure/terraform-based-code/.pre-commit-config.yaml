@@ -12,7 +12,12 @@
 # every hook is scoped to this track's subtree (see top-level `files`). This
 # config references only the Terraform track — it stays decoupled from Pulumi.
 #
-# Enable:  pre-commit install
+# Enable:  pre-commit install -c cloud/azure/terraform-based-code/.pre-commit-config.yaml
+#          (run from the REPO ROOT; the `-c` is REQUIRED — this config is not at the
+#          repo root, so a plain `pre-commit install` bakes in a path that does not
+#          exist and then blocks EVERY commit. `tflint` must also be on PATH or the
+#          terraform_tflint hook exits 127 and likewise blocks every commit. Both were
+#          found the first time the hook was actually exercised end-to-end.)
 # Run now: pre-commit run --all-files -c cloud/azure/terraform-based-code/.pre-commit-config.yaml
 # The dev container already provides terraform, tflint, cue, opa, yamllint.
 # Hook `rev`s are pinned; bump as needed (same policy as the Dockerfile).
@@ -65,8 +70,23 @@ repos:
       # `state` was left an unconstrained passthrough while an enforcing value
       # passed every gate silently. No other gate reads comments; this one does.
       - id: check-refs
-        name: check_refs — comments must not cite checks/runs/fixtures that don't exist
+        name: check_refs — comments must not cite checks/runs/fixtures that don't exist; markdown tables must keep their header's cell count
         language: system
         pass_filenames: false
-        entry: bash -c 'cd cloud/azure/terraform-based-code && python3 tests/check_refs.py'
-        files: ^cloud/azure/terraform-based-code/(.*\.(tf|tftest\.hcl)|tests/data/.*\.ya?ml)$
+        # --selftest first: the arity guard shipped several commit-blocking false
+        # positives before its regression cases were committed — each found by
+        # seeding, never by reasoning — so the cases run on every commit rather
+        # than living in a throwaway script. Its output is captured and printed on
+        # failure: `>/dev/null` made a regression block the commit silently, which
+        # defeats the point of committing the cases. The count is deliberately not
+        # quoted; it was re-numbered twice.
+        entry: bash -c 'cd cloud/azure/terraform-based-code && { out=$(python3 tests/check_refs.py --selftest) || { printf "%s\\n" "$out"; exit 1; }; } && python3 tests/check_refs.py'
+        # R-31: `.md` included because check_refs now also verifies markdown TABLE
+        # ARITY — an unescaped `|` in a cell silently splits the row. A DATA row
+        # with the wrong count still renders, with cells dropped or shifted, which
+        # is why the two instances in this repo's own records went unnoticed.
+        # `tests/.*\.py` included so an edit to check_refs.py itself re-fires the
+        # hook — previously it did not, which mattered once the hook began running
+        # this script's own --selftest. That was disclosed as an open item in R-31's
+        # row; it is closed here because the selftest made it load-bearing.
+        files: ^cloud/azure/terraform-based-code/(.*\.(tf|tftest\.hcl|md)|tests/.*\.py|tests/data/.*\.ya?ml)$

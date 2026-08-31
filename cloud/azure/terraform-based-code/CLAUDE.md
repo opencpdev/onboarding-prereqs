@@ -50,14 +50,24 @@ Produce `end-user-guide.md` at this project root (Tracker N-09, AC-10) — a pla
 - Lifecycle is intent-driven: `lifecycle.{create,delete}` → module `count`; `enabled` is sugar for `create`. `enabled:false` retains (`removed{}` block) — only `delete:true` destroys. — do not forget to do test-driven-development wherever appropriate and necessary. Also, wherever required/appropriate/necessary, use mock data to do test-driven-development.
 - **Per-item human-in-loop**: `execution.humanInteraction:true` → `scripts/approve.sh` prompts per change; CI sets false; destroys need `confirmDestroy:true` (PRD §10 U6–U8). — do not forget to do test-driven-development wherever appropriate and necessary. Also, wherever required/appropriate/necessary, use mock data to do test-driven-development.
 - **TDD** with the finalized toolchain (PRD §14): native `terraform test` (`mock_provider`) + Terratest (integration) + `fmt`/`validate`/`tflint`; **OPA/Rego** policies over `terraform show -json`; **CUE** (`cue vet`) + **yamllint** validate `input.yaml`. Write the failing test first, then implement. `task lint validate test policy` must pass before `up`. Treat PRD §8 provider mappings as *intended* — pin `azurerm`/`azuread`/`azapi` versions and verify (PRD R-3). — do not forget to do test-driven-development wherever appropriate and necessary. Also, wherever required/appropriate/necessary, use mock data to do test-driven-development.
-- **pre-commit** (`.pre-commit-config.yaml` here): run `pre-commit install` once; on each commit it runs the offline slice (hygiene + yamllint + `terraform_fmt`/tflint + `cue vet` + `opa check` + `check_refs`). It's scoped to this folder and stays decoupled from the Pulumi track. — do not forget to do test-driven-development wherever appropriate and necessary. Also, wherever required/appropriate/necessary, use mock data to do test-driven-development.
+- **pre-commit** (`.pre-commit-config.yaml` here): run
+  `pre-commit install -c cloud/azure/terraform-based-code/.pre-commit-config.yaml`
+  once, **from the repo root**. The `-c` is REQUIRED and was missing from this
+  instruction until it was first exercised end-to-end (2026-08-30): this config
+  is not at the repo root, so a plain `pre-commit install` bakes
+  `--config=.pre-commit-config.yaml` into the hook and then **blocks every
+  commit** with "No .pre-commit-config.yaml file was found".
+  **`tflint` must be on PATH** — the `terraform_tflint` hook exits 127 without
+  it and likewise blocks every commit. Both were found the first time anyone
+  actually ran the hook; the instruction had never been tested.
+  Once installed it runs; on each commit it runs the offline slice (hygiene + yamllint + `terraform_fmt`/tflint + `cue vet` + `opa check` + `check_refs`). It's scoped to this folder and stays decoupled from the Pulumi track. — do not forget to do test-driven-development wherever appropriate and necessary. Also, wherever required/appropriate/necessary, use mock data to do test-driven-development.
 - No secrets in git; state lives in the backend; commit `.terraform.lock.hcl`. — do not forget to do test-driven-development wherever appropriate and necessary. Also, wherever required/appropriate/necessary, use mock data to do test-driven-development.
 - **Verification discipline (R-30 — derived from the same three defect classes recurring across I-13, J-02, J-03, K-02 and K-04). These are HARD rules, not guidance:**
   - **Derive the mutation list from the DIFF, never from memory.** Run `python3 tests/new_surface.py` before calling any item done: it prints every root passthrough, module attribute, module output, **wiring-output key**, **module variable**, **variable default**, resource, **data source**, precondition, `validation {}` and `check {}` the item ADDED. (If you change `SURFACE` in that script, re-derive this list rather than assuming it still matches.) Each one must be mutated and proven caught. Every one of the five misses above was a newly-added thing the author forgot was new.
   - **A surviving mutation is a QUESTION with three answers, not a verdict.** (1) a real coverage gap; (2) an **equivalent mutant** — the change didn't alter the value, so there is nothing to fix and it must NOT be recorded as "tested"; (3) **harness masking** — `terraform test` shares one state per file, so an earlier apply run can hide a later one's breakage; re-run that run in isolation. Decide which before writing anything into the record. Recording the wrong one produced both a false "untested" claim and a near-miss deletion of load-bearing overrides.
   - **Fixture distinctness is per-axis, not per-file.** A value must be distinct **on the axis under test** from **every fixture that reaches the same code path** — not merely "distinct from `valid.yaml`". Once a second fixture reaches a path, hardcoding to *its* values becomes undetectable.
-  - **Comments and tracker rows are CLAIMS, held to the same standard as code.** Any numeric or enumerative claim ("ten blocks", "17/17 caught", "the only fixture") must be **derived, not estimated**. When correcting a false claim, **grep for it** — the same sentence is usually copy-pasted across code, tests and the tracker. `tests/check_refs.py` (wired into pre-commit) fails on any comment citing a `check`/`run`/fixture that does not exist; it cannot verify counts, so those are on you and the reviewer.
-  - **`python3 tests/mutation_sweep.py`** tests each root→module passthrough by mutating it ONE-SIDEDLY with a donor value borrowed from a same-typed sibling, so a CAUGHT verdict credits exactly that arg (an earlier swap-based version was unsound: a failing swap credits both args when it proves only one). Run it whenever `main.tf`'s module blocks change. **It does NOT prove all of them** — some args have no same-typed donor and some mutations abort the plan instead of failing an assertion. Read its `NOT TESTABLE` list and its post-run `COVERAGE:` line; a donor value is type-legal but **not always value-legal**. Treat PROVEN CAUGHT as the only evidence, and treat GREEN as a question with three possible causes, never as "equivalent mutant".
+  - **Comments and tracker rows are CLAIMS, held to the same standard as code.** Any numeric or enumerative claim ("ten blocks", "17/17 caught", "the only fixture") must be **derived, not estimated**. When correcting a false claim, **grep for it** — the same sentence is usually copy-pasted across code, tests and the tracker. `tests/check_refs.py` (wired into pre-commit) fails on any comment citing a `check`/`run`/fixture that does not exist, AND on any markdown table row in a TRACKED `.md` whose cell count disagrees with its table header — an unescaped pipe inside a cell silently splits the row. Only a header/delimiter mismatch stops GFM recognising the table at all; a DATA row with the wrong count still RENDERS, with cells dropped or shifted — which is precisely why the two instances in this repo's own records went unnoticed through repeated review, and why nothing but a checker will catch the next one. Write a literal pipe as `\|`. It reads only git-TRACKED markdown on purpose, so a stray table in the gitignored `claude-chat-memory.md` can never block a commit you have no legal way to fix. It still cannot verify COUNTS, so those remain on you and the reviewer.
+  - **`python3 tests/mutation_sweep.py`** tests each root→module passthrough by mutating it ONE-SIDEDLY with a donor value borrowed from a same-typed sibling, so a CAUGHT verdict credits exactly that arg (an earlier swap-based version was unsound: a failing swap credits both args when it proves only one). Run it whenever `main.tf`'s module blocks change. **It does NOT prove all of them** — some args have no same-typed donor and some mutations abort the plan instead of failing an assertion. Read its `NOT TESTABLE` list and its post-run `COVERAGE:` line; a donor value is type-legal but **not always value-legal**. Two hand-maintained tables in that file carry the residue and MUST be kept current when `main.tf`'s module blocks change: `DONOR_OVERRIDES`, a curated legal-and-different value for each arg the automatic donor search cannot serve (every entry must be legal, so the plan runs and an assertion can fire, and different from the arg's resolved value on AT LEAST ONE fixture the suite reaches — the sweep runs the whole suite, so differing on one reached path is enough, and a boolean override necessarily equals the value on some other path, as do several non-boolean entries. An entry that matches EVERYWHERE is an equivalent mutant and will read as a coverage gap; that is the mistake to avoid, not mere equality somewhere); and `COVERED_ELSEWHERE`, which names the run asserting each multi-line `list(object)`/`map` arg that cannot be mutated in place. As of R-31 the no-same-typed-donor category is measured at ZERO and the only NOT TESTABLE entries are those 4 multi-line args. Treat PROVEN CAUGHT as the only evidence, and treat GREEN as a question with three possible causes, never as "equivalent mutant".
 
 ## Session memory (`claude-chat-memory.md`) — REQUIRED, maintain continuously
 Maintain a `claude-chat-memory.md` file at this project root (HERE, in `terraform-based-code/`) as the **living transcript of this track's Claude Code conversation** — every operator prompt, in order, and the full substance of your response (what you found, decided, created, ran, and what you proposed next). Purpose: the operator can resume work on this track from any machine or in a brand-new session without re-explaining context.
@@ -74,29 +84,40 @@ surfaced 21 items total: 10 requiring action (one real functional/correctness
 bug in G-03; the rest missing regression-test coverage for implemented guards,
 plus a few optional/nice-to-have items) and 11 already closed (self-remediated,
 explicitly deferred to a later epic, or a content-free reviewer placeholder).
-Full report: `synthesis.md` (gitignored). Backlog tracker:
+Full report: `synthesis.md` (TRACKED and committed — `.gitignore`'s entry for it is commented out; this matters because `tests/check_refs.py` now checks tracked markdown). Backlog tracker:
 `reviewer-agent-first-synthesis-items-tracker.md`. Work it with
 `/next-backlog-v1-items`.
 
 **Scope grew mid-backlog (2026-08-26):** R-06's own re-verification work (rigorously
 mutation-testing every precondition in `validation.tf`, not just the ones the
 original audit flagged) surfaced 4 MORE genuinely-uncovered gaps the original
-audit missed — tracked as R-22..R-25. Total action items: 14 (not the original 10).
+audit missed — tracked as R-22..R-25. Total action items: 14 at that point (not the original 10) — STALE, and kept only as the record of that moment: the backlog later grew to **20** (R-01..R-10 and R-22..R-31, derived from the action table), all Done, as the gate line below states.
 See R-06's row in the backlog tracker for the full finding.
 
 **Gate — do not resume the main Tracker (currently Epic L at L-01) until this line says Done:**
-Status: **NOT Done — 19/20 action items Done; R-31 is open (opened 2026-08-30).**
-R-30 (the mechanism fixes) is Done. But running the tool it delivered produced
-a measured result that opened R-31: a substantial fraction of the 68 root
-passthroughs are NOT proven falsifiable — some abort as INVALID (a donor value is
-type-legal but not always value-legal), some are equivalent mutants and 12
-cannot be paired at all. **The exact figure is deliberately not quoted here:
-every number written into this gate so far was stale within its own commit.**
-Run `python3 tests/mutation_sweep.py` and read its COVERAGE line. Part of the unproven residue sits on the DL-4/R-5 UAMI surface that
-Epic-J/K-era records treat as covered. Work it with `/next-backlog-v1-items`.
-**Operator decision needed:** R-31 currently BLOCKS Epic L. If you would rather
-proceed to L-01 first, say so and this row will be marked non-gating.
-a 57-arg mutation sweep of `main.tf`'s root->module passthroughs found **30 of
+Status: **Done** (20/20 action items Done as of 2026-08-30 — R-31 closed the root-passthrough falsifiability residue: the mutation sweep went from a measured `COVERAGE: 44/68` to `64/68` with 0 GREEN and 0 INVALID (both figures are printed by the tool; reproduced independently by reviewers), the remaining 4 being multi-line `list(object)`/`map` args that cannot be mutated in place and now carry a verified `COVERED_ELSEWHERE` citation naming the run that asserts each. One real operator-facing bug was found and fixed on the way: the three AKS addon/autoscaler booleans were only proven in the ON direction, so `main.tf` ignoring `input.yaml` and always enabling monitoring or autoscaling passed the entire suite. A later adversarial review then found the first fix incomplete for the same underlying reason — all three axes set to one value proves each is READ but not that it is read from its OWN key, and two wrong-key mutations stayed green — closed with a second fixture so all six wrong-key pairings fail. Epic-A-I-fixes is fully closed; `/next` may resume the main Tracker at Epic L.)
+
+Prior history of this gate (RETIRED — superseded by the Status line above; kept
+for the reasoning, not for its figures, most of which are now stale — its `68`
+is still current): R-30 (the
+mechanism fixes) is Done, but running the tool it delivered produced a measured
+result that opened R-31 — a substantial fraction of the 68 root passthroughs
+were not proven falsifiable, some aborting as INVALID (a donor value is
+type-legal but not always value-legal), some equivalent mutants, and 12 unable
+to be paired at all. That paragraph also said "the exact figure is deliberately
+not quoted here", warned that R-31 BLOCKED Epic L, and asked for an operator
+decision. All four of those statements are now false: the figure IS quoted above
+(44/68 -> 64/68), the not-testable residue is 4 and not 12 — and
+of those, ZERO are unpairable: `--list` reports 0 no-donor args, the 4 being
+multi-line RHS that cannot be mutated in place at all — R-31 is Done and
+blocks nothing, and no operator decision is outstanding. The lesson the
+paragraph was trying to teach still holds and is why it is labelled rather than
+deleted — every number written into this gate went stale within its own commit,
+which is exactly what happened to it.
+
+Prior history of this gate (RETIRED — an earlier round of the same work; its
+closing line "Epic J may resume at J-03" is long stale, Epics J and K having
+since completed): a 57-arg mutation sweep of `main.tf`'s root->module passthroughs found **30 of
 57 silently accepted a wrong value** (aks 17, egress 5, network 4, identity 4)
 — each module's own tests hand-supply those values, so they prove the resource
 but never the WIRING. Closed all 30 with R-10-style `wiring` pass-through
@@ -114,7 +135,9 @@ Lesson: a mutation proves nothing unless it is both DIFFERENT from the real
 value and LEGAL enough to reach the assertion; and compound args need their
 SUB-FIELDS covered, not just the arg. Epic J may resume at J-03.
 
-Prior history of this gate: **Done** (17/17 action items Done as of 2026-08-26 — R-01 through R-10 and R-22 through R-28 all fixed and adversarial-review PASSed. This round included a genuine methodology audit chain: R-26 found `terraform test`'s skip-after-failure artifact had let several earlier "stayed green" claims go unverified; R-27, prompted by the operator directly after a background-agent trust concern, swept the whole suite for the broader class of that mistake (an isolation boundary too broad to prove anything) and found a real, previously-hidden bug in R-28 (`bad_podcidr_overlap_fails` was passing via an unrelated guard, never its claimed one) — fixed and mutation-test-proven. Epic-A-I-fixes is fully closed; `/next` may resume Epic I at I-03.).
+Prior history of this gate (RETIRED — an earlier closure of the same backlog;
+its closing directive "`/next` may resume Epic I at I-03" is long stale, Epic I
+and Epics J and K having since completed): **Done** (17/17 action items Done as of 2026-08-26 — R-01 through R-10 and R-22 through R-28 all fixed and adversarial-review PASSed. This round included a genuine methodology audit chain: R-26 found `terraform test`'s skip-after-failure artifact had let several earlier "stayed green" claims go unverified; R-27, prompted by the operator directly after a background-agent trust concern, swept the whole suite for the broader class of that mistake (an isolation boundary too broad to prove anything) and found a real, previously-hidden bug in R-28 (`bad_podcidr_overlap_fails` was passing via an unrelated guard, never its claimed one) — fixed and mutation-test-proven. Epic-A-I-fixes is fully closed; `/next` may resume Epic I at I-03.).
 
 ## Scope boundary
 Stay in this folder. **Do NOT** read from or write to `../pulumi-based-code/` or `../prd-and-tracker-files/pulumi/` — that is a separate, parallel session. The optional cross-tool comparison lives in `../prd-and-tracker-files/COMPARISON.md` and is not needed here.

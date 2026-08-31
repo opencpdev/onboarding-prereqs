@@ -778,3 +778,89 @@ run "dnsresolver_enabled_produces_real_outputs" {
   # the logAnalyticsWorkspaceId field and was never retrofitted with it).
   expect_failures = [check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
 }
+
+run "aks_addon_and_autoscaler_booleans_are_read_not_hardcoded_on" {
+  # R-31. The three root passthroughs `autoscaling_enabled`, `monitoring_enabled`
+  # and `azure_monitor_metrics_enabled` were only ever asserted `== true`, on
+  # valid.yaml. Proven by one-sided mutation of main.tf: hardcoding any of the
+  # three to `false` was CAUGHT, but hardcoding to `true` — i.e. IGNORING the
+  # operator's input.yaml and always enabling — left the whole suite green.
+  # Reading each of the three is not sufficient on its own: they are wired from
+  # three DIFFERENT config keys, so reading the WRONG one must fail too. Three
+  # axes over two values means one pair always collides inside any single
+  # fixture, so this is split across two — aks-addons-off.yaml (monitoring=false
+  # vs metrics=true) and aks-addons-mixed.yaml (autoscaler=true vs the other
+  # two false). All six wrong-key pairings are mutation-proven CAUGHT.
+  #
+  # `autoscaler.enabled` was the worse of the two cases: pre-change it was `true`
+  # in every fixture that carries the key (49 of 49, derived; now 50 of 51, this
+  # fixture being the sole false), so its off-path had no ROOT-LEVEL coverage. Scoped deliberately: the MODULE does cover the
+  # off-path, at aks.tftest.hcl's run
+  # `default_node_pool_autoscaling_disabled_nulls_min_max`.
+  #
+  # The module's OWN tests do cover the false direction — the run that sets
+  # `monitoring_enabled = false` is `monitor_metrics_toggles_independently_of_oms_agent`
+  # (NOT `oms_agent_absent_without_workspace_id`, which sets it TRUE; an earlier
+  # version of this comment cited that one, the K-03 imprecise-citation class,
+  # and check_refs.py cannot catch a bare run name without a convention suffix).
+  # But those runs hand-supply `variables {}` directly and so prove the RESOURCE,
+  # never main.tf's wiring — the exact gap the `wiring` outputs exist to close.
+  #
+  # Impact if left: an operator who sets `monitoring: false` to control cost or
+  # data residency would still get the oms_agent addon, and one who disables the
+  # autoscaler would still get an autoscaling node pool.
+  command = plan
+
+  variables {
+    input_file = "tests/data/aks-addons-off.yaml"
+  }
+
+  assert {
+    condition = (
+      module.aks[0].wiring.autoscaling_enabled == false &&
+      module.aks[0].wiring.monitoring_enabled == false &&
+      module.aks[0].wiring.azure_monitor_metrics_enabled == true
+    )
+    error_message = "aks.autoscaler.enabled / addons.monitoring / addons.azureMonitorMetrics must be READ from input.yaml — turning them off in config must turn them off on the cluster, not be overridden by a hardcoded `true` in main.tf"
+  }
+
+  # + the same expected /28 advisory as every other valid.yaml-derived fixture.
+  expect_failures = [check.aks_apiserver_subnet_size]
+}
+
+run "aks_addon_booleans_are_read_from_their_OWN_config_key" {
+  # R-31 review finding 1. Companion to
+  # `aks_addon_and_autoscaler_booleans_are_read_not_hardcoded_on`: that run
+  # proves each of the three booleans is READ rather than hardcoded, but with
+  # all three set to the same value it could not detect main.tf reading the
+  # WRONG one of the three keys. Measured at the time: pointing
+  # monitoring_enabled at `addons.azureMonitorMetrics`, or autoscaling_enabled
+  # at `addons.monitoring`, left the suite fully green.
+  #
+  # tests/data/aks-addons-mixed.yaml sets autoscaler=true with BOTH addons
+  # false, which separates the autoscaler axis from the other two; the
+  # monitoring-vs-metrics pair is separated in aks-addons-off.yaml. Between the
+  # two fixtures all six wrong-key pairings fail.
+  #
+  # This fixture keeps valid.yaml's addons.logAnalyticsWorkspaceId, which is
+  # load-bearing: wiring.monitoring_enabled reads oms_agent PRESENCE, and
+  # oms_agent is suppressed without a workspace (I-09), so a workspace-less
+  # fixture reports monitoring false whatever the config says.
+  command = plan
+
+  variables {
+    input_file = "tests/data/aks-addons-mixed.yaml"
+  }
+
+  assert {
+    condition = (
+      module.aks[0].wiring.autoscaling_enabled == true &&
+      module.aks[0].wiring.monitoring_enabled == false &&
+      module.aks[0].wiring.azure_monitor_metrics_enabled == false
+    )
+    error_message = "each of aks.autoscaler.enabled / addons.monitoring / addons.azureMonitorMetrics must be read from its OWN config key — reading a sibling key must fail here"
+  }
+
+  # + the same expected /28 advisory as every other valid.yaml-derived fixture.
+  expect_failures = [check.aks_apiserver_subnet_size]
+}

@@ -164,6 +164,104 @@ def _shape(rhs):
     return "literal"
 
 
+# R-31. Hand-curated donors, tried BEFORE the discovered pool.
+#
+# The discovered-donor search can only reuse values that already appear in some
+# other passthrough. For a format- or enum-constrained arg there frequently IS
+# no such value, and the sweep then reports INVALID — which means "no legal
+# donor was found", NOT "this arg is untested". Conflating those two overstates
+# a gap exactly as badly as Trap 1 overstates coverage.
+#
+# Each value below must satisfy BOTH properties, or it proves nothing:
+#   legal     — passes every validation{} and precondition on the path, so the
+#               plan runs and an assertion can actually fire;
+#   different — differs from the arg's resolved value on AT LEAST ONE fixture the
+#               suite reaches, so a passing suite is evidence and not an
+#               equivalent mutant. Not "differs everywhere": the sweep runs the
+#               WHOLE suite, so one reached path suffices, and a boolean override
+#               necessarily equals the value on some other path, as do several
+#               non-boolean entries. Deliberately not counted here: the last
+#               attempt to count them said four and the true figure was five.
+# Multiple candidates per arg: the loop keeps the best verdict and stops at the
+# first CAUGHT, so a candidate that turns out to be illegal costs one run.
+DONOR_OVERRIDES = {
+    ("access", "cluster_id"): [
+        '"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.ContainerService/managedClusters/opencp-dev-aks-r31"'],
+    ("access", "conditional_access_state"): ['"disabled"'],
+    ("access", "conditional_access_enabled"): ["false", "true"],
+    ("aks", "log_analytics_workspace_id"): [
+        '"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.OperationalInsights/workspaces/opencp-dev-law-r31"'],
+    ("aks", "network_plugin"): ['"kubenet"', '"none"'],
+    # `null` — flat Azure CNI instead of Overlay — is the donor MEASURED to be
+    # both legal and CAUGHT here. An earlier version of this comment also
+    # asserted "azurerm 4.81.0 accepts exactly one non-null value"; that is an
+    # unverified provider-schema claim (the R-3 probe could not run offline, and
+    # the JSON schema does not expose enum constraints anyway — they live in
+    # provider code), so it is not stated as fact. The donor stands on its
+    # measurement, not on that claim.
+    # The FIRST version of this entry was '"overlay"', the arg's own value: a
+    # no-op that scored GREEN and, taken at face value, would have been filed as
+    # a coverage gap. `"overlay"` is the arg's value on EVERY fixture, which is
+    # what made it an equivalent mutant; mere equality on SOME path is fine, and
+    # several entries below have it — both booleans, `conditional_access_state`,
+    # `outbound_type` (the egress-enabled path forces UDR) and `bastion.sku`
+    # (`"Premium"` on dnsresolver-enabled.yaml). Deliberately not counted: the
+    # previous version of this sentence said four and the true figure was five.
+    ("aks", "network_plugin_mode"): ["null"],
+    ("aks", "node_os_upgrade_channel"): ['"SecurityPatch"', '"None"', '"Unmanaged"'],
+    ("aks", "upgrade_channel"): ['"patch"', '"rapid"', '"none"'],
+    ("aks", "outbound_type"): ['"userDefinedRouting"', '"managedNATGateway"'],
+    ("aks", "dns_service_ip"): ['"172.24.0.11"'],
+    ("aks", "admin_group_object_ids"): ['["11111111-1111-1111-1111-111111111111"]'],
+    ("bastion", "sku"): ['"Premium"', '"Basic"'],
+    ("bastion", "tunneling_enabled"): ["false"],
+    # `AzureBastionSubnet` and `AzureFirewallSubnet` are Azure-MANDATED leaf
+    # names; azurerm rejects an id whose leaf is anything else, so the first
+    # version of these two (leaf renamed to `...-r31`) aborted the plan and
+    # scored INVALID. The id must differ in the VNET segment and keep the leaf.
+    ("bastion", "bastion_subnet_id"): [
+        '"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet-r31/subnets/AzureBastionSubnet"'],
+    ("egress", "firewall_subnet_id"): [
+        '"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet-r31/subnets/AzureFirewallSubnet"'],
+    ("identity", "vnet_id"): [
+        '"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet-r31"'],
+    ("network", "vnet_address_prefixes"): ['["10.68.18.0/24", "10.68.19.0/24", "10.68.20.0/24"]'],
+}
+
+# R-31. Args this tool structurally CANNOT mutate — their RHS is a multi-line
+# list(object)/map literal, and replacing it in place writes broken HCL. They
+# are NOT uncounted: each is asserted by a named root run, recorded here so the
+# report states where the coverage lives instead of leaving a silent hole.
+# Verify a claim here by deleting the cited assert and watching the run fail —
+# the citation is only as good as that check.
+COVERED_ELSEWHERE = {
+    ("network", "subnets"):
+        "root_dispatch.all_levels_enabled_produces_real_outputs "
+        "(wiring.subnet_prefixes/subnet_delegations + the subnet SET check)",
+    ("identity", "role_assignments"):
+        "root_dispatch.all_levels_enabled_produces_real_outputs "
+        "(wiring.role_assignment_roles[\"0\"], wiring.role_assignment_scopes[\"0\"], "
+        "wiring.role_assignment_principal_ids[\"0\"] — spelled out in full: the shorthand "
+        "scopes/principal_ids names different, real outputs on module.access)",
+    ("egress", "associate_subnet_ids"):
+        "root_egress_dispatch.egress_enabled_wiring_resolves_to_real_network_subnet_ids "
+        "(associated_subnet_ids[nodepool1] and [nodepool2] each == their OWN "
+        "module.network subnet id, which is what proves the for-map unswapped)",
+    ("access", "aks_rbac_role_assignments"):
+        "root_egress_dispatch.egress_enabled_wiring_resolves_to_real_network_subnet_ids "
+        "— its wiring.roles[...] / wiring.principal_ids[...] asserts, which are the "
+        "direct evidence for THIS arg. The neighbouring wiring.scopes[...] == "
+        "cluster_id assert is evidence for the separate cluster_id passthrough.",
+}
+
+
+def _donors(target, candidates):
+    """Curated overrides first, then the discovered pool."""
+    over = [{"arg": "<curated>", "rhs": v}
+            for v in DONOR_OVERRIDES.get((target["mod"], target["arg"]), [])]
+    return over + _rank_donors(target, candidates)
+
+
 def _rank_donors(target, candidates):
     """Same-shape donors first, then the rest — WITHOUT truncating.
 
@@ -286,8 +384,8 @@ def main():
     for r in usable:
         pool[(r["mod"], r["type"])].append(r)
 
-    testable = [r for r in usable if _rank_donors(r, pool[(r["mod"], r["type"])])]
-    no_donor = [r for r in usable if not _rank_donors(r, pool[(r["mod"], r["type"])])]
+    testable = [r for r in usable if _donors(r, pool[(r["mod"], r["type"])])]
+    no_donor = [r for r in usable if not _donors(r, pool[(r["mod"], r["type"])])]
 
     counts = defaultdict(int)
     for r in rows:
@@ -301,7 +399,11 @@ def main():
         for r in no_donor:
             print(f"    no same-typed donor  {r['mod']}.{r['arg']}  ({r['type']})")
         for r in multiline:
+            where = COVERED_ELSEWHERE.get((r["mod"], r["arg"]))
+            note = f"  -> asserted by {where}" if where else \
+                   "  -> NO recorded coverage; add a run or a COVERED_ELSEWHERE entry"
             print(f"    multi-line RHS       {r['mod']}.{r['arg']}  ({r['type']})")
+            print(f"                         {note}")
     print()
 
     if args.list:
@@ -328,9 +430,10 @@ def main():
             # Keep the BEST verdict seen, and break only on CAUGHT. An earlier
             # version broke on the first non-INVALID, so a no-op donor scoring
             # GREEN masked a later donor that would have been CAUGHT — which
-            # contradicted this file's own Trap 2 (round-6 finding 2).
+            # contradicted this file's own Trap 2 (see R-31's row for the
+            # measurement; a review-round number is not a stable pointer).
             verdict = "INVALID"
-            ranked = _rank_donors(r, pool[(r["mod"], r["type"])])
+            ranked = _donors(r, pool[(r["mod"], r["type"])])
             budget = ranked[:MAX_DONORS]
             exhausted = len(budget) == len(ranked)
             for d in budget:

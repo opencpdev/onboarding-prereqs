@@ -12,4 +12,3 @@ output "resolver_id" {
 output "inbound_private_ip" {
   value = "MOCK-inbound_private_ip"
 }
-

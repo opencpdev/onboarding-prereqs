@@ -23,6 +23,13 @@ module "network" {
   location              = local.config.location
   vnet_name             = try(local.network.vnet.name, null)
   vnet_address_prefixes = try(local.network.vnet.addressPrefixes, null)
+  # R-31: multi-line RHS — tests/mutation_sweep.py cannot mutate this in place
+  # without writing broken HCL, so it is not counted among the 64 PROVEN CAUGHT
+  # of 68 (it IS in the denominator — 68 is every arg).
+  # Its coverage lives in root_dispatch.all_levels_enabled_produces_real_outputs
+  # (wiring.subnet_prefixes / subnet_delegations + the subnet SET check), and is
+  # recorded in mutation_sweep.COVERED_ELSEWHERE so the sweep prints the citation
+  # instead of leaving this arg silently uncounted.
   subnets = [
     for s in try(local.network.subnets, []) : {
       name           = s.name
@@ -42,6 +49,15 @@ module "identity" {
   control_plane_uami_name = try(local.identity.controlPlaneUami, null)
   kubelet_uami_name       = try(local.identity.kubeletUami, null)
   vnet_id                 = try(module.network[0].vnet_id, null)
+  # R-31: multi-line RHS — not sweep-mutable in place, so not among
+  # the 64 PROVEN CAUGHT of 68 (it is still in the denominator).
+  # Covered by root_dispatch.all_levels_enabled_produces_real_outputs
+  # (wiring.role_assignment_roles["0"], wiring.role_assignment_scopes["0"] and
+  # wiring.role_assignment_principal_ids["0"] — all three spelled out, because the
+  # shorthand "scopes / principal_ids" names REAL BUT DIFFERENT outputs on
+  # module.access, and check_refs.py cannot catch that collision); cited in
+  # mutation_sweep.COVERED_ELSEWHERE. This is the DL-4/R-5 UAMI surface — the
+  # scope must be the VNet and the principal the CONTROL-PLANE UAMI, not kubelet.
   role_assignments = [
     for ra in try(local.identity.roleAssignments, []) : {
       role     = try(ra.role, null)
@@ -62,6 +78,12 @@ module "egress" {
   firewall_name           = try(local.egress.firewallName, null)
   firewall_subnet_id      = try(module.network[0].subnet_ids["AzureFirewallSubnet"], null)
   route_table_name        = try(local.egress.routeTable, null)
+  # R-31: multi-line RHS — not sweep-mutable in place, so not among
+  # the 64 PROVEN CAUGHT of 68 (it is still in the denominator).
+  # Covered by root_egress_dispatch.egress_enabled_wiring_resolves_to_real_network_subnet_ids,
+  # which asserts each key against its OWN module.network subnet id (that per-key
+  # form, not a bulk check, is what proves the for-map unswapped); cited in
+  # mutation_sweep.COVERED_ELSEWHERE.
   associate_subnet_ids = {
     for name in try(local.egress.associateSubnets, []) :
     name => try(module.network[0].subnet_ids[name], null)
@@ -161,6 +183,16 @@ module "access" {
   depends_on = [terraform_data.validation, terraform_data.naming]
 
   cluster_id = try(module.aks[0].cluster_id, null)
+  # R-31: multi-line RHS — not sweep-mutable in place, so not among
+  # the 64 PROVEN CAUGHT of 68 (it is still in the denominator).
+  # Covered by root_egress_dispatch.egress_enabled_wiring_resolves_to_real_network_subnet_ids
+  # — specifically its `wiring.roles[...]` / `wiring.principal_ids[...]` asserts,
+  # which are the direct evidence for THIS arg. (An earlier version of this note
+  # cited only the `wiring.scopes[...] == cluster_id` assert; that one is evidence
+  # for the separate `cluster_id` passthrough — the same imprecise-citation class
+  # this item fixed elsewhere.)
+  # cited in mutation_sweep.COVERED_ELSEWHERE. K-02: the for_each is CONTENT-keyed,
+  # so reordering input.yaml cannot destroy/recreate live cluster-admin bindings.
   aks_rbac_role_assignments = [
     # `try(x, [])` only traps ERRORS, so a schema-shaped-but-null key
     # (`aksRbacRoleAssignments:` with no value) passes through as null and
