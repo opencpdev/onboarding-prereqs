@@ -48,14 +48,33 @@ repos:
     hooks:
       - id: terraform_fmt    # `terraform fmt` on *.tf ("fmt")
       - id: terraform_tflint
+        # M-13: `--config` with an ABSOLUTE path is required. The hook runs tflint
+        # once per directory, and tflint only reads `.tflint.hcl` from the directory
+        # it runs IN — so without this the root config is ignored for all 7 modules
+        # and their deliberately-disabled rules fire again (14 warnings). Verified
+        # both ways. `__GIT_WORKING_DIR__` is pre-commit-terraform's repo-root token.
+        args:
+          - --args=--config=__GIT_WORKING_DIR__/cloud/azure/terraform-based-code/.tflint.hcl
 
   - repo: local
     hooks:
       - id: cue-vet
-        name: cue vet — validate input.yaml against schema.cue
+        name: cue vet — validate input.yaml and POSITIVE test fixtures against schema.cue
         language: system
-        entry: bash -c 'cue vet cloud/azure/terraform-based-code/inputs/schema.cue cloud/azure/terraform-based-code/inputs/*.yaml'
-        files: ^cloud/azure/terraform-based-code/inputs/.*\.(ya?ml|cue)$
+        # M-12: widened from `inputs/` only to also cover tests/data's POSITIVE
+        # fixtures, which were previously schema-checked by hand and not by any
+        # gate. `bad-*` is EXCLUDED deliberately and is not an oversight: those
+        # are negative fixtures that must VIOLATE the schema — measured, 6 of the
+        # 38 `bad-*` files fail `cue vet` by design, so a blanket widening would
+        # have failed every commit. Verified: all 15 positive fixtures pass (derived).
+        # KNOWN GAP, measured not assumed: CUE schemas are OPEN by default, so an
+        # unknown extra key is NOT rejected — only wrong TYPES on declared fields
+        # are. Proven both ways by seeding: `bogusTopLevelKey: true` passes,
+        # `nodeCount: "three"` fails. Closing that would mean closing the structs
+        # in schema.cue, which is a separate decision, not part of this widening.
+        entry: bash -c 'cd cloud/azure/terraform-based-code && cue vet inputs/schema.cue inputs/*.yaml
+          && find tests/data -name "*.yaml" ! -name "bad-*" -print0 | xargs -0 -n1 cue vet inputs/schema.cue'
+        files: ^cloud/azure/terraform-based-code/(inputs/.*\.(ya?ml|cue)|tests/data/.*\.ya?ml)$
         pass_filenames: false
       - id: opa-check
         name: opa check — compile Rego policies

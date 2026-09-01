@@ -59,7 +59,18 @@ Produce `end-user-guide.md` at this project root (Tracker N-09, AC-10) — a pla
   commit** with "No .pre-commit-config.yaml file was found".
   **`tflint` must be on PATH** — the `terraform_tflint` hook exits 127 without
   it and likewise blocks every commit. Both were found the first time anyone
-  actually ran the hook; the instruction had never been tested.
+  actually ran the hook; the instruction had never been tested. **RESOLVED
+  (M-13, 2026-08-31): installed and configured.** Install it with
+  `GOBIN=~/.local/bin go install github.com/terraform-linters/tflint@latest`
+  — NOT the GitHub release zip, which fails TLS here because this machine's
+  clock has run behind GitHub's certificate `notBefore` ("certificate is not
+  yet valid"); the Go module proxy path is unaffected. Config lives in
+  `.tflint.hcl` (bundled `terraform` ruleset, `recommended` preset; two
+  module-level provider-pin rules disabled with reasons, since this repo pins
+  centrally in `versions.tf`). The hook passes `--config` with an absolute
+  path because tflint only reads `.tflint.hcl` from the directory it runs IN,
+  and the hook runs once per directory. Verified: 0 issues across all 8
+  directories; dropping `--config` reintroduces the warnings.
   Once installed it runs; on each commit it runs the offline slice (hygiene + yamllint + `terraform_fmt`/tflint + `cue vet` + `opa check` + `check_refs`). It's scoped to this folder and stays decoupled from the Pulumi track. — do not forget to do test-driven-development wherever appropriate and necessary. Also, wherever required/appropriate/necessary, use mock data to do test-driven-development.
 - No secrets in git; state lives in the backend; commit `.terraform.lock.hcl`. — do not forget to do test-driven-development wherever appropriate and necessary. Also, wherever required/appropriate/necessary, use mock data to do test-driven-development.
 - **Verification discipline (R-30 — derived from the same three defect classes recurring across I-13, J-02, J-03, K-02 and K-04). These are HARD rules, not guidance:**
@@ -99,7 +110,8 @@ Status: **Done** (20/20 action items Done as of 2026-08-30 — R-31 closed the r
 
 Prior history of this gate (RETIRED — superseded by the Status line above; kept
 for the reasoning, and for the two of its figures that are still current: its
-`68` went stale when Epic L's first passthroughs took the tree to 72 args, but
+`68` went stale when Epic L's first passthroughs took the tree to 72 args —
+re-measured 2026-08-31 as `COVERAGE: 68/72`, 0 GREEN, 0 INVALID — but
 its `4` not-testable and `0` no-donor both still hold — re-derived from
 `mutation_sweep.py --list`. An earlier version of this line said ALL its
 figures were stale, which traded a stale number for a false sentence): R-30 (the

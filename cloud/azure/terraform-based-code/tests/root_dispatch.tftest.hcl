@@ -946,3 +946,77 @@ run "remote_dns_disabled_while_five_other_levels_are_on" {
   # + the same expected /28 advisory as every other valid.yaml-derived run.
   expect_failures = [check.aks_apiserver_subnet_size]
 }
+
+run "bastion_disabled_while_every_other_level_is_on" {
+  # M-12 guard-key coverage, same class as
+  # `remote_dns_disabled_while_five_other_levels_are_on` above. Measured before
+  # this run existed: rewriting main.tf's bastion guard to
+  # `count = try(local.access.enabled, false) ? 1 : 0` left the suite 116/116
+  # green. No fixture had bastion.enabled differing from every other level's flag
+  # — minimal.yaml has bastion=false but access=false too, and its two runs carry
+  # ZERO assert blocks, so it was never an oracle.
+  #
+  # tests/data/bastion-off.yaml has bastion false with network/identity/aks/access/
+  # dnsResolver all true, so a guard reading any of THOSE yields count=1 and these
+  # assertions fail. The remaining key, egress, is discriminated by valid.yaml
+  # instead (bastion true there, egress false, so a guard reading egress.enabled
+  # gives count=0 and all_levels_enabled_produces_real_outputs fails on a null
+  # bastion_id). Coverage is the COMBINATION of the two fixtures — egress is kept
+  # false here because enabling it needs apply + override_resource (H-03).
+  #
+  # NOTE this is coverage, not a live bug: the guard in main.tf is correct today.
+  # What was missing was any test that would fail if it were edited to read the
+  # wrong key.
+  command = plan
+
+  variables {
+    input_file = "tests/data/bastion-off.yaml"
+  }
+
+  assert {
+    condition     = output.bastion_id == null && output.bastion_name == null
+    error_message = "bastion.enabled=false must produce no bastion outputs even when all six other levels are enabled — the guard must read bastion.enabled, not another level's flag"
+  }
+
+  # Every other level IS on here, so their outputs must be present. Without this
+  # the run would also pass if the guard were stuck at count=0 for everything.
+  assert {
+    condition     = output.rg_name != null && output.cluster_name != null && output.resolver_id != null
+    error_message = "bastion-off.yaml enables network/aks/dnsResolver, so their outputs must still be produced — this clause stops the run passing vacuously on an all-levels-off dispatch"
+  }
+
+  # Both advisories are inherited from dnsresolver-enabled.yaml, which this
+  # fixture derives from: the /28 apiserver-subnet floor, and the I-09 oms_agent
+  # advisory (that fixture predates addons.logAnalyticsWorkspaceId and was never
+  # retrofitted with it). aks is ENABLED here, so both are reachable.
+  expect_failures = [check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
+}
+
+run "aks_disabled_while_the_other_enabled_levels_are_on" {
+  # M-12 guard-key coverage. Measured before this run existed: rewriting main.tf's
+  # aks guard to `count = try(local.network.enabled, false) ? 1 : 0` left the
+  # suite 116/116 green — NO fixture had aks.enabled false at all.
+  #
+  # access is false in this fixture and that is FORCED by validation.tf's
+  # "access.enabled requires aks.enabled" precondition, so `aks <- access` remains
+  # indistinguishable. That is a constraint-forced equivalent mutant, not a gap:
+  # the two flags cannot differ in a valid config. Every other key
+  # (network/identity/bastion/dnsResolver, all true here) is discriminated, and
+  # the last one, egress, by valid.yaml (aks true there, egress false). egress is
+  # kept false here because enabling it needs apply + override_resource (H-03).
+  command = plan
+
+  variables {
+    input_file = "tests/data/aks-off.yaml"
+  }
+
+  assert {
+    condition     = output.cluster_id == null && output.cluster_name == null && output.private_fqdn == null
+    error_message = "aks.enabled=false must produce no aks outputs while network/identity/bastion/egress/dnsResolver are enabled — the guard must read aks.enabled"
+  }
+
+  assert {
+    condition     = output.rg_name != null && output.bastion_id != null && output.resolver_id != null
+    error_message = "aks-off.yaml enables network/bastion/dnsResolver, so their outputs must still be produced — this clause stops the run passing vacuously"
+  }
+}

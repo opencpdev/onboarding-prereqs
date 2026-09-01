@@ -6,11 +6,21 @@
 locals {
   cfg = yamldecode(file(var.input_file))
 
+  # Read by the Taskfile with `yq` (project.stack -> `terraform workspace`), never
+  # by Terraform itself. Kept so the config contract is visible in one place; M-01.
+  # tflint-ignore: terraform_unused_declarations
   project     = local.cfg.project
   backend_cfg = local.cfg.backend
   config      = local.cfg.config
-  execution   = local.cfg.execution
-  defaults    = local.cfg.defaults
+  # humanInteraction/confirmDestroy are consumed by scripts/approve.sh and the
+  # per-item approval flow (PRD §10 U6-U8), which land in Epic M — not by any
+  # resource here yet.
+  # tflint-ignore: terraform_unused_declarations
+  execution = local.cfg.execution
+  # lifecycle.{create,delete} defaults are consumed by lifecycle.tf, which lands
+  # in Epic O (O-01). No lifecycle.tf exists at any level yet.
+  # tflint-ignore: terraform_unused_declarations
+  defaults = local.cfg.defaults
 
   network      = local.cfg.network
   identity     = local.cfg.identity
