@@ -258,4 +258,17 @@ module "remote_dns" {
   # `virtual_network_id`; the `try(...)` mirrors every other cross-module id
   # here, since module.network is itself count-gated.
   vnet_id = try(module.network[0].vnet_id, null)
+
+  # L-03 / DL-9: the endpoint's ip_configurations block must sit in the RESERVED
+  # `...-resolver-inbound` subnet. Looked up BY NAME from the network level's
+  # map, so this carries the operator's `dnsResolver.inboundSubnet` choice —
+  # validation.tf already refuses a name absent from that map.
+  #
+  # The reserved `...-resolver-outbound` subnet IS created here — a pre-existing
+  # DEVIATION from PRD.md:163/212, which say it is reserved but not provisioned,
+  # because `input.example.yaml` and the fixtures declare it under
+  # `network.subnets`. That is why its id is a legal same-typed wrong value, and
+  # the DL-9 tests mutate to exactly that.
+  inbound_endpoint_name = try(local.dns_resolver.inboundEndpointName, null)
+  inbound_subnet_id     = try(module.network[0].subnet_ids[local.dns_resolver.inboundSubnet], null)
 }

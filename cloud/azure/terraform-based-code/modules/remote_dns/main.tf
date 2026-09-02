@@ -3,10 +3,16 @@
 #
 # Purpose (DL-9): the AKS cluster uses Azure's SYSTEM-managed private DNS zone
 # (DL-2), which off-VNet clients cannot resolve. This level exists only so such
-# clients can resolve that zone. PRD §8.7 is explicit that ONLY the inbound
-# endpoint is built — the reserved `...-resolver-outbound` subnet is
-# deliberately NOT provisioned, and the outbound endpoint / forwarding ruleset
-# are out of scope.
+# clients can resolve that zone. PRD §8.1 (PRD.md:163) and §8.7 (PRD.md:212) both say the `...-resolver-
+# outbound` subnet is "reserved/delegated but NOT provisioned". This repo
+# deviates from that note, pre-existing and not introduced by L-03:
+# `inputs/input.example.yaml` and the fixtures declare it under
+# `network.subnets`, and modules/network creates one subnet per entry — so
+# the subnet DOES exist and is in the network module's map. That deviation
+# is what makes its id a legal, same-typed WRONG value for the DL-9
+# mutations, and what lets this run override that address. What PRD
+# certainly means, and what this level honours, is that no outbound ENDPOINT
+# and no forwarding ruleset are built.
 #
 # L-01 (`count` guard): there is no guard in this file and no `enabled`
 # variable. The guard is `count = try(local.dns_resolver.enabled, false) ? 1 : 0`
@@ -36,4 +42,20 @@ resource "azurerm_private_dns_resolver" "this" {
   resource_group_name = var.resource_group_name
   location            = var.location
   virtual_network_id  = var.vnet_id
+}
+
+# L-03: the inbound endpoint (PRD §8.7, DL-9) — the only endpoint this level
+# builds. `ip_configurations` really is that plural name and is a LIST block with
+# min_items = 1 / max_items = 1, verified by L-02's schema probe of azurerm
+# 4.81.0 rather than assumed from PRD prose. `private_ip_address` is
+# Optional+COMPUTED there, so it is not set here (Azure allocates it) and L-04's
+# inbound-IP output will be unknown at plan.
+resource "azurerm_private_dns_resolver_inbound_endpoint" "this" {
+  name                    = var.inbound_endpoint_name
+  location                = var.location
+  private_dns_resolver_id = azurerm_private_dns_resolver.this.id
+
+  ip_configurations {
+    subnet_id = var.inbound_subnet_id
+  }
 }

@@ -42,5 +42,30 @@ output "wiring" {
     resource_group_name = azurerm_private_dns_resolver.this.resource_group_name
     location            = azurerm_private_dns_resolver.this.location
     vnet_id             = azurerm_private_dns_resolver.this.virtual_network_id
+
+    # L-03. Three keys, all read off the endpoint resource.
+    #
+    # `inbound_endpoint_location` is here because the endpoint's own location had
+    # NO falsifiable coverage in the first attempt at this item: `wiring.location`
+    # above is the RESOLVER's, and both module-test runs supply the same value, so
+    # hardcoding the endpoint's region left the suite fully green. A resolver
+    # endpoint in the wrong region would have shipped silently.
+    inbound_endpoint_name = azurerm_private_dns_resolver_inbound_endpoint.this.name
+    # DO NOT re-point this key, and do NOT delete the module-level location
+    # assert as redundant — they cover different things, and the precise
+    # statement matters:
+    #   - hardcoding the endpoint's location to ANY off value (e.g. "westus3")
+    #     is caught by TWO runs, including the module-level
+    #     `inbound_endpoint_sits_in_the_reserved_inbound_subnet`. Measured.
+    #   - this key is the only coverage that survives a hardcode to the MODULE
+    #     TEST'S OWN location ("northeurope"), because that run supplies the
+    #     value it asserts.
+    # An earlier version of this note said "SOLE coverage for the region", which
+    # is false as written and would invite deleting the module assert. That
+    # narrow gap is why re-pointing this key AND hardcoding the location to
+    # "northeurope" is a composite the suite does not catch — re-pointing alone
+    # is an equivalent mutant, since both attributes read `var.location`.
+    inbound_endpoint_location = azurerm_private_dns_resolver_inbound_endpoint.this.location
+    inbound_subnet_id         = azurerm_private_dns_resolver_inbound_endpoint.this.ip_configurations[0].subnet_id
   }
 }

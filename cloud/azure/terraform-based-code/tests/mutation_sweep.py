@@ -234,6 +234,15 @@ DONOR_OVERRIDES = {
     # override that is merely type-legal reproduces Trap 1 rather than fixing it.
     ("remote_dns", "vnet_id"): [
         '"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-dnsres-rg/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet-l02"'],
+    # L-03. `inbound_subnet_id` reaches the inbound endpoint's
+    # `ip_configurations.subnet_id`, which azurerm ARM-id-parses, so none of its
+    # same-typed siblings is value-legal and the sweep reports INVALID without a
+    # curated donor. The donor is the reserved OUTBOUND subnet id — legal, and
+    # semantically the exact wrong answer PRD §8.7 warns about. CAUGHT by
+    # tests/remote_dns_root.tftest.hcl's
+    # `dnsresolver_root_resolves_the_inbound_subnet_name`.
+    ("remote_dns", "inbound_subnet_id"): [
+        '"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-dnsres-rg/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet/subnets/opencp-dev-snet-dns-private-resolver-outbound"'],
 }
 
 # R-31. Args this tool structurally CANNOT mutate — their RHS is a multi-line

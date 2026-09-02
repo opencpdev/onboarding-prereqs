@@ -51,6 +51,12 @@ run "resolver_is_named_placed_and_linked_to_the_vnet" {
     location            = "northeurope"
     resolver_name       = "opencp-dev-l02-resolver"
     vnet_id             = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-l02-rg/providers/Microsoft.Network/virtualNetworks/opencp-dev-l02-vnet"
+
+    # L-03 made these REQUIRED, so this L-02 run must supply them even though it
+    # asserts nothing about them. Values deliberately DIFFER from the L-03 run's,
+    # so neither run can mask a hardcode in the other (R-01, per-axis).
+    inbound_endpoint_name = "opencp-dev-l02-unused-ep"
+    inbound_subnet_id     = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-l02-rg/providers/Microsoft.Network/virtualNetworks/opencp-dev-l02-vnet/subnets/opencp-dev-l02-unused-subnet"
   }
 
   assert {
@@ -71,5 +77,72 @@ run "resolver_is_named_placed_and_linked_to_the_vnet" {
   assert {
     condition     = azurerm_private_dns_resolver.this.virtual_network_id == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-l02-rg/providers/Microsoft.Network/virtualNetworks/opencp-dev-l02-vnet"
     error_message = "resolver must be linked to the VNet id passed in var.vnet_id (PRD §8.7 \"linked to the vnet\"), not to a different or null id"
+  }
+}
+
+run "inbound_endpoint_sits_in_the_reserved_inbound_subnet" {
+  # L-03: written BEFORE modules/remote_dns has an inbound endpoint — expected red.
+  #
+  # Acceptance is "ip config in `...-resolver-inbound`" (DL-9), so the sharp
+  # assertion is the ip_configurations SUBNET, not merely that a resource exists.
+  # No R-3 re-probe: L-02 already probed this resource type against azurerm
+  # 4.81.0 — `ip_configurations` is a LIST block, min 1 / max 1, `subnet_id`
+  # REQUIRED, `private_ip_address` optional+COMPUTED (which is why L-04's
+  # inbound-IP output will need an override), `private_ip_allocation_method`
+  # optional.
+  #
+  # PRD §8.7 builds only the inbound ENDPOINT. The reserved
+  # `...-resolver-outbound` SUBNET is still created by the network level — the
+  # fixtures declare it under `network.subnets` — so its id is a legal,
+  # same-typed, semantically WRONG value, and that is what the mutations use.
+  command = plan
+
+  module {
+    source = "./modules/remote_dns"
+  }
+
+  # The resolver's `id` is Optional+Computed, so the linkage assertion below
+  # cannot be evaluated at plan without this.
+  override_resource {
+    target          = azurerm_private_dns_resolver.this
+    override_during = plan
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-l02-rg/providers/Microsoft.Network/dnsResolvers/opencp-dev-l02-resolver"
+    }
+  }
+
+  variables {
+    resource_group_name   = "opencp-dev-l02-rg"
+    location              = "northeurope"
+    resolver_name         = "opencp-dev-l02-resolver"
+    vnet_id               = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-l02-rg/providers/Microsoft.Network/virtualNetworks/opencp-dev-l02-vnet"
+    inbound_endpoint_name = "opencp-dev-l03-inbound-ep"
+    inbound_subnet_id     = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-l02-rg/providers/Microsoft.Network/virtualNetworks/opencp-dev-l02-vnet/subnets/opencp-dev-snet-dns-private-resolver-inbound"
+  }
+
+  assert {
+    condition     = azurerm_private_dns_resolver_inbound_endpoint.this.name == "opencp-dev-l03-inbound-ep"
+    error_message = "inbound endpoint name must come from var.inbound_endpoint_name (dnsResolver.inboundEndpointName)"
+  }
+
+  assert {
+    condition     = azurerm_private_dns_resolver_inbound_endpoint.this.location == "northeurope"
+    error_message = "inbound endpoint location must come from var.location"
+  }
+
+  assert {
+    condition     = azurerm_private_dns_resolver_inbound_endpoint.this.private_dns_resolver_id == azurerm_private_dns_resolver.this.id
+    error_message = "inbound endpoint must attach to THIS module's resolver, not some other resolver id"
+  }
+
+  # DL-9 itself.
+  assert {
+    condition     = azurerm_private_dns_resolver_inbound_endpoint.this.ip_configurations[0].subnet_id == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-l02-rg/providers/Microsoft.Network/virtualNetworks/opencp-dev-l02-vnet/subnets/opencp-dev-snet-dns-private-resolver-inbound"
+    error_message = "ip_configurations[0].subnet_id must be the reserved ...-resolver-inbound subnet (DL-9), not the outbound one"
+  }
+
+  assert {
+    condition     = length(azurerm_private_dns_resolver_inbound_endpoint.this.ip_configurations) == 1
+    error_message = "the schema allows exactly one ip_configurations block (min 1, max 1)"
   }
 }

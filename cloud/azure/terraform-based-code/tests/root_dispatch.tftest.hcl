@@ -23,7 +23,27 @@
 # test suites (network.tftest.hcl, identity.tftest.hcl, aks.tftest.hcl).
 # =============================================================================
 
-mock_provider "azurerm" {}
+mock_provider "azurerm" {
+  # L-03: azurerm parses the inbound endpoint's `ip_configurations.subnet_id`
+  # CLIENT-SIDE, and mock_provider's default for a computed id is an
+  # 8-character random string, so every dnsResolver-enabled run dies with
+  # "parsing the Subnet ID: the number of segments didn't match". A well-formed
+  # default at the PROVIDER level fixes it once for the whole file — measured as
+  # load-bearing: removing it reproduces that error.
+  #
+  # This is a SHAPE, not an identity: every subnet not separately overridden gets
+  # the SAME id. Runs that need to tell two subnets apart must override both —
+  # `all_levels_enabled_produces_real_outputs` already overrides three, and those
+  # comparisons are live.
+  #
+  # HAZARD: a comparison between two subnets where NEITHER side is overridden in
+  # the consuming run is vacuous by construction.
+  mock_resource "azurerm_subnet" {
+    defaults = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/mock-rg/providers/Microsoft.Network/virtualNetworks/mock-vnet/subnets/mock-subnet"
+    }
+  }
+}
 
 # K-03: modules/access now declares an azuread resource, so the provider is
 # configured during plan even when the CA policy is count-gated to zero.
@@ -745,9 +765,24 @@ run "dnsresolver_enabled_produces_real_outputs" {
       module.remote_dns[0].wiring.resolver_name == "opencp-dev-dnsres-resolver" &&
       module.remote_dns[0].wiring.resource_group_name == "opencp-dev-dnsres-rg" &&
       module.remote_dns[0].wiring.location == "eastus2" &&
-      module.remote_dns[0].wiring.vnet_id == module.network[0].vnet_id
+      module.remote_dns[0].wiring.vnet_id == module.network[0].vnet_id &&
+
+      # L-03. Both are plain strings, so they are plan-safe here, and this
+      # fixture makes the endpoint NAME distinct (R-01) so a hardcode to the
+      # conventional value fails. The endpoint LOCATION is asserted because
+      # otherwise it has no falsifiable coverage anywhere — the key above is the
+      # RESOLVER's location, and the module tests supply one value for both.
+      #
+      # DL-9's SUBNET assertion is NOT here: the `mock_resource` default gives
+      # every non-overridden subnet one id, and a per-instance override cannot
+      # fix that in THIS file because an earlier apply run has already CREATED
+      # those subnets — `override_resource` only supplies values for resources
+      # being created. That is harness masking, not a limit of the mechanism.
+      # DL-9 is proven in tests/remote_dns_root.tftest.hcl instead.
+      module.remote_dns[0].wiring.inbound_endpoint_name == "opencp-dev-dnsres-inbound-ep" &&
+      module.remote_dns[0].wiring.inbound_endpoint_location == "eastus2"
     )
-    error_message = "remote_dns wiring (resolver name/rg/location + the VNet it is linked to) must come from the configured values in main.tf"
+    error_message = "remote_dns wiring (resolver name/rg/location, the VNet it is linked to, and the inbound endpoint name + location) must come from the configured values in main.tf"
   }
 
   # J-02, R-01 lesson applied at the ROOT boundary (self-caught while verifying
