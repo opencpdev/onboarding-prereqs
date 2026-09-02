@@ -179,16 +179,53 @@ access:
 # ---- LEVEL: remote DNS (OPTIONAL; only for off-VNet clients) ----------------
 dnsResolver:
   enabled: true   # R-07 POSITIVE FIXTURE: dnsResolver enabled, to exercise the remote_dns module's root dispatch
-  # R-01/L-02: DISTINCT from the conventional `opencp-dev-dnsresolver`. Derived,
-  # not estimated: of the 51 fixtures in tests/data, 49 carry that conventional
-  # value and minimal.yaml omits `dnsResolver.name` entirely, leaving this one as
-  # the sole distinct value. Adversarial review MEASURED that hardcoding main.tf's
-  # resolver_name to the conventional string left the whole suite green — the same
-  # trap already fixed for bastion.publicIp, and the reason this fixture exists.
+  # R-01/L-02: DISTINCT from the conventional `opencp-dev-dnsresolver`.
+  # Adversarial review MEASURED that hardcoding main.tf's resolver_name to the
+  # conventional string left the whole suite green — the same trap already fixed
+  # for bastion.publicIp, and the reason this fixture carries a distinct value.
+  #
+  # NO COUNT HERE IS LOAD-BEARING — the assertion that matters is "distinct from
+  # the conventional value", which is a comparison, not a tally. Derive the
+  # current breakdown; never restate one:
+  #   yq '.dnsResolver.name' tests/data/*.yaml | sort | uniq -c | sort -rn
+  # (its first output line is yq's own `---` document-separator count, not data.)
+  # AS MEASURED AT L-04 that yielded 49 conventional / 3 distinct / 1 absent.
+  # That figure is dated on purpose: it is a record of one past measurement, is
+  # NOT to be updated when the fixture set changes, and nothing depends on it.
+  #
+  # The history of this sentence is recorded ONCE, here, rather than pasted into
+  # every fixture that carries a distinct value — re-pasting it would rebuild the
+  # very mechanism it documents, which is what a first attempt at this retraction
+  # did (review flagged an identical 18-line paragraph in three files).
+  # THREE successive versions were wrong, each caught by review and not by me:
+  #   1. the original — "of the 51 fixtures in tests/data, 49 carry that
+  #      conventional value ... leaving this one as the SOLE distinct value",
+  #      copy-pasted into three fixtures and ONE tracker row (L-02's; derived at
+  #      commit e793379 via `git grep -n "49 carry"`). It went stale TWO ways at
+  #      once — not three, as an earlier draft said by listing a cause and its
+  #      consequence separately: (a) the set grew, so its arithmetic stopped
+  #      accounting for the set, and (b) `bastion-off.yaml` and `aks-off.yaml`
+  #      came to carry this same distinct value, so "sole" became false.
+  #   2. a retraction saying "two tracker rows", conflating L-03's separate
+  #      sentence about `inboundEndpointName`.
+  #   3. a retraction opening "counts deliberately NOT quoted" that then quoted
+  #      three fresh counts.
+  # (An earlier draft of THIS list said "four times" — not derivable from its own
+  # text, which is the same unqualified-enumeration defect. It then said "three
+  # is what the repo can actually evidence", which contradicted its own next
+  # clause: only version 1 is in git, verifiable with
+  # `git grep -n "49 carry" e793379`. Versions 2 and 3 were working-tree drafts,
+  # recorded here because nothing else can record them — not because git can
+  # confirm them.)
   name: opencp-dev-dnsres-resolver
   # R-01/L-03: DISTINCT from the conventional `opencp-dev-dnsresolver-inbound`.
-  # Derived, not assumed: all 52 files carrying inboundEndpointName held that one
-  # value, so a root hardcode to it would have survived the suite — the identical
-  # trap review found at L-02 on dnsResolver.name. Now 51 conventional + this one.
+  # Every other fixture that authors this key held that one value, so a root
+  # hardcode to it would have survived the suite — the identical trap review
+  # found at L-02 on dnsResolver.name. As above, no count here is load-bearing —
+  # the previous wording ("all 52 files ... Now 51 conventional + this one") was
+  # wrong in both halves. Derive the current breakdown:
+  #   yq '.dnsResolver.inboundEndpointName' tests/data/*.yaml | sort | uniq -c
+  # AS MEASURED AT L-04 that yielded 50 conventional / 1 distinct (this one) /
+  # 2 absent — dated, and not to be updated when the fixture set changes.
   inboundEndpointName: opencp-dev-dnsres-inbound-ep
   inboundSubnet: opencp-dev-snet-dns-private-resolver-inbound

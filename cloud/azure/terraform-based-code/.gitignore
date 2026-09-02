@@ -49,3 +49,12 @@ inputs/backend.hcl
 # bytecode cache is regenerated on every import and must never be committed.
 __pycache__/
 *.pyc
+
+# Orphaned `sed -i` temp files. This project root is a multipass HOST-mounted
+# folder, and `sed -i`'s rename step fails on it with EOVERFLOW ("Value too
+# large for defined data type") — the mount's 32-bit inode interface. The temp
+# file it already created is then un-unlinkable FROM INSIDE THE VM (unlink
+# returns the same EOVERFLOW), so it lingers as an untracked file that
+# `git add -A` would happily commit. Ignored here as a guard; delete it from the
+# HOST side. Do NOT use `sed -i` in this folder — use a Python read/modify/write.
+sed??????

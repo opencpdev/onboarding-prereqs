@@ -205,12 +205,20 @@ access:
 # ---- LEVEL: remote DNS (OPTIONAL; only for off-VNet clients) ----------------
 dnsResolver:
   enabled: true   # R-07 POSITIVE FIXTURE: dnsResolver enabled, to exercise the remote_dns module's root dispatch
-  # R-01/L-02: DISTINCT from the conventional `opencp-dev-dnsresolver`. Derived,
-  # not estimated: of the 51 fixtures in tests/data, 49 carry that conventional
-  # value and minimal.yaml omits `dnsResolver.name` entirely, leaving this one as
-  # the sole distinct value. Adversarial review MEASURED that hardcoding main.tf's
-  # resolver_name to the conventional string left the whole suite green — the same
-  # trap already fixed for bastion.publicIp, and the reason this fixture exists.
+  # R-01/L-02: DISTINCT from the conventional `opencp-dev-dnsresolver`.
+  # Adversarial review MEASURED that hardcoding main.tf's resolver_name to the
+  # conventional string left the whole suite green — the same trap already fixed
+  # for bastion.publicIp, and the reason this fixture carries a distinct value.
+  #
+  # NO COUNT HERE IS LOAD-BEARING — the assertion that matters is "distinct from
+  # the conventional value", which is a comparison, not a tally. Derive it:
+  #   yq '.dnsResolver.name' tests/data/*.yaml | sort | uniq -c | sort -rn
+  #
+  # This value is deliberately the SAME distinct string that
+  # tests/data/dnsresolver-enabled.yaml carries — that is what made the original
+  # "sole distinct value" claim false. The full history of that sentence lives in
+  # dnsresolver-enabled.yaml and is NOT repeated here: re-pasting it is how the
+  # defect it documents spread in the first place.
   name: opencp-dev-dnsres-resolver
   inboundEndpointName: opencp-dev-dnsresolver-inbound
   inboundSubnet: opencp-dev-snet-dns-private-resolver-inbound

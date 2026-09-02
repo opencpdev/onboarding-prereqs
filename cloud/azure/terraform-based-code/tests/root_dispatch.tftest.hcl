@@ -9,13 +9,36 @@
 # bastion/access/remote_dns couldn't be tested this way because their
 # modules are still Epic J/K/L placeholders with zero real resources. That
 # claim was FALSE and disproven by the reviewer via its own mutation test:
-# modules/{bastion,access,remote_dns}/outputs.tf all return literal MOCK
-# string outputs (e.g. "MOCK-bastion_id") even with zero resources —
-# outputs.tf's own root-level `try(module.X[0].output, null)` wrapper still
-# genuinely suppresses those literals to null when the module's count is 0,
-# so the dispatch gate for all 7 modules is fully testable today, with zero
-# override_resource complexity (literal strings, not computed provider ids).
-# All 7 are now covered below.
+# modules/{bastion,access,remote_dns}/outputs.tf returned literal MOCK string
+# outputs (e.g. "MOCK-bastion_id") at the time — all three have since been
+# replaced by real attributes (J-04, K-04, L-04); derived: zero module outputs
+# return a "MOCK-" literal today. The dispatch argument survives that change,
+# and for a stronger reason than the original: outputs.tf's own root-level
+# `try(module.X[0].output, null)` wrapper yields a DEFINITE null at count 0 for a
+# COMPUTED attribute just as it did for a literal string, so the gate for all 7
+# modules is testable either way.
+#
+# What did NOT survive is the original "with zero override_resource complexity
+# (literal strings, not computed provider ids)": L-04 made remote_dns's exports
+# computed provider ids, which is why three plan-mode `!= null` sites in this
+# file had to be rewritten — each one, mutated back individually, errors with
+# "Unknown condition value" (verified per-site, not inferred from the group).
+# It is NOT why this file carries a `mock_resource "azurerm_subnet"` default.
+# That block predates L-04, arriving in L-03's commit e793379 at line 41
+# (`git show e793379:cloud/azure/terraform-based-code/tests/root_dispatch.tftest.hcl`)
+# and absent one commit earlier — verified both ways, after a first draft of this
+# very citation named the wrong commit. It exists for L-03's own reason: azurerm
+# parses SUBNET ids client-side and mock_provider's random default does not
+# parse. So the paragraph retracting one false claim asserted another; both are
+# now measured.
+#
+# SIX of the seven levels are covered by the runs below. EGRESS is not, and the
+# line this replaced ("All 7 are now covered below") was false the same way:
+# egress is disabled in every fixture this file reaches, because enabling it
+# breaks `command = plan` (route-table `for_each` over cross-module subnet ids
+# unknown at plan — the H-03 issue). Its root dispatch lives in
+# tests/egress_dispatch.tftest.hcl and tests/root_egress_dispatch.tftest.hcl,
+# as this file's own note further down already says.
 #
 # Same angle as egress_dispatch.tftest.hcl: this tests the ROOT config's
 # dispatch (module count + outputs.tf's try(...) null-safety), not the
@@ -99,9 +122,62 @@ run "all_levels_enabled_produces_real_outputs" {
   # (dnsResolver is off in valid.yaml — covered separately below since it
   # needs its own fixture). Uses apply — network/identity/aks's outputs are
   # Optional+Computed (real resource ids), unknown at plan time even under
-  # mock_provider (learned in F-04/G-03/I-02); bastion/access's MOCK string
-  # outputs don't strictly need apply, but sharing one run with the others
-  # is simpler than splitting them out.
+  # mock_provider (learned in F-04/G-03/I-02). This used to add "bastion/access's
+  # MOCK string outputs don't strictly need apply" — STALE since J-04/K-04/L-04
+  # replaced every MOCK literal with a real attribute (derived: zero module
+  # outputs return a "MOCK-" literal), and contradicted by this file's own header.
+  # What does NOT follow from that: "all seven levels' outputs are computed now,
+  # so apply is required for all of them" — claimed here once and FALSE. But the
+  # first correction of it was ALSO false, in the more dangerous direction, and
+  # both are recorded because the second is the subtler mistake.
+  #
+  # Measured from a CLEAN state (a plan-only run in its own file, checks absorbed
+  # via `expect_failures`, so no prior apply can seed it):
+  #   `rg_name`, `cluster_name`  -> KNOWN at plan ("Test assertion failed"),
+  #      because they resolve to `azurerm_resource_group.this.name` and
+  #      `azurerm_kubernetes_cluster.this.name`, which are CONFIGURED.
+  #   `bastion_id`               -> UNKNOWN at plan ("Unknown condition value").
+  #   `vnet_id`, `resolver_id`, `inbound_private_ip` -> UNKNOWN at plan.
+  #
+  # So the correction's claim that `bastion_id` "is still plan-evaluable under
+  # mock_provider" was FALSE. It evaluates in the plan-mode run near the bottom
+  # of this file ONLY because the two `command = apply` runs above it have
+  # already created `module.bastion[0].azurerm_bastion_host.this` with an
+  # override-supplied id — the value comes from this FILE'S SHARED STATE, not
+  # from mock_provider. That is the identical ordering dependency already
+  # recorded further down this file; the false sentence invoked that hazard in
+  # its own last line while being an instance of it.
+  #
+  # Consequences for anyone editing this file: apply is required for
+  # network/identity/aks's computed ids and for remote_dns's two exports; only
+  # `rg_name` and `cluster_name` are plan-safe ON THEIR OWN when read for a
+  # NON-NULL value; reading ANY output for `== null` on a level that is switched
+  # off is also plan-safe, since `try(module.X[0].out, null)` at count 0 is a
+  # definite null (proven: the bastion run extracted into its own file passes
+  # while asserting `bastion_id == null`). The distinction matters because it is
+  # what makes the disabled-side dispatch proofs plan-mode-able at all; and the
+  # plan-mode
+  # clauses reading `bastion_id` must stay BELOW the apply runs and must not be
+  # split into another file.
+  #
+  # (Also corrected: the false version said this file "asserts all three
+  # non-null" in those runs. Neither run does. Each asserts exactly TWO of the
+  # three non-null — the ones belonging to levels it leaves ENABLED — plus SOME
+  # of the nulls for the level it switches off. "Some", not all, and the
+  # imprecision was flagged rather than left: it is all 2 of bastion's root
+  # outputs in the bastion run, but only 3 of aks's 5 in the aks run
+  # (`oidc_issuer_url` and `node_resource_group` are not null-asserted there).
+  # Do not read this as a completeness guarantee — the risk it carries is
+  # someone NOT adding coverage they believe already exists. Which two are
+  # non-null differs per run. Derive rather than re-enumerate, since a
+  # first attempt at this sentence listed one null per run and each run asserts
+  # more than one:
+  #   grep -A45 'run .bastion_disabled_while_every_other_level_is_on.' \
+  #     tests/root_dispatch.tftest.hcl | grep -o 'output\.[a-z_]* [!=]= null'
+  # -A45 because the asserts sit ~40 lines into the run; a first version of this
+  # recipe used -A6 and returned NOTHING, which is the failure mode to watch for
+  # in any shipped recipe — an empty result reads like "no matches" and is
+  # indistinguishable from a real answer of zero unless you check.)
   #
   # Chained cross-module ids need override_resource here: mock_provider's
   # default random-string id for a computed attribute isn't a real Azure
@@ -712,8 +788,9 @@ run "dnsresolver_enabled_produces_real_outputs" {
   # four aks booleans) precisely so that a root passthrough which is HARDCODED
   # or silently DROPPED is detectable — neither is catchable against fixtures
   # that all share the conventional values. Do not "normalise" it back.
-  # remote_dns's two EXPORTS are literal MOCK strings (modules/remote_dns/
-  # outputs.tf), so the null/non-null checks below are plan-safe on their own.
+  # L-04 made remote_dns's two EXPORTS real computed attributes, so the
+  # null/non-null checks that used to be plan-safe here no longer are — see the
+  # clause below, which is why this run now asserts module instantiation instead.
   #
   # L-02: the added `wiring.vnet_id == module.network[0].vnet_id` clause compares
   # two COMPUTED attributes, which plain plan cannot evaluate. It first shipped
@@ -751,8 +828,20 @@ run "dnsresolver_enabled_produces_real_outputs" {
   }
 
   assert {
-    condition     = output.resolver_id != null && output.inbound_private_ip != null
-    error_message = "dnsResolver.enabled=true must produce real remote_dns outputs"
+    # L-04 changed what is provable HERE. Both exports are now COMPUTED resource
+    # attributes, so at plan they are unknown and `!= null` errors with "Unknown
+    # condition value" — measured. The enabled-side proof therefore moved to the
+    # apply-mode tests/remote_dns_root.tftest.hcl, which asserts `resolver_id`
+    # against the resolver's own attribute and discriminates
+    # `inbound_private_ip` from every sibling it could be mis-pointed at.
+    #
+    # What remains plan-safe and worth asserting here is the level's own
+    # dispatch: with dnsResolver ENABLED the module is instantiated, which the
+    # wiring clauses below prove. The disabled-side `== null` proofs are
+    # unaffected — outputs.tf's `try(module.remote_dns[0]...)` yields a DEFINITE
+    # null at count = 0, not an unknown.
+    condition     = length(module.remote_dns) == 1
+    error_message = "dnsResolver.enabled=true must instantiate the remote_dns module"
   }
 
   # L-02: remote_dns's four root passthroughs, asserted through the module's
@@ -1016,8 +1105,13 @@ run "bastion_disabled_while_every_other_level_is_on" {
   # Every other level IS on here, so their outputs must be present. Without this
   # the run would also pass if the guard were stuck at count=0 for everything.
   assert {
-    condition     = output.rg_name != null && output.cluster_name != null && output.resolver_id != null
-    error_message = "bastion-off.yaml enables network/aks/dnsResolver, so their outputs must still be produced — this clause stops the run passing vacuously on an all-levels-off dispatch"
+    # L-04 note: `output.resolver_id` was used here as the dnsResolver liveness
+    # signal, but it is now a COMPUTED attribute and unknown at plan. Swapped for
+    # the module-instantiation check, which is plan-safe and proves the same
+    # thing this clause needed: that the run is not passing vacuously against an
+    # all-levels-off dispatch.
+    condition     = output.rg_name != null && output.cluster_name != null && length(module.remote_dns) == 1
+    error_message = "bastion-off.yaml enables network/aks/dnsResolver, so rg_name and cluster_name must be produced and remote_dns must be INSTANTIATED (its own outputs are computed, hence the count check rather than a non-null one) — this clause stops the run passing vacuously on an all-levels-off dispatch"
   }
 
   # Both advisories are inherited from dnsresolver-enabled.yaml, which this
@@ -1047,11 +1141,12 @@ run "aks_disabled_while_the_other_enabled_levels_are_on" {
 
   assert {
     condition     = output.cluster_id == null && output.cluster_name == null && output.private_fqdn == null
-    error_message = "aks.enabled=false must produce no aks outputs while network/identity/bastion/egress/dnsResolver are enabled — the guard must read aks.enabled"
+    error_message = "aks.enabled=false must produce no aks outputs while network/identity/bastion/dnsResolver are enabled — the guard must read aks.enabled. (egress is deliberately NOT in that list: it is false in aks-off.yaml and in every fixture this file reaches, per the H-03 plan issue. An earlier version of this message claimed it was enabled — pre-existing from M-12, swept here because it sits five lines from a line L-04 rewrote and is the same class as the 'All 7 are now covered' error this diff fixed.)"
   }
 
   assert {
-    condition     = output.rg_name != null && output.bastion_id != null && output.resolver_id != null
-    error_message = "aks-off.yaml enables network/bastion/dnsResolver, so their outputs must still be produced — this clause stops the run passing vacuously"
+    # L-04: same swap as above — resolver_id is computed and unknown at plan.
+    condition     = output.rg_name != null && output.bastion_id != null && length(module.remote_dns) == 1
+    error_message = "aks-off.yaml enables network/bastion/dnsResolver, so rg_name and bastion_id must be produced and remote_dns must be INSTANTIATED (its own outputs are computed, hence the count check rather than a non-null one) — this clause stops the run passing vacuously"
   }
 }

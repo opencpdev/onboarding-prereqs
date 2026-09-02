@@ -7,9 +7,18 @@
 # This is also what makes the count-dispatch (E-01/E-02) genuinely observable
 # today: flip a level off and its outputs here resolve to null.
 #
-# Module outputs today are MOCK placeholders (per operator request, pending
-# each module's own Tracker epic) — see modules/*/outputs.tf. These
-# references will keep working unchanged once those become real.
+# STALE CLAIM RETRACTED. This header used to say "Module outputs today are MOCK
+# placeholders (per operator request, pending each module's own Tracker epic)".
+# That ceased to be true at J-04/K-04/L-04, which replaced every MOCK literal
+# with a real resource attribute. Derive it, do not trust this sentence:
+#   grep -rn 'value *= *"MOCK' modules/
+# returns nothing. The prediction the sentence made — that these `try()`
+# references would keep working unchanged once the outputs became real — held,
+# which is presumably why nobody re-read it. Derived, since the first attempt at
+# this sentence guessed: `git grep -ln "MOCK placeholders" e793379` names exactly
+# two files, this one and tests/root_dispatch.tftest.hcl — so ONE other file,
+# carrying two sites, and this one (whose `try()` wrappers are the actual subject
+# of those corrections) was the copy missed.
 # =============================================================================
 
 output "rg_name" {

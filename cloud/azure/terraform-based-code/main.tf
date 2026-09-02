@@ -243,8 +243,23 @@ module "remote_dns" {
   #
   # Disclosed residue: the `try(..., false)` DEFAULT is not falsifiable —
   # mutating it to `true` leaves the suite green. Classified, as R-30 requires:
-  # an equivalent mutant today, because all 51 fixtures author
+  # an equivalent mutant today, because EVERY fixture in tests/data authors
   # `dnsResolver.enabled` explicitly and `cue vet` rejects its omission
+  # (NO COUNT HERE IS LOAD-BEARING. The claim is "every fixture authors it",
+  # which is a property of the set, not a tally, so nothing below needs updating
+  # when a fixture lands. The stale version of this claim lived in exactly two
+  # places, here and tracker-status.md's M-12 row, both reading "51" — a figure
+  # that was correct when the sentence was written at 183fe77 and stayed correct
+  # until 9312b27 took the set to 53. ("True only at 183fe77", as an earlier
+  # draft put it, is a false universal: 51 also held at earlier commits.) An earlier retraction here said "three rows,
+  # three different figures", conflating it with the separate `inboundEndpointName`
+  # sentence in L-03's row: two different claims, not one claim in three places.
+  # Derive the current state — this
+  # command derives the CLAIM, not just a total, because a fixture that omitted
+  # the key would show up as a `null` line and there are none:
+  #   yq '.dnsResolver.enabled' tests/data/*.yaml | sort | uniq -c
+  # An earlier recipe here was `grep -c '^  enabled:'`, which was WRONG: it
+  # prints one count per level block per file and says nothing about dnsResolver.)
   # ("incomplete value bool"). It becomes REACHABLE, and then untested, if
   # DL-16's lifecycle-only authoring (inputs/schema.cue:18-20, the block that names DL-16) is ever
   # supported — see the note on tracker-status.md's M-12 row.

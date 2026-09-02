@@ -146,3 +146,102 @@ run "inbound_endpoint_sits_in_the_reserved_inbound_subnet" {
     error_message = "the schema allows exactly one ip_configurations block (min 1, max 1)"
   }
 }
+
+run "exports_are_real_resource_attributes_not_placeholders" {
+  # L-04: written BEFORE outputs.tf stops returning MOCK literals — expected red.
+  # Acceptance is "available", and PRD §8.7's Exports line is "resolver id,
+  # inbound endpoint private IP", so both must be the REAL attributes.
+  #
+  # `private_ip_address` is Optional+COMPUTED (L-02's schema probe), so it is
+  # unknown at plan and needs an override. L-03's lesson applies: that override
+  # must be MEASURED load-bearing rather than assumed, and it must not make the
+  # assertion vacuous. Both are checked in the mutation battery — re-pointing
+  # either output at a sibling attribute is CAUGHT.
+  command = plan
+
+  module {
+    source = "./modules/remote_dns"
+  }
+
+  override_resource {
+    target          = azurerm_private_dns_resolver.this
+    override_during = plan
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-l04-rg/providers/Microsoft.Network/dnsResolvers/opencp-dev-l04-resolver"
+    }
+  }
+
+  # L-04: the OBJECT shape works, where list/tuple shapes do not. Terraform wants
+  # a bare object for a `max_items = 1` NestingList block — `[{...}]`,
+  # `tolist([{...}])` and the full-attribute variants all fail with "expected an
+  # object type for attribute .ip_configurations[0]". An earlier version of this
+  # run recorded that as "Terraform refuses to reshape a nested block" and shipped
+  # a weaker discrimination-only proof on the strength of it. That was FALSE, and
+  # review found the working shape.
+  override_resource {
+    target          = azurerm_private_dns_resolver_inbound_endpoint.this
+    override_during = plan
+    values = {
+      ip_configurations = { private_ip_address = "10.68.18.132" }
+    }
+  }
+
+  variables {
+    resource_group_name   = "opencp-dev-l04-rg"
+    location              = "swedencentral"
+    resolver_name         = "opencp-dev-l04-resolver"
+    vnet_id               = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-l04-rg/providers/Microsoft.Network/virtualNetworks/opencp-dev-l04-vnet"
+    inbound_endpoint_name = "opencp-dev-l04-inbound-ep"
+    inbound_subnet_id     = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-l04-rg/providers/Microsoft.Network/virtualNetworks/opencp-dev-l04-vnet/subnets/opencp-dev-snet-dns-private-resolver-inbound"
+  }
+
+  # Exact values, not `!= null` — the I-12 lesson: a non-null assertion is
+  # satisfied by a placeholder string just as well as by a real attribute, which
+  # is exactly how these two outputs stayed MOCK through three items.
+  assert {
+    condition     = output.resolver_id == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-l04-rg/providers/Microsoft.Network/dnsResolvers/opencp-dev-l04-resolver"
+    error_message = "resolver_id must be azurerm_private_dns_resolver.this.id, not a MOCK literal or another attribute"
+  }
+
+  # Round-3 review finding 1. The `wiring.resolver_arm_id` key had exactly ONE
+  # oracle — the root run — so hardcoding it to THAT run's override literal
+  # stayed green, and I recorded it as a forced equivalent mutant needing "a
+  # second positive root fixture". Review measured that claim FALSE: this run
+  # already overrides the resolver with a DIFFERENT id, so one clause here is
+  # enough. That makes the key's two oracles disagree by construction, and no
+  # single literal satisfies both — the same two-pin mechanism that closed
+  # `inbound_private_ip`. Measured: the root-literal hardcode goes from GREEN
+  # 121/121 to CAUGHT.
+  assert {
+    condition     = output.wiring.resolver_arm_id == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-l04-rg/providers/Microsoft.Network/dnsResolvers/opencp-dev-l04-resolver"
+    error_message = "wiring.resolver_arm_id must be the resolver's own id — pinned here to a value distinct from the root run's, so a hardcode to either literal fails the other run"
+  }
+
+  # DO NOT DELETE THIS PIN, and do not delete the one in
+  # tests/remote_dns_root.tftest.hcl either. The two are JOINTLY the proof and
+  # NEITHER closes the hardcode class alone. Measured — each literal is caught by
+  # exactly one run, the OTHER file's pin:
+  #   hardcode the output to "10.68.18.132" (the literal pinned HERE)
+  #     -> caught only by run "dnsresolver_root_resolves_the_inbound_subnet_name"
+  #   hardcode it to "10.99.77.55" (the literal pinned THERE)
+  #     -> caught only by run "exports_are_real_resource_attributes_not_placeholders"
+  #
+  # What an exact pin DOES close, which is why it replaced the original form: a
+  # discrimination-only formulation shipped first and review measured that
+  # `"PLACEHOLDER-..."` and even a plausible `"10.0.0.4"` both passed it, with
+  # only a literal `"MOCK"` prefix caught — a spot-patch on one string rather
+  # than a guard on the class.
+  #
+  # This comment used to say the pin "subsumes the placeholder/hardcode class
+  # entirely" and "catches all of them". FALSE by construction — the pin IS
+  # `== "10.68.18.132"`, so a hardcode to that same literal satisfies it. The
+  # retraction was written into the root file and NOT swept to this copy, so the
+  # false sentence outlived its own correction by a full review round. That is
+  # the R-30 "grep for it" rule: a claim is copy-pasted more often than it is
+  # written, and fixing one copy fixes nothing.
+  assert {
+    condition     = output.inbound_private_ip == "10.68.18.132"
+    error_message = "inbound_private_ip must be the endpoint's ip_configurations[0].private_ip_address (PRD §8.7 Exports) — not a placeholder, not another attribute, not a plausible-looking hardcoded IP"
+  }
+
+}
