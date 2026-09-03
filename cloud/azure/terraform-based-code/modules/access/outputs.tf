@@ -1,5 +1,5 @@
 # =============================================================================
-# modules/access/outputs.tf — all real as of K-04 (PRD §8.6 Exports: RBAC
+# modules/access/outputs.tf — all real as of K-04 (PRD §8.6 Outputs: RBAC
 # assignment ids; CA policy id if created), plus the K-02/K-03 pass-through
 # wiring output below.
 #
@@ -9,7 +9,7 @@
 # network F-04, identity G-04, egress H-04, aks I-12, bastion J-04. Only
 # modules/remote_dns legitimately still carries it, pending Epic L.)
 # =============================================================================
-# K-04: real resource attribute references (PRD §8.6 Exports: "RBAC assignment
+# K-04: real resource attribute references (PRD §8.6 Outputs: "RBAC assignment
 # ids; CA policy id (if created)") — replaces the "MOCK-rbac_assignment_id"
 # literal that stood here from A-03 until K-02/K-03 gave this module real
 # resources.

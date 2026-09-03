@@ -1,5 +1,5 @@
 # =============================================================================
-# modules/aks/outputs.tf — I-12: real outputs (PRD §8.4 Exports: cluster id,
+# modules/aks/outputs.tf — I-12: real outputs (PRD §8.4 Outputs: cluster id,
 # private_fqdn, oidc issuer url — "available to access/remote-dns", the two
 # still-stub modules that will consume these once their own epics land).
 # =============================================================================

@@ -296,6 +296,47 @@ resource "terraform_data" "validation" {
       error_message = "dnsResolver.enabled requires network.enabled and dnsResolver.inboundSubnet to reference an existing network.subnets entry (DL-9)."
     }
 
+    # ---- R-32: DL-9 inbound-subnet FITNESS, not just existence ---------------
+    #
+    # An amendment to B-05/B-06 rather than a reopening: B-06 above proves the
+    # named subnet EXISTS, and nothing proved it was the RIGHT one. Two distinct
+    # failure modes, deliberately split into two preconditions so each fixture
+    # exercises exactly one axis (R-27/R-28: a shared `expect_failures` target is
+    # satisfied by ANY precondition firing, so an aggregate check would let one
+    # axis pass via the other's guard).
+    #
+    # Why this is NOT a copy of B-05. `AzureFirewallSubnet`/`AzureBastionSubnet`
+    # are Azure-MANDATED literal names — Azure rejects anything else, so B-05
+    # merely moves that failure to plan. `...-resolver-inbound` is a PROJECT
+    # convention: PRD §9's reserved-name list (PRD.md:235) does not include it,
+    # and DL-9 (PRD.md:280) says the reserved inbound subnet "already exists",
+    # so it may be pre-existing and named by someone else. Azure's REAL
+    # requirement is the delegation, which is what the first check enforces.
+
+    # (1) The delegation — Azure's actual constraint. Skipped when the subnet is
+    # absent, because B-06 above already reports that and a second error on the
+    # same input would only muddy the message.
+    precondition {
+      condition = !try(local.dns_resolver.enabled, false) || (
+        !contains(keys(local.subnet_delegations), try(local.dns_resolver.inboundSubnet, "")) ||
+        try(local.subnet_delegations[local.dns_resolver.inboundSubnet], null) == "Microsoft.Network/dnsResolvers"
+      )
+      error_message = "dnsResolver.inboundSubnet must name a subnet delegated to \"Microsoft.Network/dnsResolvers\" — Azure requires the DNS Private Resolver inbound endpoint's subnet to carry that delegation, and would reject this at APPLY (R-32, DL-9)."
+    }
+
+    # (2) The reserved OUTBOUND subnet — the only genuinely SILENT mistake here.
+    # That subnet exists AND is delegated to Microsoft.Network/dnsResolvers, so
+    # B-06 and check (1) both pass and real Azure ACCEPTS it; the inbound
+    # endpoint then lands in the subnet PRD §8.7 reserves for the outbound
+    # endpoint, which is out of scope only FOR NOW. Phrased as a NEGATIVE
+    # (reject the known-wrong name) rather than requiring the known-right one,
+    # so it imposes no naming scheme on an operator whose inbound subnet
+    # pre-dates this project.
+    precondition {
+      condition     = !try(local.dns_resolver.enabled, false) || !endswith(try(local.dns_resolver.inboundSubnet, ""), "-resolver-outbound")
+      error_message = "dnsResolver.inboundSubnet must not name the reserved outbound subnet — PRD §8.7 builds ONLY the inbound endpoint, and that subnet is reserved for an outbound endpoint that is out of scope. Azure would accept this silently (R-32, DL-9)."
+    }
+
     # ---- egress / outbound-type coherence -------------------------------------
     # outboundType is DERIVED (local.outbound_type, B-02) — this only rejects
     # an author contradicting that: writing userDefinedRouting by hand while

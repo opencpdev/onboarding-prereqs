@@ -43,6 +43,14 @@ locals {
   # validation (B-04) and any module that needs a subnet's prefix by name
   # ahead of the network module's own id outputs.
   subnet_cidrs = { for s in local.network.subnets : s.name => s.addressPrefix }
+
+  # R-32: subnet name -> delegation (null when the subnet has none). Same shape
+  # and same guarantees as subnet_cidrs above — `network.subnets` is required by
+  # inputs/schema.cue, so neither needs a `try()` around the comprehension.
+  # Feeds the DL-9 delegation precondition in validation.tf: Azure requires the
+  # DNS-resolver inbound endpoint's subnet to be delegated to
+  # Microsoft.Network/dnsResolvers, which nothing validated before R-32.
+  subnet_delegations = { for s in local.network.subnets : s.name => try(s.delegation, null) }
 }
 
 # ---- CIDR arithmetic helpers (B-04) -----------------------------------------

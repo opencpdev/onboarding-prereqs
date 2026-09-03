@@ -241,7 +241,7 @@ run "exports_are_real_resource_attributes_not_placeholders" {
   # written, and fixing one copy fixes nothing.
   assert {
     condition     = output.inbound_private_ip == "10.68.18.132"
-    error_message = "inbound_private_ip must be the endpoint's ip_configurations[0].private_ip_address (PRD §8.7 Exports) — not a placeholder, not another attribute, not a plausible-looking hardcoded IP"
+    error_message = "inbound_private_ip must be the endpoint's ip_configurations[0].private_ip_address (PRD §8.7 Outputs) — not a placeholder, not another attribute, not a plausible-looking hardcoded IP"
   }
 
 }

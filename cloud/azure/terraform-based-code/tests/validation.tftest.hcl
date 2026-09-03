@@ -466,6 +466,49 @@ run "bad_dnsresolver_subnet_missing_fails" {
   expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
 }
 
+run "bad_dnsresolver_subnet_not_delegated_fails" {
+  # R-32 (Epic-A-I-fixes amendment, extends B-05/B-06 for DL-9). Written BEFORE
+  # the precondition exists — expected red.
+  #
+  # Azure requires the DNS-resolver inbound endpoint's subnet to be DELEGATED to
+  # Microsoft.Network/dnsResolvers. Nothing validated that: B-06 only requires
+  # the name to EXIST in network.subnets, so pointing `inboundSubnet` at any
+  # subnet at all passed plan and failed later, at apply, against real Azure.
+  # violates: dnsResolver.inboundSubnet must name a subnet delegated to
+  # Microsoft.Network/dnsResolvers (R-32).
+  command = plan
+  variables {
+    input_file = "tests/data/bad-dnsresolver-subnet-not-delegated.yaml"
+  }
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
+}
+
+run "bad_dnsresolver_subnet_is_outbound_fails" {
+  # R-32, second axis. Written BEFORE the precondition exists — expected red.
+  #
+  # This is the mistake NOTHING caught, at plan or at apply: the reserved
+  # `...-resolver-outbound` subnet exists AND is delegated to
+  # Microsoft.Network/dnsResolvers, so B-06 passes, the delegation precondition
+  # above passes, and real Azure ACCEPTS it. The inbound endpoint then lands in
+  # the subnet PRD §8.7 reserves for the outbound endpoint — which PRD §8.7
+  # keeps out of scope only FOR NOW, so the two would collide if it is ever
+  # added.
+  #
+  # Deliberately a NEGATIVE-name check, not a positive one: unlike B-05's
+  # `AzureBastionSubnet`/`AzureFirewallSubnet`, `...-resolver-inbound` is a
+  # PROJECT convention and not an Azure-mandated literal, and DL-9 says the
+  # reserved inbound subnet "already exists" — it may be pre-existing and named
+  # by someone else. Rejecting the known-wrong name imposes no naming scheme;
+  # requiring the known-right one would.
+  # violates: dnsResolver.inboundSubnet must not name the reserved outbound
+  # subnet (R-32, DL-9, PRD §8.7).
+  command = plan
+  variables {
+    input_file = "tests/data/bad-dnsresolver-subnet-is-outbound.yaml"
+  }
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
+}
+
 run "bad_sshkey_unreadable_fails" {
   # R-02 (Epic-A-I-fixes, fixes B-08): the sshPublicKeyPath-readable
   # precondition (validation.tf, the fileexists(pathexpand(...)) check) has

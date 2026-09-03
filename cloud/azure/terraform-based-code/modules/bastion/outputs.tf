@@ -1,5 +1,5 @@
 # =============================================================================
-# modules/bastion/outputs.tf — all real as of J-04 (PRD §8.5 Exports: bastion
+# modules/bastion/outputs.tf — all real as of J-04 (PRD §8.5 Outputs: bastion
 # name, id), plus the J-02/J-03 pass-through wiring outputs below.
 # =============================================================================
 # J-04: real resource attribute references — replaces the MOCK placeholder that

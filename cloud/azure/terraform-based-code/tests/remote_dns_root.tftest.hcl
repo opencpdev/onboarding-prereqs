@@ -226,7 +226,7 @@ run "dnsresolver_root_resolves_the_inbound_subnet_name" {
   # (`-filter=tests/remote_dns.tftest.hcl`) fails 2 passed / 1 failed on its own.
   assert {
     condition     = output.resolver_id == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-dnsres-rg/providers/Microsoft.Network/dnsResolvers/opencp-dev-root-l04-resolver"
-    error_message = "resolver_id must export azurerm_private_dns_resolver.this.id (PRD §8.7 Exports) — pinned to a value distinct from the module test's, so no one literal can satisfy both"
+    error_message = "resolver_id must export azurerm_private_dns_resolver.this.id (PRD §8.7 Outputs) — pinned to a value distinct from the module test's, so no one literal can satisfy both"
   }
 
   # The equality clause stays: it is what keeps `wiring.resolver_arm_id` itself
@@ -286,7 +286,7 @@ run "dnsresolver_root_resolves_the_inbound_subnet_name" {
       output.inbound_private_ip != module.remote_dns[0].wiring.inbound_subnet_id &&
       !startswith(output.inbound_private_ip, "MOCK")
     )
-    error_message = "inbound_private_ip must be the endpoint's ip_configurations[0].private_ip_address (PRD §8.7 Exports) — not the resolver id, the endpoint name, or the subnet id"
+    error_message = "inbound_private_ip must be the endpoint's ip_configurations[0].private_ip_address (PRD §8.7 Outputs) — not the resolver id, the endpoint name, or the subnet id"
   }
 
   # Both advisories are inherited from this fixture: the /28 apiserver floor and

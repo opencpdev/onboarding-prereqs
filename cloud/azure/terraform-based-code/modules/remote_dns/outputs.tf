@@ -1,7 +1,7 @@
 # =============================================================================
 # modules/remote_dns/outputs.tf — all real as of L-04.
 #
-# PRD §8.7 Exports: "resolver id, inbound endpoint private IP". Both were MOCK
+# PRD §8.7 Outputs: "resolver id, inbound endpoint private IP". Both were MOCK
 # literals from A-03 until this row, matching the J-02/J-03/J-04 precedent where
 # modules/bastion carried real resources alongside MOCK outputs until J-04
 # replaced them.
