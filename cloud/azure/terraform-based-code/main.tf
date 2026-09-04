@@ -237,9 +237,15 @@ module "remote_dns" {
   source = "./modules/remote_dns"
   # L-01: the level's guard. Same decision as H-01/egress, J-01/bastion and
   # K-01/access — `count` on the module CALL, not inside the module — so
-  # "disabled => no resources" is a ROOT property, asserted by TWO runs in
-  # tests/root_dispatch.tftest.hcl (every level off; and this level off with the
-  # other five ON), never in tests/remote_dns.tftest.hcl.
+  # "disabled => no resources" is a ROOT property, never provable in
+  # tests/remote_dns.tftest.hcl. The LIVE proof is
+  # run "disabled_dns_resolver_creates_no_resources" in its own file,
+  # tests/remote_dns_disabled.tftest.hcl (L-05) — its own file because
+  # `terraform test` skips every run after a failure in the same file, so a run
+  # placed later in tests/root_dispatch.tftest.hcl is skip-masked under exactly
+  # the mutation it exists to catch. Related dispatch runs live in
+  # tests/root_dispatch.tftest.hcl; no count is quoted here because it has
+  # already gone stale once.
   #
   # Disclosed residue: the `try(..., false)` DEFAULT is not falsifiable —
   # mutating it to `true` leaves the suite green. Classified, as R-30 requires:

@@ -19,12 +19,15 @@
 # on the module CALL in root main.tf — the same decision taken for H-01/egress,
 # J-01/bastion and K-01/access, so all seven levels dispatch identically. The
 # consequence is that "disabled => no resources" cannot be tested from inside
-# this module; it is a ROOT property, asserted by TWO runs in
-# tests/root_dispatch.tftest.hcl: `all_levels_disabled_produces_null_outputs_everywhere`
-# (every level off) and `remote_dns_disabled_while_five_other_levels_are_on` (this
-# level off, the other five ON). The second exists because review measured that
-# the first ALONE cannot tell WHICH key the guard reads — a guard rewritten to
-# `try(local.bastion.enabled, false)` passed the entire suite.
+# this module; it is a ROOT property. The LIVE proof is
+# run "disabled_dns_resolver_creates_no_resources" in tests/remote_dns_disabled.tftest.hcl
+# (L-05), which asserts `length(module.remote_dns) == 0` and fires in the real
+# suite. tests/root_dispatch.tftest.hcl carries the related dispatch runs,
+# including `remote_dns_disabled_while_five_other_levels_are_on`, which exists
+# because review measured that an all-levels-off run ALONE cannot tell WHICH key
+# the guard reads — a guard rewritten to `try(local.bastion.enabled, false)`
+# passed the entire suite. No run count is quoted: it was "TWO" in four places
+# and went stale the moment L-05 added another.
 #
 # Provider-schema verification (R-3, mandatory here because this is the first
 # use of `azurerm_private_dns_resolver*` in this track): probed azurerm 4.81.0

@@ -112,7 +112,14 @@ run "all_levels_disabled_produces_null_outputs_everywhere" {
   }
 
   assert {
-    condition     = output.resolver_id == null && output.inbound_private_ip == null
+    # L-05: the `length(...) == 0` clause here is INERT, and that is measured, not
+    # assumed. Under a broken guard this run aborts EARLIER with "Missing required
+    # argument ... virtual_network_id" — network is off in this fixture, so
+    # `try(module.network[0].vnet_id, null)` is null and the plan never reaches an
+    # assertion. Kept because it is the correct thing to assert and costs nothing;
+    # NOT counted as coverage. The live proof is
+    # run "disabled_dns_resolver_creates_no_resources" in its own file.
+    condition     = output.resolver_id == null && output.inbound_private_ip == null && length(module.remote_dns) == 0
     error_message = "dnsResolver.enabled=false must not produce any remote_dns outputs"
   }
 }
@@ -1063,7 +1070,16 @@ run "remote_dns_disabled_while_five_other_levels_are_on" {
   }
 
   assert {
-    condition     = output.resolver_id == null && output.inbound_private_ip == null
+    # L-05: this clause is the REAL detector, and review measured that I had it
+    # backwards. WITH it, a `count = 1` guard gives "Test assertion failed";
+    # WITHOUT it, the same mutation gives only "Unknown condition value" — an error,
+    # because once the module exists its outputs are computed and unknown at plan.
+    # So this one line converts a crash into an assertion. I had recorded both this
+    # and the clause ~950 lines above as mere "defence in depth"; that was wrong in
+    # both directions — the other one is inert, this one closes the property.
+    # It is still SKIP-MASKED in this shared-state file, which is why the
+    # standalone tests/remote_dns_disabled.tftest.hcl exists.
+    condition     = output.resolver_id == null && output.inbound_private_ip == null && length(module.remote_dns) == 0
     error_message = "dnsResolver.enabled=false must produce no remote_dns outputs even when every other level is enabled — the guard must read dnsResolver.enabled, not some other level's flag"
   }
 

@@ -5,17 +5,62 @@
 # L-01 is a `count`-guard row and ships no standalone code, following the
 # H-01/J-01/K-01 precedent: the guard is `count` on the module CALL in root
 # main.tf, not inside the module, so "disabled => no resources" is a ROOT
-# property. It is asserted by two runs in tests/root_dispatch.tftest.hcl —
-# `all_levels_disabled_produces_null_outputs_everywhere` and
-# `remote_dns_disabled_while_five_other_levels_are_on` — not here, because a
-# module-level test cannot see a guard that lives on its own call site. The
-# second run exists because the first alone could not tell which key the guard
-# reads.
+# property, proven in tests/remote_dns_disabled.tftest.hcl and supported by the
+# dispatch runs in tests/root_dispatch.tftest.hcl — not here, because a
+# module-level test cannot see a guard that lives on its own call site.
+# `remote_dns_disabled_while_five_other_levels_are_on` exists because an
+# all-levels-off run alone could not tell which key the guard reads. No run
+# count is quoted here: this sentence said "two" in four separate files, and it
+# was ALREADY wrong before L-05 — one of the two it named is inert, as this
+# header records below — after which L-05 added a third. Saying it "went stale
+# when L-05 added a run" would imply it had been accurate.
 #
-# NOT L-05. L-05's Acceptance is "resources only when enabled"; this file was
-# created here because L-02 needed a red test to drive, and it must not be used
-# to close L-05 on its own — the guard it would have to exercise lives at the
-# module's CALL SITE, which this file cannot reach.
+# L-05 IS CLOSED, BUT NOT BY THIS FILE — and the Tracker row naming this file is
+# the reason that has to be said explicitly. L-05's Acceptance is "resources only
+# when enabled". The guard it must exercise is `count` on the module CALL in root
+# main.tf, which a module-level test cannot reach: every run below supplies its
+# own inputs directly to `module { source = "./modules/remote_dns" }`, so the
+# module is instantiated unconditionally here BY CONSTRUCTION. No run in this
+# file can ever fail because the guard is broken. Adding one that appeared to
+# would be theatre.
+#
+# L-05's proof is therefore a ROOT property, and it lives in its OWN file:
+# run "disabled_dns_resolver_creates_no_resources" in
+# tests/remote_dns_disabled.tftest.hcl, asserting `length(module.remote_dns) == 0`
+# against tests/data/valid.yaml — which already has the level switched OFF with
+# every dnsResolver field populated, so a broken guard instantiates the module
+# cleanly and only a count assertion can see it.
+#
+# Why its own file, which is the substance of L-05 and was learned the hard way:
+# L-05's first attempt put that run at the END of tests/root_dispatch.tftest.hcl.
+# It passed in isolation, so it was recorded as proof — but `terraform test`
+# SKIPS every run after a failure in the same file, so under an actual broken
+# guard the earlier runs failed first and this one was reported `skip`. Measured:
+# `count = 1` gave 62 passed / 4 failed / 58 skipped with BOTH remote_dns
+# disabled-side runs among the skipped. The proof existed only when a human
+# extracted it. Review caught that.
+#
+# The dispatch runs in tests/root_dispatch.tftest.hcl support it, and their two
+# `length(module.remote_dns) == 0` clauses have OPPOSITE, measured statuses,
+# recorded at each clause: the one in
+# run "remote_dns_disabled_while_five_other_levels_are_on" is a real detector
+# (with it, `count = 1` gives "Test assertion failed"; without it, only "Unknown
+# condition value" — an error), while the one in
+# run "all_levels_disabled_produces_null_outputs_everywhere" is INERT, because
+# that run aborts earlier on a missing `virtual_network_id` (network is off in
+# its fixture). An earlier version of this header called both "defence in depth",
+# which was wrong in both directions.
+#
+# Corrected here too: that version said the older runs' fixtures "omit the
+# dnsResolver fields entirely". In fact every fixture that switches the level
+# off POPULATES those fields except `minimal.yaml`. No count is quoted: the
+# first correction of this sentence did quote them, and the same commit's
+# deletion of a redundant fixture made both figures wrong before they shipped.
+# Derive with
+#   yq '.dnsResolver.enabled' tests/data/*.yaml | sort | uniq -c
+#
+# What this file DOES own is L-02/L-03/L-04: the resources themselves and the
+# exports, proven per-attribute below.
 #
 # Fixture-distinctness (R-01): every value below is deliberately DIFFERENT from
 # the ones tests/data/dnsresolver-enabled.yaml carries (that fixture uses
