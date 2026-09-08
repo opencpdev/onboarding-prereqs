@@ -83,3 +83,19 @@ Work this backlog with `/next-backlog-v1-items`, not `/next`.
 | R-19 | G-04 reviewer placeholder: no issue found | G-04 | N/A — same as R-17 | Done |
 | R-20 | G-05 reviewer placeholder: no issue found | G-05 | N/A — same as R-17 | Done |
 | R-21 | I-01 reviewer placeholder: no issue found | I-01 | N/A — same as R-17 | Done |
+
+
+## Post-audit verification improvements (NOT Epic-A-I audit findings — outside the gate)
+
+Rows here were raised by adversarial reviews of LATER Tracker items, not by the
+retrospective Epic-A-I audit. They are scheduled improvements to the verification
+machinery. **They are deliberately outside the `Backlog: Epic-A-I-fixes` gate in
+`CLAUDE.md`**: that gate exists to stop the main Tracker resuming while audit
+remediation is outstanding, and conflating the two would either block `/next`
+for non-audit work or force the gate line into a hedge. `/next-backlog-v1-items`
+works the Action-items table above; these are picked up by the Tracker row that
+owns them (named in each row's Deps).
+
+| ID | Task | Deps | Acceptance | Est | Status |
+|---|---|---|---|---|---|
+| R-33 | **`tests/check_refs.py` does not scan shell scripts, so every `CASE n` citation in the shell suites is verified by nobody.** Raised by M-02's adversarial review (2026-09-08) and pre-existing since M-01. Derived: `check_refs.py` walks only `.tf` / `.tftest.hcl` (plus tracked `.md` for table arity), while the shell suites (`test_install`, `test_preflight`, `test_validate`, and any Epic M adds) carry `CASE n` citations that no gate reads (derive with `grep -o 'CASE [0-9]+' tests/test_*.sh \| wc -l`; an earlier version of this row said "42", which was the count of LINES containing "CASE" in two suites — a different quantity, and stale within its own commit, since M-04 added a third suite) — a citation naming a case that was renamed or deleted would go unnoticed. This is the exact defect class check_refs exists to catch, and it has already caught four such defects in HCL. Note `CASE n` is a NEW reference kind: unlike `run`/`check`/fixture names it is file-local, so the checker must verify the cited case exists **in the same file**, and its `--selftest` needs cases for it. **Timing, and why deferring is safe:** `check_refs` re-validates EVERY file on every run, so widening it is RETROACTIVE — it will catch bad citations in suites written before the fix exactly as well as after. There is therefore no accumulating debt, which is the only thing that would argue for doing it immediately. The natural home is **M-12**, which owns the three checkers and wires them into `lint`. Deps are set to M-05 rather than M-12 because M-05 is the point at which the shell suites become GATED (`task test`): before that an unverified citation can only mislead a reader, after it, a real gate. Pull it forward if a citation defect surfaces in a shell suite sooner. | M-05 | shell suites' `CASE n` citations are gate-verified; a renamed/deleted case fails the scan; `--selftest` covers the new reference kind | 1 | Backlog |

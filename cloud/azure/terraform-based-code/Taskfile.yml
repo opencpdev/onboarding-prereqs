@@ -1,12 +1,12 @@
 # =============================================================================
 # Taskfile.yml — opencp-iac-tf orchestration pipeline (PRD §13).
 #
-# This file is built incrementally across Tracker epics. Present today:
-# `init` + `backend:bootstrap` (Epic C) and `preflight` (M-01). Still to land in
-# Epic M: install, lint, validate, test, plan, policy, approve, up, output,
-# refresh, destroy, decommission, up:<level>, and CI wiring — do not treat this
-# file as complete yet. Derive what exists rather than trusting this list:
+# This file is built incrementally across Tracker epics, and this enumeration
+# has now gone stale TWICE (it kept listing `install` and `validate` as pending
+# after they landed). DERIVE what exists — do not trust the list below:
 #   task --list
+# Still to land in Epic M as of M-04: lint, test, plan, policy, approve, up,
+# output, refresh, destroy, decommission, up:<level>, and CI wiring.
 # =============================================================================
 version: '3'
 
@@ -56,6 +56,25 @@ tasks:
       one — regenerate deliberately with `terraform init -upgrade` and commit it.
     cmds:
       - bash scripts/install.sh
+
+  validate:
+    desc: >
+      Static gates (M-04, PRD §14 T4): `fmt -check -recursive`, then
+      `terraform validate`, then `tflint` over the root AND each module.
+      Delegates to scripts/validate.sh.
+
+      fmt runs with -check and never without: this task CHECKS and will not
+      rewrite your files. tflint is OPTIONAL per the Tracker row — absent, it
+      SKIPS loudly rather than failing — but when present it runs once per
+      DIRECTORY with an absolute --config, because tflint only reads
+      .tflint.hcl from the directory it runs in, so a single root invocation
+      would silently lint nothing in the modules.
+
+      Requires providers to be initialised (.terraform/), since
+      `terraform validate` needs them; if they are not, this fails early and
+      points at `task install` rather than relaying terraform's own message.
+    cmds:
+      - bash scripts/validate.sh
 
   init:
     desc: >
