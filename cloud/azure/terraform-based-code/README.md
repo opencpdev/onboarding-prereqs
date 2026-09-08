@@ -17,7 +17,7 @@ A retrospective adversarial-audit remediation backlog, `Epic-A-I-fixes` (see thi
 ## Quickstart (once the pipeline exists)
 
 ```bash
-task preflight         # verify terraform/tofu, az login, jq/yq [not yet implemented — Epic M]
+task preflight         # verify terraform/tofu, az login+subscription, jq/yq, provider init (M-01)
 task backend:bootstrap # one-time: create the azurerm state storage account + container (no-op for local backend)
 task init               # terraform init -backend-config (from input.yaml's backend.* section)
 task validate           # terraform fmt -check + validate + tflint [not yet implemented — Epic M]
@@ -27,6 +27,6 @@ task up                 # approve → terraform apply [not yet implemented — E
 task output             # terraform output -json -> report [not yet implemented — Epic M]
 ```
 
-Today, only `init` and `backend:bootstrap` exist (Epic C) — the rest of this pipeline lands in Epic M. Until then, run the underlying tools directly: `terraform fmt -check && terraform validate`, `terraform test`, `terraform plan`, etc.
+Today, `init` and `backend:bootstrap` (Epic C) and `preflight` (M-01) exist — the rest of this pipeline lands in Epic M. Derive what is actually there with `task --list` rather than trusting this list, which has now gone stale twice. Until then, run the underlying tools directly: `terraform fmt -check && terraform validate`, `terraform test`, `terraform plan`, etc.
 
 Copy `../prd-and-tracker-files/terraform/input.example.yaml` (or `input.minimal.yaml`) into `inputs/` as your working input before running `task plan` (or `terraform plan` directly).

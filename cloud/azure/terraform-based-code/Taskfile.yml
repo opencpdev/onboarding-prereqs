@@ -1,11 +1,12 @@
 # =============================================================================
 # Taskfile.yml — opencp-iac-tf orchestration pipeline (PRD §13).
 #
-# This file is built incrementally across Tracker epics — today it only has
-# the tasks Epic C (backend selection) needs: `init` and `backend:bootstrap`.
-# The rest of the pipeline (preflight, install, lint, validate, test, plan,
-# policy, approve, up, output, refresh, destroy, decommission, up:<level>,
-# and CI wiring) lands with Epic M — do not treat this file as complete yet.
+# This file is built incrementally across Tracker epics. Present today:
+# `init` + `backend:bootstrap` (Epic C) and `preflight` (M-01). Still to land in
+# Epic M: install, lint, validate, test, plan, policy, approve, up, output,
+# refresh, destroy, decommission, up:<level>, and CI wiring — do not treat this
+# file as complete yet. Derive what exists rather than trusting this list:
+#   task --list
 # =============================================================================
 version: '3'
 
@@ -18,6 +19,28 @@ tasks:
     cmds:
       - task --list
     silent: true
+
+  preflight:
+    desc: >
+      Dependency preflight (M-01, PRD §10 U4, DL-13): verifies terraform (or
+      tofu), az (logged in + subscription set to config.subscriptionId), jq, yq
+      and provider init, then prints a JSON+table status report. Missing tools
+      fail fast with install guidance. Delegates to scripts/preflight.sh.
+
+      ARM_SUBSCRIPTION_ID: PRD §16 (PRD.md:357) wants config.subscriptionId exported by
+      preflight, but a child process cannot mutate its parent's environment, so
+      the script PRINTS the assignment (shell-quoted with %q, and omitted
+      entirely while config.subscriptionId is still the shipped placeholder). To
+      actually export it:
+        eval "$(bash scripts/preflight.sh inputs/input.example.yaml | grep '^export ARM_SUBSCRIPTION_ID=')"
+
+      NOT wired as a dependency of anything, deliberately for now: `init` calls
+      yq directly, so on a yq-less machine the operator sees a bare
+      "yq: command not found" instead of preflight's guidance. Making preflight
+      a `deps:` of the other tasks is a pipeline-composition decision that
+      belongs with M-11's CI wiring, and is recorded on M-01's tracker row.
+    cmds:
+      - bash scripts/preflight.sh "{{.INPUT}}"
 
   init:
     desc: >
