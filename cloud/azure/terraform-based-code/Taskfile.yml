@@ -42,6 +42,21 @@ tasks:
     cmds:
       - bash scripts/preflight.sh "{{.INPUT}}"
 
+  install:
+    desc: >
+      Reproducible dependency install (M-02, PRD §13): resolves providers from
+      the COMMITTED .terraform.lock.hcl with `init -lockfile=readonly`, so a
+      re-run cannot silently pick different provider patches out of versions.tf's
+      "~>" ranges, and downloads Go deps for Terratest when
+      tests/terratest/go.mod exists (skipped until M-05/T3 introduces it).
+
+      Uses -backend=false: `install` needs no backend config and no Azure
+      credentials. Configuring the backend is `task init`'s job (M-03/C-03).
+      Refuses to run if .terraform.lock.hcl is missing rather than generating
+      one — regenerate deliberately with `terraform init -upgrade` and commit it.
+    cmds:
+      - bash scripts/install.sh
+
   init:
     desc: >
       terraform init using backend.* from input.yaml (C-03). Regenerates
