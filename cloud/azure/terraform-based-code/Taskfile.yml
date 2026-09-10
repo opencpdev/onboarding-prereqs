@@ -1,12 +1,14 @@
 # =============================================================================
 # Taskfile.yml — opencp-iac-tf orchestration pipeline (PRD §13).
 #
-# This file is built incrementally across Tracker epics, and this enumeration
-# has now gone stale TWICE (it kept listing `install` and `validate` as pending
-# after they landed). DERIVE what exists — do not trust the list below:
+# This file is built incrementally across Tracker epics, and the enumeration
+# below has now gone stale THREE TIMES — it listed `install` and `validate` as
+# pending after they landed, and then `test` after M-05 landed it, each time
+# inside the very commit that invalidated it. DERIVE what exists; do not trust
+# the list:
 #   task --list
-# Still to land in Epic M as of M-04: lint, test, plan, policy, approve, up,
-# output, refresh, destroy, decommission, up:<level>, and CI wiring.
+# Still to land in Epic M as of M-05: lint, plan, policy, approve, up, output,
+# refresh, destroy, decommission, up:<level>, and CI wiring (M-11).
 # =============================================================================
 version: '3'
 
@@ -48,7 +50,11 @@ tasks:
       the COMMITTED .terraform.lock.hcl with `init -lockfile=readonly`, so a
       re-run cannot silently pick different provider patches out of versions.tf's
       "~>" ranges, and downloads Go deps for Terratest when
-      tests/terratest/go.mod exists (skipped until M-05/T3 introduces it).
+      tests/terratest/go.mod exists — which it does not yet, so that step
+      still skips. M-05 did NOT introduce it (an earlier version of this line
+      said "skipped until M-05/T3 introduces it"): the Terratest layer is
+      PRD §14 T3, a PRD layer label rather than a Tracker item, and no Tracker
+      row is scheduled to add tests/terratest/*_test.go.
 
       Uses -backend=false: `install` needs no backend config and no Azure
       credentials. Configuring the backend is `task init`'s job (M-03/C-03).
@@ -75,6 +81,59 @@ tasks:
       points at `task install` rather than relaying terraform's own message.
     cmds:
       - bash scripts/validate.sh
+
+  test:
+    desc: >
+      The gated test layers (M-05, PRD §14 T1/T2/T9): the native
+      `terraform test` suite (tests/*.tftest.hcl, mock_provider) plus every
+      shell suite in tests/test_*.sh, reported as ONE aggregate verdict.
+      Delegates to scripts/test.sh. Needs NO Azure credentials.
+
+      T3/Terratest is deliberately NOT here — it needs real credentials and a
+      scratch subscription (PRD.md:339), so it is gated separately as
+      `task test:integration`.
+
+      The runner does not trust `terraform test`'s exit code alone: on a tree
+      with zero .tftest.hcl files that command prints
+      "Success! 0 passed, 0 failed." and exits 0, so deleting the tests would
+      turn this gate green. It therefore also requires test files to exist and
+      at least one run to have PASSED.
+
+      Every suite runs even after one fails (so the report does not depend on
+      suite order) and each runs under `timeout` (so one hang cannot hang CI).
+      Override the bound with TEST_SUITE_TIMEOUT=<seconds>.
+
+      TEST_SCOPE=hermetic drops the two registry-dependent suites
+      (test_backend, test_install) for a fast deterministic signal. That is NOT
+      the gate: the run says so and lists what it excluded.
+    cmds:
+      - bash scripts/test.sh
+
+  test:integration:
+    desc: >
+      The Terratest layer (M-05, PRD §14 T3) — a REAL `terraform apply`
+      against a REAL Azure subscription. Delegates to
+      scripts/test_integration.sh.
+
+      REFUSES to run unless RUN_INTEGRATION=1. That is a non-zero refusal
+      rather than a skip on purpose: this creates billable resources, and a
+      silent skip in CI would report green having tested nothing.
+
+        az account set --subscription <scratch-subscription-id>
+        RUN_INTEGRATION=1 task test:integration
+
+      With no tests/terratest/*_test.go present it SKIPS loudly and exits 0 —
+      the correct state of the tree, not coverage that passed. The suite it
+      would run is PRD §14 T3; that is a PRD LAYER LABEL, not a Tracker ID (the
+      Tracker runs A-01..O-08 with no T rows), and NO Tracker ROW is scheduled
+      to add those files. The acceptance wording differs between the two specs:
+      PRD §18 AC-1 (PRD.md:380) asks that `test:integration` be
+      "documented/runnable", which this task arguably satisfies today, while
+      Tracker.md:249 restates AC-1 as "terratest runnable", which needs actual
+      *_test.go files and is currently unowned.
+      INTEGRATION_TIMEOUT overrides go test's -timeout (default 90m).
+    cmds:
+      - bash scripts/test_integration.sh
 
   init:
     desc: >
