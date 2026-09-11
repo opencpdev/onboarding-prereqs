@@ -46,10 +46,25 @@
 # bomb — 1519 `bash` + 760 `timeout` processes, which exhausted this 3.8GiB
 # swapless VM and had the kernel OOM killer take out the editor, the ssh
 # session scope, and (sharing that scope) the multipass sshfs client, breaking
-# the project mount. Three times. `timeout` cannot help: it signals only its
-# direct child. The guard is the only thing between a nested invocation and
-# that outcome, which is why it is checked before anything else here and why
-# it is EXPORTED — a guard the child cannot see is not a guard.
+# the project mount. Three times.
+#
+# `timeout` cannot save you from that, but NOT for the reason an earlier
+# version of this comment gave. It said `timeout` "signals only its direct
+# child", which is FALSE as stated: GNU `timeout` runs the command in its OWN
+# PROCESS GROUP and signals the GROUP, so descendants ARE killed —
+# `--foreground` is the flag that opts OUT of that, and this script does not
+# use it. Measured rather than assumed: CASE 9 and CASE 24 each leave a
+# `sleep 300` grandchild behind a killed `bash`, and after a run there are
+# ZERO leftover sleeps with `pids.current` back at its idle value.
+#
+# The real reason it cannot help is RECURSION, not signal scope: each nested
+# invocation of this runner starts its OWN `timeout` processes in their own
+# groups, so killing any one group does nothing about the levels still
+# spawning. A bound on one suite is not a bound on unbounded re-entry.
+#
+# So the guard is the only thing between a nested invocation and that outcome,
+# which is why it is checked before anything else here and why it is
+# EXPORTED — a guard the child cannot see is not a guard.
 # =============================================================================
 set -uo pipefail
 

@@ -78,19 +78,36 @@
 # ephemeral AND mutated the tree in place, so following the instruction
 # recreated the accident.
 #
-#   86 output lines swept: 40 CAUGHT, 46 SURVIVED
+#   86 output lines swept: 38 CAUGHT, 48 SURVIVED
 #   32 message blocks: 23 have at least one pinned line, 9 have none
 #
-# CAVEAT ON THE PER-LINE FIGURE, measured and not to be quietly dropped: this
-# suite has a REPRODUCED intermittent failure of roughly 1 run in 107 on a
-# clean, unmutated tree (see the FLAKE note below). A spurious red scores a
-# mutation as CAUGHT for a reason unrelated to the mutation, so the per-line
-# count carries that error bar: two lines (`test.sh:168` and `test.sh:242`)
-# read SURVIVED in one sweep and CAUGHT in the next with nothing between the
-# runs that could pin them, and those two verdicts should NOT be credited.
-# The BLOCK figure is unaffected and was checked to be so: both sweeps produce
-# the IDENTICAL 9-block list, and both suspect lines sit inside blocks pinned
-# by another of their lines.
+# THOSE FIGURES ARE THE POST-FIX ONES, and the change is itself evidence. The
+# same sweep run BEFORE the fork-free conversion reported 40 CAUGHT / 46
+# SURVIVED. Two lines therefore scored CAUGHT under the flaky suite that are
+# NOT actually pinned: a spurious assertion failure made the sweep believe the
+# deletion had been detected. That is exactly the verdict corruption the
+# re-derivation existed to find, and it is why no figure measured before the
+# fix should be trusted. WHICH two lines is UNRECOVERABLE — the pre-fix
+# per-line log lived in the session scratchpad on /tmp and was lost to a
+# reboot, which is the second time that cost something and the reason
+# tests/msg_sweep.py is committed rather than kept there. The BLOCK count is
+# 9 in both runs, so no block changed status: both affected lines sit inside
+# blocks that another of their lines still pins.
+#
+# HISTORY OF THE PER-LINE FIGURE — this is a RESOLVED caveat, kept because it
+# is the one place the flake demonstrably corrupted a recorded verdict. While
+# this suite was flaky, a spurious red scored a swept line as CAUGHT for a
+# reason unrelated to the deletion. The pre-fix sweep reported 40 CAUGHT; the
+# post-fix sweep reports 38. So TWO lines had been credited as pinned that are
+# not. An earlier version of this note called their identity "unrecoverable"
+# because the pre-fix per-line log was lost with /tmp; review pointed out the
+# inference is available anyway, and it is: the two lines that flipped
+# SURVIVED->CAUGHT with nothing between the runs that could pin them were
+# `scripts/test.sh:183` and `:257` (cited as :168/:242 before this commit
+# shifted them), and BOTH read SURVIVED in the post-fix sweep — consistent with
+# them being the pair. The BLOCK figure was unaffected either way: both sweeps
+# yield the IDENTICAL 9-block list, and both lines sit inside blocks that
+# another of their lines still pins.
 #
 # The PROPERTY this suite actually guarantees is per-BLOCK, not per-line: no
 # message block that carries a DIAGNOSIS, a REASON, a REMEDY, a CITATION or a
@@ -103,34 +120,71 @@
 # THE 9 WHOLLY-UNPINNED BLOCKS, enumerated from the sweep output so a future
 # round re-deriving the list (R-30 requires that) knows which survivors are
 # known and accepted:
-#   - test.sh:70 and test_integration.sh:37 — the `exit 2` "cannot resolve the
-#     project directory" failures. Near-unreachable (they need `cd ..` to fail
-#     from an existing script directory) and explicitly NOT CLAIMED as covered,
-#     following the same precedent scripts/validate.sh sets for its own exit 2.
-#   - test.sh:172, :291, :296, :340 and test_integration.sh:113, :120, :129 —
-#     progress banners and the two final success lines. None changes a verdict,
-#     carries a diagnostic, or can make a failure look like a pass. Note :291
-#     (the EXCLUDED progress line) is a duplicate of information the summary row
-#     DOES pin, and :120's `go test` argv is pinned via the recording stub.
+# Cited by MESSAGE TEXT first and line number second, because these numbers
+# have already gone stale twice inside their own commits — most recently when a
+# 15-line comment correction in scripts/test.sh shifted every one of them.
+# Re-derive with `python3 tests/msg_sweep.py`, whose output names them.
+#   - `cannot resolve the project directory` in BOTH scripts
+#     (test.sh:85, test_integration.sh:37) — the `exit 2` paths.
+#     Near-unreachable (they need `cd ..` to fail from an existing script
+#     directory) and explicitly NOT CLAIMED as covered, following the precedent
+#     scripts/validate.sh sets for its own exit 2.
+#   - progress banners and the two final success lines:
+#       `[native] <iac> test (N test file(s))`      test.sh:187
+#       `[shell] EXCLUDED <suite>`                  test.sh:306
+#       `[shell] <suite>`                           test.sh:311
+#       `all suites passed.`                        test.sh:355
+#       `using go (<path>)`                         test_integration.sh:113
+#       `cd <dir> && go test ...`                   test_integration.sh:120
+#       `PASSED — the Terratest layer is green.`    test_integration.sh:129
+#     None changes a verdict, carries a diagnostic, or can make a failure look
+#     like a pass. The EXCLUDED banner duplicates information the summary row
+#     DOES pin, and the `go test` argv is pinned via the recording stub.
 #
-# ============================ KNOWN FLAKE ====================================
-# THIS SUITE INTERMITTENTLY REPORTS ONE FAILURE ON A CLEAN TREE. Measured rate:
-# 1 run in 107 (a single `121 passed, 1 failed` in 12 runs, then 0 in 95 further
-# runs with failure capture, then a longer hunt). The failing assertion has NOT
-# been captured and the mechanism is NOT known — do not write one in here
-# without evidence. Two hypotheses are on the table and NEITHER is confirmed:
-# that a fork failure under memory pressure yields one spurious `FAIL:` (this
-# suite forks a `printf | grep` pair per assertion), and that CASE 30's
-# `kill -9 "$PPID"` is inherently racy. A third was already REMOVED for free on
-# the same suspicion — `row()` in scripts/test.sh used to fork per summary row —
-# and removing it did not close this, so do not record it as having done so.
+# ================== THE FLAKE THAT WAS HERE: FIXED (R-34) ====================
+# This suite used to report ONE failure on a clean tree, intermittently. It is
+# fixed, and the history is kept because the diagnosis is the useful part.
 #
-# Why it is recorded rather than chased silently: the failure direction is a
-# FALSE FAILURE, never a false pass, so it cannot let a bad apply through. But
-# `task test` runs this file, so the T9 gate inherits the ~1% and a CI job will
-# occasionally go red for no reason. If you see a single unexplained `FAIL:`
-# here, re-run before believing it — and if you capture WHICH assertion, that is
-# the missing evidence: record it and fix the mechanism.
+# CAUSE: every assertion was a `printf`-into-`grep -q` pipeline. `grep -q`
+# exits on its FIRST match and closes the pipe; `printf` then takes SIGPIPE,
+# and under this suite's `set -o pipefail` that becomes the PIPELINE's status —
+# 141, non-zero, with the pattern PRESENT. Measured directly: 79 of 60000
+# trials with an early-matching needle, 0 of 60000 with a late-matching one.
+# The thing being tested was fine every time: instrumenting `check()` to dump
+# the captured output produced 41 captured failures, of which 36 are provably
+# spurious, 5 unevaluable, and ZERO real detections. See the matcher header
+# below for the full derivation and for the wrong explanation I gave first.
+#
+# WHY IT TOOK DAYS: the rate is load-dependent. 0 failures in 250 runs on an
+# idle box; ~2.7% under ordinary concurrent work; 19.0% (38/200) under
+# deliberate fork+CPU load. Everyone who tried to reproduce it — me, and two
+# review passes at ~95 runs each — tested idle and saw nothing.
+#
+# FIX: the 88 grep sites below (78 output pipelines + 10 file-greps) use the
+# pipeline-free helpers. VALIDATED by re-running the identical 200-run load
+# hunt against the fixed suite: 0 hits, against a 38/200 baseline. NOT
+# "fork-free": 32 of the 122 assertion sites still fork a `$( )` rc test, and
+# those are left deliberately because they can only false-RED, never pass
+# silently.
+#
+# THE PART TO REMEMBER IF YOU EVER ADD A PIPED ASSERTION HERE: a non-zero
+# pipeline makes a POSITIVE assertion fail LOUDLY but makes a NEGATIVE
+# assertion pass SILENTLY. All 41 captured victims were positive, because the
+# silent half is invisible by construction — and the negative assertions in
+# this file include the ones guarding the round-2 [high] native false green.
+# That is why the helpers exist and why new assertions must use them rather
+# than a pipeline. (This sentence previously said "a failed fork" and "17
+# victims"; both were stale — the mechanism is SIGPIPE, and 41 is the
+# derivable count.)
+#
+# FIVE HYPOTHESES WERE REFUTED BY MEASUREMENT FIRST. They are recorded so they
+# are not re-adopted by DEFAULT, not to forbid re-examination — the identical
+# ban was removed from R-34's row on review's objection and then survived here,
+# which is the copy-paste half of the very rule CLAUDE.md states: when you
+# correct a false claim, GREP FOR IT. The five: memory pressure (~2.9GB free at every failure), the
+# TasksMax/pids.max 1024 ceiling (peak 54-81), CASE 30's `kill -9`, `row()`'s
+# per-row fork in scripts/test.sh (removed for free; did NOT close this), and
+# process leakage (zero leaked sleeps).
 #
 # Usage: bash tests/test_m05_tasks.sh
 # =============================================================================
@@ -139,6 +193,136 @@ set -uo pipefail
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
+
+
+# ---------------------------------------------------------------------------
+# PIPELINE-FREE ASSERTION MATCHERS — a CORRECTNESS fix, not a tidy-up.
+#
+# THE MECHANISM, CONFIRMED BY MEASUREMENT (an earlier version of this comment
+# asserted a different one and was WRONG — see below):
+#
+#   Every assertion here used to be `printf '%s\n' "$OUT" | grep -q PATTERN`.
+#   `grep -q` exits on its FIRST match, closing the pipe. If `printf` still has
+#   bytes to write it takes SIGPIPE, and because this suite runs under
+#   `set -o pipefail` that becomes the PIPELINE's status: **141 — non-zero —
+#   with the pattern PRESENT.** The `&&`/`||` idiom then scores a satisfied
+#   assertion as a failure.
+#
+#   Measured directly, 60000 trials per arm on a ~950-byte haystack, under
+#   load:
+#       needle matching on the FIRST line -> rc=141 in    79 / 60000  (0.13%)
+#       needle matching on the LAST line  -> rc=141 in     0 / 60000
+#   Needle POSITION is the hidden variable: a pattern that matches late forces
+#   `grep` to consume the whole input, so `printf` never sees SIGPIPE. 0.13%
+#   per assertion matches the ~0.17% implied by the hunts (41 failures across
+#   200 runs x 122 assertions).
+#
+# WHAT THE EVIDENCE SHOWS, stated as the dumps support it and no further: the
+# instrumented `check()` captured **41 failures across 38 run-files**; 36 are
+# provably spurious (the searched-for text is present in the captured output),
+# 5 are unevaluable (4 searched `$TOUT`/`$TOUT2`, which the instrumentation
+# never captured, and 1 description could not be parsed), and **0 were real
+# detections**. An earlier version of this comment said "17 of 17" — that was a
+# partial read of the dump directory, not the derivable figure.
+#
+# WHY THE OBVIOUS EXPLANATION WAS WRONG, recorded so it is not re-adopted: I
+# first wrote that the pipeline "fails to start" under contention, i.e. a fork
+# failure. Review refuted it from this item's own data — all 41 victims sit at
+# `printf|grep` sites and NONE at the other 44 assertion sites, 32 of which
+# also fork a subshell per assertion. Forking per se was never the problem;
+# the PIPELINE was. (Memory was ~2.9GB free and `pids` 45-56 of 1024 at every
+# failure, so resource exhaustion was never plausible either.)
+#
+# THE DIRECTION THAT MADE THIS URGENT: a non-zero pipeline makes a POSITIVE
+# assertion fail LOUDLY but makes a NEGATIVE assertion (`check ... 1` on match)
+# pass SILENTLY. The silent half is invisible by construction, and the negative
+# assertions here include those guarding the round-2 [high] native false green.
+# EVERY captured victim was positive (41 of 41) — which is what you would
+# expect if the silent half leaves no trace, not evidence that it never fired.
+#
+# SCOPE OF THE FIX, counted rather than rounded: **88** grep sites were
+# converted — **78** output pipelines plus **10** file-greps. That closes the
+# SIGPIPE class completely, since no assertion pipes any more. It does NOT make
+# the suite fork-free: **32 of the 122 assertion sites still fork**, via
+# `check "..." "$([ ... ] && echo 0 || echo 1)"`. Those are deliberately left,
+# because they can only ever produce a LOUD FALSE RED — an empty rc makes `[`
+# print "integer expected" and return 2, so the site reports FAIL and the run
+# continues — never a silent pass. An earlier version of this comment claimed
+# "89 assertion sites" and "~240 forks per run"; the derived figures are 88
+# sites and ~198 forks at the assertion layer.
+#
+# These helpers use only `[[ ]]` and parameter expansion: no pipelines, no
+# forks, and no herestrings either (`<<<` materialises a temp file, which is
+# less likely to fail than a pipeline but is still avoidable I/O).
+#
+# WHICH HELPER REPLACES WHICH grep:
+#   grep -q   -> has        (substring)
+#   grep -qi  -> has_i      (substring, case-insensitive)
+#   grep -qE  -> has_line   (ERE, anchored PER LINE, as grep is — `[[ =~ ]]`
+#                            anchors to the whole STRING, so `^`/`$` patterns
+#                            MUST be matched line by line or they silently
+#                            stop matching. That difference is the one real
+#                            trap in this conversion.)
+#   grep -qiE -> has_line_i
+# The regex is passed UNQUOTED into `[[ =~ ]]` on purpose: quoting it there
+# makes bash treat it as a literal string, which would turn every anchored
+# assertion into an unconditional failure.
+# ---------------------------------------------------------------------------
+has() { [[ $1 == *"$2"* ]]; }
+has_i() { local h=${1,,} n=${2,,}; [[ $h == *"$n"* ]]; }
+has_line() {
+  local rest="$1" re="$2" line
+  # NO empty-haystack guard, deliberately — and an earlier version of this
+  # function HAD one, justified by a claim that was simply wrong. I wrote that
+  # `grep -qE '^$'` returns 1 on empty input. It does, on TRULY empty input —
+  # but the idiom being replaced was `printf '%s\n' "$OUT" | grep -qE`, and
+  # `printf '%s\n' ""` emits ONE EMPTY LINE, which `^$` MATCHES (verified both
+  # ways). So the guard diverged from the behaviour it was meant to preserve,
+  # and it diverged in the DANGEROUS direction: with an empty `$OUT` and an
+  # empty-matching pattern, a NEGATIVE assertion (`check ... 1` on match) would
+  # pass SILENTLY under the guard, where the old pipeline failed LOUDLY.
+  # Iterating an empty haystack tests the empty string once and matches, which
+  # is exactly what the pipeline did. Nothing depends on this today — all 26
+  # has_line-family patterns contain literal text — but parity with the
+  # replaced idiom is the property worth keeping.
+  while :; do
+    line=${rest%%$'\n'*}
+    [[ $line =~ $re ]] && return 0
+    [[ $rest == *$'\n'* ]] || return 1
+    rest=${rest#*$'\n'}
+  done
+}
+# `nocasematch` rather than lowercasing both sides: `${2,,}` also lowercased
+# the REGEX, which is harmless for a literal like `credential|subscription` but
+# silently wrong for any future `[A-Z]`, `\S` or `\W`. Saved and restored so
+# the setting cannot leak into later assertions.
+has_line_i() {
+  local was=0; shopt -q nocasematch && was=1
+  shopt -s nocasematch
+  has_line "$1" "$2"; local rc=$?
+  [ "$was" -eq 1 ] || shopt -u nocasematch
+  return "$rc"
+}
+# `local c=''` and an explicit readability check, because `local c` alone left
+# `c` UNSET when the redirect failed, and under `set -u` the following `[[ $c
+# ... ]]` is a FATAL expansion: the shell exits and every later assertion is
+# silently skipped. The old `grep -q pat missing-file` returned 2 — one FAIL,
+# run continues. That is the harness-masking class R-30 names, and it was
+# latent only because every log here is pre-created with `: >`. Note the
+# `2>/dev/null` now precedes the input redirect: ordered after it, it did not
+# suppress the very error it was added for.
+file_has() {
+  local c=''
+  [ -r "$1" ] || die "file_has: cannot read '$1'"
+  IFS= read -r -d '' 2>/dev/null c < "$1"
+  [[ $c == *"$2"* ]]
+}
+file_has_line() {
+  local c=''
+  [ -r "$1" ] || die "file_has_line: cannot read '$1'"
+  IFS= read -r -d '' 2>/dev/null c < "$1"
+  has_line "$c" "$2"
+}
 
 pass=0
 fail=0
@@ -274,33 +458,33 @@ P1="$WORK/p1"; scratch "$P1"; add_suite "$P1" alpha 0; add_suite "$P1" beta 0
 stub_iac "$WORK/bin1" terraform 0 7
 run_test_sh "$P1" "$WORK/bin1"
 check "all suites pass => exit 0" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
-grep -q '| test' "$WORK/calls.log" && check "the native suite was invoked (recorded)" 0 || check "the native suite was invoked (recorded)" 1
-printf '%s\n' "$OUT" | grep -q 'alpha ran' && check "shell suite alpha executed" 0 || check "shell suite alpha executed" 1
-printf '%s\n' "$OUT" | grep -q 'beta ran' && check "shell suite beta executed" 0 || check "shell suite beta executed" 1
-printf '%s\n' "$OUT" | grep -q 'test: summary' && check "the summary header is printed" 0 || check "the summary header is printed" 1
-printf '%s\n' "$OUT" | grep -qE '^  tests/test_alpha\.sh +PASS$' \
+file_has "$WORK/calls.log" '| test' && check "the native suite was invoked (recorded)" 0 || check "the native suite was invoked (recorded)" 1
+has "$OUT" 'alpha ran' && check "shell suite alpha executed" 0 || check "shell suite alpha executed" 1
+has "$OUT" 'beta ran' && check "shell suite beta executed" 0 || check "shell suite beta executed" 1
+has "$OUT" 'test: summary' && check "the summary header is printed" 0 || check "the summary header is printed" 1
+has_line "$OUT" '^  tests/test_alpha\.sh +PASS$' \
   && check "the summary has a per-suite row for alpha marked PASS" 0 \
   || check "the summary has a per-suite row for alpha marked PASS" 1
 # EXACT numbers, not a shape. `[0-9]+ suite\(s\), [0-9]+ passed` is satisfied by
 # any arithmetic at all — review measured a mutation that decremented the suite
 # counter surviving it. Three suites here: the native one, alpha, beta.
-printf '%s\n' "$OUT" | grep -qE '^  3 suite\(s\), 3 passed, 0 failed$' \
+has_line "$OUT" '^  3 suite\(s\), 3 passed, 0 failed$' \
   && check "the summary totals are arithmetically right (3/3/0)" 0 \
   || check "the summary totals are arithmetically right (3/3/0)" 1
 # The SHIPPED DEFAULT bound, asserted here because this case sets no override.
 # Both layers must be bounded: `Taskfile.yml` and the script header both justify
 # themselves with "one hang cannot hang CI", and that claim rests entirely on
 # this default.
-grep -qx 'timeout 900 terraform test' "$TIMEOUT_LOG" \
+file_has_line "$TIMEOUT_LOG" '^timeout 900 terraform test$' \
   && check "the NATIVE layer runs under the default 900s bound" 0 \
   || check "the NATIVE layer runs under the default 900s bound" 1
-grep -qx 'timeout 900 bash tests/test_alpha.sh' "$TIMEOUT_LOG" \
+file_has_line "$TIMEOUT_LOG" '^timeout 900 bash tests/test_alpha\.sh$' \
   && check "each SHELL suite runs under the default 900s bound" 0 \
   || check "each SHELL suite runs under the default 900s bound" 1
 # EXACT column alignment, pinned once. Every other row assertion uses ` +`, so
 # the `%-42s` padding that produces NFR-7's aligned table was unasserted and a
 # mutation to bare `%s` stayed green. 19-char name -> 23 pad + 1 separator = 24.
-printf '%s\n' "$OUT" | grep -qE '^  tests/test_alpha\.sh {24}PASS$' \
+has_line "$OUT" '^  tests/test_alpha\.sh {24}PASS$' \
   && check "summary rows are COLUMN-ALIGNED, not just space-separated" 0 \
   || check "summary rows are COLUMN-ALIGNED, not just space-separated" 1
 # THE NATIVE ROW'S SUCCESS LABEL, pinned POSITIVELY — and this one is
@@ -314,12 +498,12 @@ printf '%s\n' "$OUT" | grep -qE '^  tests/test_alpha\.sh {24}PASS$' \
 # actually prints. Alignment pinned here too, on the LONGEST row: the label is
 # 27 chars, so `%-42s` gives 15 pad + 1 separator = 16 (derived and measured;
 # do not eyeball it).
-printf '%s\n' "$OUT" | grep -qE '^  tests/\*\.tftest\.hcl \(native\) {16}PASS$' \
+has_line "$OUT" '^  tests/\*\.tftest\.hcl \(native\) {16}PASS$' \
   && check "the NATIVE row's success label is PASS, and aligned" 0 \
   || check "the NATIVE row's success label is PASS, and aligned" 1
 # finding 2 (X21/P10): the passing-RUN COUNT, the only operator-visible
 # confirmation of how much the native layer actually verified.
-printf '%s\n' "$OUT" | grep -qE '^test: \[native\] OK — 7 passing run\(s\)$' \
+has_line "$OUT" '^test: \[native\] OK — 7 passing run\(s\)$' \
   && check "the native layer reports HOW MANY runs passed (7, not a default)" 0 \
   || check "the native layer reports HOW MANY runs passed (7, not a default)" 1
 
@@ -333,20 +517,20 @@ P2="$WORK/p2"; scratch "$P2"; add_suite "$P2" alpha 0; add_suite "$P2" broken 1;
 stub_iac "$WORK/bin2" terraform 0
 run_test_sh "$P2" "$WORK/bin2"
 check "a failing shell suite fails the aggregate" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -qE '^  tests/test_broken\.sh +FAIL$' \
+has_line "$OUT" '^  tests/test_broken\.sh +FAIL$' \
   && check "the summary marks the failing suite FAIL by name" 0 \
   || check "the summary marks the failing suite FAIL by name" 1
-printf '%s\n' "$OUT" | grep -q 'gamma ran' \
+has "$OUT" 'gamma ran' \
   && check "suites AFTER the failing one still ran (no early exit)" 0 \
   || check "suites AFTER the failing one still ran (no early exit)" 1
 # finding 2 (X10): a non-zero exit with no REASON printed is a bad gate. The
 # aggregate failure line survived deletion because only the rc was asserted.
-printf '%s\n' "$OUT" | grep -qE '^test: FAILED — 1 suite\(s\) did not pass\.$' \
+has_line "$OUT" '^test: FAILED — 1 suite\(s\) did not pass\.$' \
   && check "the aggregate failure states HOW MANY suites failed" 0 \
   || check "the aggregate failure states HOW MANY suites failed" 1
 # finding 2 (X22): the per-suite failure line carries the exit code, which is
 # the operator's first diagnostic.
-printf '%s\n' "$OUT" | grep -qE 'tests/test_broken\.sh FAILED \(exit 1\)' \
+has_line "$OUT" 'tests/test_broken\.sh FAILED \(exit 1\)' \
   && check "the failing suite's own exit code is reported" 0 \
   || check "the failing suite's own exit code is reported" 1
 
@@ -358,7 +542,7 @@ P3="$WORK/p3"; scratch "$P3"; add_suite "$P3" alpha 0
 stub_iac "$WORK/bin3" terraform 1
 run_test_sh "$P3" "$WORK/bin3"
 check "a failing native suite fails the aggregate" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -q 'alpha ran' \
+has "$OUT" 'alpha ran' \
   && check "shell suites still run after a native failure" 0 \
   || check "shell suites still run after a native failure" 1
 # The runner reads the native output line by line specifically so it appears AS
@@ -367,11 +551,11 @@ printf '%s\n' "$OUT" | grep -q 'alpha ran' \
 # SURVIVED the whole suite: the operator would see no terraform output at all,
 # on the layer whose failure detail matters most. This is the assertion CASE 18
 # already had for the go layer and this file lacked for the native one.
-printf '%s\n' "$OUT" | grep -q 'NATIVE-STUB-DETAIL-LINE' \
+has "$OUT" 'NATIVE-STUB-DETAIL-LINE' \
   && check "the native suite's OWN output is surfaced, not swallowed" 0 \
   || check "the native suite's OWN output is surfaced, not swallowed" 1
 # finding 2 (X23): the native failure must SAY it failed and where to look.
-printf '%s\n' "$OUT" | grep -q 'see the run output above' \
+has "$OUT" 'see the run output above' \
   && check "the native failure points the operator at the run output" 0 \
   || check "the native failure points the operator at the run output" 1
 
@@ -386,7 +570,7 @@ P4="$WORK/p4"; scratch "$P4" 0
 stub_iac "$WORK/bin4" terraform 0 0
 run_test_sh "$P4" "$WORK/bin4"
 check "ZERO native test files FAILS the run" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -qi 'no native test files' \
+has_i "$OUT" 'no native test files' \
   && check "the refusal says there are no native test files" 0 \
   || check "the refusal says there are no native test files" 1
 
@@ -398,7 +582,7 @@ P5="$WORK/p5"; scratch "$P5"
 stub_iac "$WORK/bin5" terraform 0 0
 run_test_sh "$P5" "$WORK/bin5"
 check "native exiting 0 with ZERO passing runs FAILS" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -qi 'no passing runs' \
+has_i "$OUT" 'no passing runs' \
   && check "the failure says the native suite reported no passing runs" 0 \
   || check "the failure says the native suite reported no passing runs" 1
 
@@ -409,7 +593,7 @@ P6="$WORK/p6"; scratch "$P6"
 mkdir -p "$WORK/bin6"; link_utils "$WORK/bin6"; : > "$WORK/calls.log"
 run_test_sh "$P6" "$WORK/bin6"
 check "no terraform/tofu => fails" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -q 'neither terraform nor tofu' \
+has "$OUT" 'neither terraform nor tofu' \
   && check "the failure states neither terraform nor tofu was found" 0 \
   || check "the failure states neither terraform nor tofu was found" 1
 
@@ -420,16 +604,16 @@ P7="$WORK/p7"; scratch "$P7"; add_suite "$P7" alpha 0
 stub_iac "$WORK/bin7" terraform 0
 OUT="$(cd "$P7" && env -i PATH="$WORK/bin7" HOME="$WORK" OPENCP_TEST_RUNNING=1 /bin/bash scripts/test.sh 2>&1)"; RC=$?
 check "re-entry with the guard already set refuses" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -q 'REFUSING to run recursively' \
+has "$OUT" 'REFUSING to run recursively' \
   && check "the refusal explains itself" 0 || check "the refusal explains itself" 1
 # finding 2 (X24): the refusal's four explanatory lines survived deletion,
 # including the REMEDY. Given this guard's history — the fork bomb that OOM
 # killed the session three times — someone who hits it needs to be told both
 # why it exists and how to test the runner legitimately, not just "refusing".
-printf '%s\n' "$OUT" | grep -q 'env -u OPENCP_TEST_RUNNING' \
+has "$OUT" 'env -u OPENCP_TEST_RUNNING' \
   && check "the recursion refusal carries the legitimate-testing remedy" 0 \
   || check "the recursion refusal carries the legitimate-testing remedy" 1
-printf '%s\n' "$OUT" | grep -qi 'forks without' \
+has_i "$OUT" 'forks without' \
   && check "the recursion refusal says WHY nesting is refused" 0 \
   || check "the recursion refusal says WHY nesting is refused" 1
 
@@ -458,10 +642,10 @@ chmod +x "$P8/tests/test_guardprobe.sh"
 stub_iac "$WORK/bin8" terraform 0
 run_test_sh "$P8" "$WORK/bin8"
 check "the guard-probe run succeeds" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -q 'guard=1' \
+has "$OUT" 'guard=1' \
   && check "the runner EXPORTS the guard to its child suites (producer half)" 0 \
   || check "the runner EXPORTS the guard to its child suites (producer half)" 1
-printf '%s\n' "$OUT" | grep -q 'guard=unset' \
+has "$OUT" 'guard=unset' \
   && check "the child did NOT see an unset guard" 1 \
   || check "the child did NOT see an unset guard" 0
 
@@ -477,13 +661,13 @@ OUT="$(cd "$P9" && env -i PATH="$WORK/bin9" HOME="$WORK" TEST_SUITE_TIMEOUT=3 /b
 ELAPSED=$((SECONDS - S))
 check "a hanging suite FAILS the run rather than hanging it" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
 [ "$ELAPSED" -lt 60 ] && check "the hang was BOUNDED (returned in <60s)" 0 || check "the hang was BOUNDED (returned in <60s)" 1
-printf '%s\n' "$OUT" | grep -q 'TIMED OUT' \
+has "$OUT" 'TIMED OUT' \
   && check "the timeout is reported so the operator knows why" 0 \
   || check "the timeout is reported so the operator knows why" 1
 # NAMED and ANCHORED, because the loose grep above is satisfied by the summary
 # ROW: the sweep measured this stderr line surviving deletion. With many suites
 # the operator needs to know WHICH one hung.
-printf '%s\n' "$OUT" | grep -qE '^test: \[shell\] tests/test_hang\.sh TIMED OUT after 3s\.$' \
+has_line "$OUT" '^test: \[shell\] tests/test_hang\.sh TIMED OUT after 3s\.$' \
   && check "the hanging suite is named, with its bound, on stderr" 0 \
   || check "the hanging suite is named, with its bound, on stderr" 1
 
@@ -494,7 +678,7 @@ P10="$WORK/p10"; scratch "$P10"
 stub_iac "$WORK/bin10" tofu 0
 run_test_sh "$P10" "$WORK/bin10"
 check "tofu alone satisfies the IaC dependency" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
-grep -q '^tofu' "$WORK/calls.log" && check "tofu was the binary invoked (recorded)" 0 || check "tofu was the binary invoked (recorded)" 1
+file_has_line "$WORK/calls.log" '^tofu' && check "tofu was the binary invoked (recorded)" 0 || check "tofu was the binary invoked (recorded)" 1
 
 # =============================================================================
 # CASE 11 — invoked from an UNRELATED cwd, exercising PROJECT_DIR resolution and
@@ -505,7 +689,7 @@ P11="$WORK/p11"; scratch "$P11"; add_suite "$P11" alpha 0
 stub_iac "$WORK/bin11" terraform 0
 OUT="$(cd "$WORK" && env -i PATH="$WORK/bin11" HOME="$WORK" /bin/bash "$P11/scripts/test.sh" 2>&1)"; RC=$?
 check "invoked from an unrelated cwd it still succeeds" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -q 'alpha ran' \
+has "$OUT" 'alpha ran' \
   && check "invoked from elsewhere it still finds the project's suites" 0 \
   || check "invoked from elsewhere it still finds the project's suites" 1
 
@@ -522,10 +706,10 @@ add_suite "$P12" backend 0; add_suite "$P12" install 0; add_suite "$P12" report 
 stub_iac "$WORK/bin12" terraform 0
 OUT="$(cd "$P12" && env -i PATH="$WORK/bin12" HOME="$WORK" TEST_SCOPE=hermetic /bin/bash scripts/test.sh 2>&1)"; RC=$?
 check "TEST_SCOPE=hermetic still succeeds" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -q 'report ran' \
+has "$OUT" 'report ran' \
   && check "hermetic scope still runs the hermetic suites" 0 \
   || check "hermetic scope still runs the hermetic suites" 1
-printf '%s\n' "$OUT" | grep -q 'backend ran' \
+has "$OUT" 'backend ran' \
   && check "hermetic scope EXCLUDES the network-dependent suites" 1 \
   || check "hermetic scope EXCLUDES the network-dependent suites" 0
 # TWO sites, asserted SEPARATELY. Both exist on purpose — the warning has to be
@@ -534,36 +718,36 @@ printf '%s\n' "$OUT" | grep -q 'backend ran' \
 # the battery measured M15 (gutting the up-front warning) SURVIVING because the
 # summary footer satisfied that one grep. One assert per site, or one site can
 # be deleted silently.
-printf '%s\n' "$OUT" | grep -qE '^test: TEST_SCOPE=hermetic .*NOT the full gate' \
+has_line "$OUT" '^test: TEST_SCOPE=hermetic .*NOT the full gate' \
   && check "hermetic warns UP FRONT that it is NOT the full gate" 0 \
   || check "hermetic warns UP FRONT that it is NOT the full gate" 1
 # The warning is TWO lines and the second was the residue of the M15/M15c fix:
 # replacing it with "ok." survived. It is the half that tells the operator the
 # excluded suites are listed rather than dropped.
-printf '%s\n' "$OUT" | grep -qE '^ +suites are excluded and reported as EXCLUDED below\.$' \
+has_line "$OUT" '^ +suites are excluded and reported as EXCLUDED below\.$' \
   && check "the up-front warning says the exclusions are LISTED below" 0 \
   || check "the up-front warning says the exclusions are LISTED below" 1
-printf '%s\n' "$OUT" | grep -qE '^  TEST_SCOPE=hermetic: this is NOT the full gate' \
+has_line "$OUT" '^  TEST_SCOPE=hermetic: this is NOT the full gate' \
   && check "the SUMMARY footer repeats that it is NOT the full gate" 0 \
   || check "the SUMMARY footer repeats that it is NOT the full gate" 1
-printf '%s\n' "$OUT" | grep -qE '^  tests/test_backend\.sh +EXCLUDED$' \
+has_line "$OUT" '^  tests/test_backend\.sh +EXCLUDED$' \
   && check "test_backend appears in the summary as EXCLUDED, not omitted" 0 \
   || check "test_backend appears in the summary as EXCLUDED, not omitted" 1
 # BOTH named suites, asserted separately. The row and the Taskfile both claim
 # hermetic drops TWO suites, and review measured that dropping test_install
 # from the exclusion list SURVIVED — only test_backend's exclusion was pinned,
 # so half the documented behaviour was unverified.
-printf '%s\n' "$OUT" | grep -q 'install ran' \
+has "$OUT" 'install ran' \
   && check "hermetic scope EXCLUDES test_install too" 1 \
   || check "hermetic scope EXCLUDES test_install too" 0
-printf '%s\n' "$OUT" | grep -qE '^  tests/test_install\.sh +EXCLUDED$' \
+has_line "$OUT" '^  tests/test_install\.sh +EXCLUDED$' \
   && check "test_install appears in the summary as EXCLUDED, not omitted" 0 \
   || check "test_install appears in the summary as EXCLUDED, not omitted" 1
 # Honest arithmetic: 4 considered (native + 3 shell), 2 ran and passed, 2
 # excluded. `passed + failed` must not silently disagree with the suite count —
 # review measured "4 suite(s), 2 passed, 0 failed", which reads as two suites
 # having vanished.
-printf '%s\n' "$OUT" | grep -qE '^  4 suite\(s\), 2 passed, 0 failed, 2 excluded$' \
+has_line "$OUT" '^  4 suite\(s\), 2 passed, 0 failed, 2 excluded$' \
   && check "the hermetic totals account for the excluded suites explicitly" 0 \
   || check "the hermetic totals account for the excluded suites explicitly" 1
 
@@ -574,10 +758,10 @@ printf '%s\n' "$OUT" | grep -qE '^  4 suite\(s\), 2 passed, 0 failed, 2 excluded
 P13="$WORK/p13"; scratch "$P13"; add_suite "$P13" backend 0; add_suite "$P13" report 0
 stub_iac "$WORK/bin13" terraform 0
 run_test_sh "$P13" "$WORK/bin13"
-printf '%s\n' "$OUT" | grep -q 'backend ran' \
+has "$OUT" 'backend ran' \
   && check "the DEFAULT scope runs the network-dependent suites too" 0 \
   || check "the DEFAULT scope runs the network-dependent suites too" 1
-printf '%s\n' "$OUT" | grep -qi 'not the full gate' \
+has_i "$OUT" 'not the full gate' \
   && check "a default run does NOT claim to be partial (neither site)" 1 \
   || check "a default run does NOT claim to be partial (neither site)" 0
 
@@ -594,7 +778,7 @@ if command -v task >/dev/null 2>&1; then
   stub_iac "$WORK/bin14" terraform 0
   TOUT="$(cd "$P14" && env -u OPENCP_TEST_RUNNING -u TEST_SCOPE -u TEST_SUITE_TIMEOUT PATH="$WORK/bin14:$PATH" task test 2>&1)"; TRC=$?
   check "task test runs and succeeds in a scratch project" "$([ "$TRC" -eq 0 ] && echo 0 || echo 1)"
-  printf '%s\n' "$TOUT" | grep -q 'alpha ran' \
+  has "$TOUT" 'alpha ran' \
     && check "task test reaches the shell suites" 0 || check "task test reaches the shell suites" 1
   add_suite "$P14" broken 1
   TOUT2="$(cd "$P14" && env -u OPENCP_TEST_RUNNING -u TEST_SCOPE -u TEST_SUITE_TIMEOUT PATH="$WORK/bin14:$PATH" task test 2>&1)"; TRC2=$?
@@ -611,13 +795,13 @@ P15="$WORK/p15"; scratch "$P15"
 mkdir -p "$WORK/bin15"; link_utils "$WORK/bin15"
 OUT="$(cd "$P15" && env -i PATH="$WORK/bin15" HOME="$WORK" /bin/bash scripts/test_integration.sh 2>&1)"; RC=$?
 check "test:integration without opt-in REFUSES (non-zero)" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -q 'RUN_INTEGRATION' \
+has "$OUT" 'RUN_INTEGRATION' \
   && check "the refusal names the opt-in variable" 0 || check "the refusal names the opt-in variable" 1
-printf '%s\n' "$OUT" | grep -qiE 'credential|subscription' \
+has_line_i "$OUT" 'credential|subscription' \
   && check "the refusal explains WHY it is gated" 0 || check "the refusal explains WHY it is gated" 1
 # finding 2 (X25): the REMEDY. A gate that refuses without saying how to
 # proceed deliberately is a gate people work around.
-printf '%s\n' "$OUT" | grep -q 'RUN_INTEGRATION=1 task test:integration' \
+has "$OUT" 'RUN_INTEGRATION=1 task test:integration' \
   && check "the refusal shows how to opt in deliberately" 0 \
   || check "the refusal shows how to opt in deliberately" 1
 # ANCHORED to the pointer line itself. The unanchored `grep -q 'task test'`
@@ -627,7 +811,7 @@ printf '%s\n' "$OUT" | grep -q 'RUN_INTEGRATION=1 task test:integration' \
 # Review measured it. That mattered more than one assertion: it falsified the
 # register's stated guarantee, since a REMEDY line could vanish silently while
 # an assertion named for it stayed green.
-printf '%s\n' "$OUT" | grep -qE '^ +For the credential-free gate instead:  task test$' \
+has_line "$OUT" '^ +For the credential-free gate instead:  task test$' \
   && check "the refusal points at the credential-free gate instead" 0 \
   || check "the refusal points at the credential-free gate instead" 1
 
@@ -639,7 +823,7 @@ mkdir -p "$WORK/bin16"; link_utils "$WORK/bin16"
 printf '#!/bin/bash\nexit 0\n' > "$WORK/bin16/go"; chmod +x "$WORK/bin16/go"
 OUT="$(cd "$P16" && env -i PATH="$WORK/bin16" HOME="$WORK" RUN_INTEGRATION=1 /bin/bash scripts/test_integration.sh 2>&1)"; RC=$?
 check "opted in with no Go tests yet does not fail" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -qi 'skip' && check "the absent layer is reported as skipped" 0 || check "the absent layer is reported as skipped" 1
+has_i "$OUT" 'skip' && check "the absent layer is reported as skipped" 0 || check "the absent layer is reported as skipped" 1
 # The CITATION, on its own anchored line, and the ownership statement
 # separately. A bare `grep -q 'T3'` was satisfied by the neighbouring
 # layer-label sentence, so the line round-3 finding 3 actually corrected — which
@@ -651,13 +835,13 @@ printf '%s\n' "$OUT" | grep -qi 'skip' && check "the absent layer is reported as
 # line" and an unanchored `grep -q` does not make that true. Each string does
 # occur exactly once today, so the substance held — but a wording claim about
 # coverage has to match the coverage.
-printf '%s\n' "$OUT" | grep -qE '^ +The suite this task runs is PRD §14 T3 \(PRD\.md:331\), the Terratest$' \
+has_line "$OUT" '^ +The suite this task runs is PRD §14 T3 \(PRD\.md:331\), the Terratest$' \
   && check "the skip cites the layer as PRD §14 T3, on its own line" 0 \
   || check "the skip cites the layer as PRD §14 T3, on its own line" 1
-printf '%s\n' "$OUT" | grep -qi 'not a Tracker item' \
+has_i "$OUT" 'not a Tracker item' \
   && check "the skip says T3 is not a Tracker item" 0 \
   || check "the skip says T3 is not a Tracker item" 1
-printf '%s\n' "$OUT" | grep -qi 'no owner' \
+has_i "$OUT" 'no owner' \
   && check "the skip says the layer is currently unowned" 0 \
   || check "the skip says the layer is currently unowned" 1
 
@@ -684,20 +868,20 @@ check "opted in with Go tests => succeeds" "$([ "$RC" -eq 0 ] && echo 0 || echo 
 # line in this item it is the one with real-world consequences. Once opted in,
 # this is the last thing printed before a real `terraform apply` runs against
 # whatever subscription happens to be active. Deleting it left the suite green.
-printf '%s\n' "$OUT" | grep -q 'the Terratest layer is ENABLED' \
+has "$OUT" 'the Terratest layer is ENABLED' \
   && check "the opted-in run announces that the layer is ENABLED" 0 \
   || check "the opted-in run announces that the layer is ENABLED" 1
-printf '%s\n' "$OUT" | grep -q 'applies real Azure resources' \
+has "$OUT" 'applies real Azure resources' \
   && check "the opted-in run warns it applies REAL resources" 0 \
   || check "the opted-in run warns it applies REAL resources" 1
-printf '%s\n' "$OUT" | grep -q 'az account show' \
+has "$OUT" 'az account show' \
   && check "that warning tells the operator how to check the subscription" 0 \
   || check "that warning tells the operator how to check the subscription" 1
-grep -q 'go test' "$GO_CALLS" && check "'go test' was actually invoked (recorded)" 0 || check "'go test' was actually invoked (recorded)" 1
-grep -q "tests/terratest | go test" "$GO_CALLS" \
+file_has "$GO_CALLS" 'go test' && check "'go test' was actually invoked (recorded)" 0 || check "'go test' was actually invoked (recorded)" 1
+file_has "$GO_CALLS" "tests/terratest | go test" \
   && check "'go test' ran with tests/terratest as its working directory" 0 \
   || check "'go test' ran with tests/terratest as its working directory" 1
-printf '%s\n' "$OUT" | grep -q 'found 2 Go test file(s)' \
+has "$OUT" 'found 2 Go test file(s)' \
   && check "the Go test file count is derived correctly (2, one nested)" 0 \
   || check "the Go test file count is derived correctly (2, one nested)" 1
 # The FULL argv, because -timeout is load-bearing and was unasserted: go's
@@ -705,7 +889,7 @@ printf '%s\n' "$OUT" | grep -q 'found 2 Go test file(s)' \
 # billable resources — the exact hazard this script's own failure message warns
 # about. Review measured both dropping the flag and hardcoding the value
 # SURVIVING.
-grep -qE 'go test \./\.\.\. -v -timeout 90m$' "$GO_CALLS" \
+file_has_line "$GO_CALLS" 'go test \./\.\.\. -v -timeout 90m$' \
   && check "'go test' carries -v and the default -timeout 90m" 0 \
   || check "'go test' carries -v and the default -timeout 90m" 1
 
@@ -720,19 +904,19 @@ FAILGO="$WORK/bin18"; mkdir -p "$FAILGO"; link_utils "$FAILGO"
 printf '#!/bin/bash\necho "--- FAIL: TestSomething (0.01s)" >&2\nexit 1\n' > "$FAILGO/go"; chmod +x "$FAILGO/go"
 OUT="$(cd "$P18" && env -i PATH="$FAILGO" HOME="$WORK" RUN_INTEGRATION=1 /bin/bash scripts/test_integration.sh 2>&1)"; RC=$?
 check "a FAILING 'go test' fails test:integration" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -q 'go test reported failures' \
+has "$OUT" 'go test reported failures' \
   && check "the go-test failure is reported as such" 0 || check "the go-test failure is reported as such" 1
-printf '%s\n' "$OUT" | grep -q 'FAIL: TestSomething' \
+has "$OUT" 'FAIL: TestSomething' \
   && check "go's own failure output is surfaced, not swallowed" 0 \
   || check "go's own failure output is surfaced, not swallowed" 1
 # finding 2 (X17): the orphaned-billable-resources warning. This layer's whole
 # justification for existing behind an opt-in is that it creates real Azure
 # resources; a test that aborts before its deferred destroy leaves them
 # running, and the failure path is the only place that can say so.
-printf '%s\n' "$OUT" | grep -qi 'real resources may still exist' \
+has_i "$OUT" 'real resources may still exist' \
   && check "the go-test failure warns that resources may be orphaned" 0 \
   || check "the go-test failure warns that resources may be orphaned" 1
-printf '%s\n' "$OUT" | grep -qi 'scratch subscription' \
+has_i "$OUT" 'scratch subscription' \
   && check "that warning names the scratch subscription to check" 0 \
   || check "that warning names the scratch subscription to check" 1
 
@@ -745,7 +929,7 @@ printf 'package main\n' > "$P19/tests/terratest/main_test.go"
 mkdir -p "$WORK/bin19"; link_utils "$WORK/bin19"
 OUT="$(cd "$P19" && env -i PATH="$WORK/bin19" HOME="$WORK" RUN_INTEGRATION=1 /bin/bash scripts/test_integration.sh 2>&1)"; RC=$?
 check "opted in with Go tests but no toolchain => fails" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -q 'go.dev/dl' \
+has "$OUT" 'go.dev/dl' \
   && check "the missing-Go failure carries the install URL" 0 \
   || check "the missing-Go failure carries the install URL" 1
 
@@ -760,7 +944,7 @@ P20="$WORK/p20"; scratch "$P20"; add_suite "$P20" alpha 0
 stub_iac "$WORK/bin20" terraform 0
 OUT="$(cd "$P20/scripts" && env -i PATH="$WORK/bin20" HOME="$WORK" /bin/bash test.sh 2>&1)"; RC=$?
 check "invoked as 'bash test.sh' from inside scripts/ it still succeeds" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -q 'alpha ran' \
+has "$OUT" 'alpha ran' \
   && check "the separator-less \$0 fallback resolves the project dir" 0 \
   || check "the separator-less \$0 fallback resolves the project dir" 1
 
@@ -777,7 +961,7 @@ check "RUN_INTEGRATION=0 REFUSES (an explicit opt-OUT is not an opt-in)" "$([ "$
 # The rc alone is satisfied by ANY non-zero exit — including rc 127 from a
 # scratch tree where the script failed to copy. The message is what proves the
 # refusal was reached, as CASE 15 already asserts for the unset case.
-printf '%s\n' "$OUT" | grep -q 'RUN_INTEGRATION is not set to 1' \
+has "$OUT" 'RUN_INTEGRATION is not set to 1' \
   && check "the opt-OUT refusal is the gate's own message, not an exec failure" 0 \
   || check "the opt-OUT refusal is the gate's own message, not an exec failure" 1
 
@@ -799,7 +983,7 @@ printf '#!/bin/bash\ncase "$1" in\n  test) echo "some unparsable chatter"; exit 
 chmod +x "$D22/terraform"
 OUT="$(cd "$P22" && env -i PATH="$D22" HOME="$WORK" /bin/bash scripts/test.sh 2>&1)"; RC=$?
 check "native exiting 0 with NO parsable summary FAILS" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -qi 'no passing runs' \
+has_i "$OUT" 'no passing runs' \
   && check "the unparsable-summary failure says no passing runs were reported" 0 \
   || check "the unparsable-summary failure says no passing runs were reported" 1
 
@@ -814,11 +998,11 @@ P23="$WORK/p23"; scratch "$P23"; add_suite "$P23" alpha 0
 stub_iac "$WORK/bin23" terraform 0
 OUT="$(cd "$P23" && env -i PATH="$WORK/bin23" HOME="$WORK" TEST_SCOPE=quick /bin/bash scripts/test.sh 2>&1)"; RC=$?
 check "an unrecognised TEST_SCOPE REFUSES rather than falling through" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -q 'TEST_SCOPE' \
+has "$OUT" 'TEST_SCOPE' \
   && check "the scope refusal names the variable" 0 || check "the scope refusal names the variable" 1
-printf '%s\n' "$OUT" | grep -q 'hermetic' \
+has "$OUT" 'hermetic' \
   && check "the scope refusal lists the legal values" 0 || check "the scope refusal lists the legal values" 1
-printf '%s\n' "$OUT" | grep -q 'alpha ran' \
+has "$OUT" 'alpha ran' \
   && check "the scope refusal happens BEFORE any suite runs" 1 \
   || check "the scope refusal happens BEFORE any suite runs" 0
 
@@ -837,7 +1021,7 @@ OUT="$(cd "$P24" && env -i PATH="$D24" HOME="$WORK" TEST_SUITE_TIMEOUT=3 /bin/ba
 ELAPSED=$((SECONDS - S))
 check "a hanging NATIVE suite FAILS the run rather than hanging it" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
 [ "$ELAPSED" -lt 60 ] && check "the native hang was BOUNDED (returned in <60s)" 0 || check "the native hang was BOUNDED (returned in <60s)" 1
-printf '%s\n' "$OUT" | grep -qE '^  tests/\*\.tftest\.hcl \(native\) +TIMED OUT$' \
+has_line "$OUT" '^  tests/\*\.tftest\.hcl \(native\) +TIMED OUT$' \
   && check "the native row reports TIMED OUT in the summary" 0 \
   || check "the native row reports TIMED OUT in the summary" 1
 # The stderr MESSAGE and its REMEDY, distinct from the summary row above. The
@@ -845,10 +1029,10 @@ printf '%s\n' "$OUT" | grep -qE '^  tests/\*\.tftest\.hcl \(native\) +TIMED OUT$
 # assertion matches the summary line, so deleting the diagnostic and the
 # "raise the bound" advice left the suite green. An operator whose CI job just
 # died at 900s needs the number and the knob, not a table cell.
-printf '%s\n' "$OUT" | grep -qE '^test: \[native\] TIMED OUT after 3s\.$' \
+has_line "$OUT" '^test: \[native\] TIMED OUT after 3s\.$' \
   && check "the native timeout is diagnosed with its actual bound" 0 \
   || check "the native timeout is diagnosed with its actual bound" 1
-printf '%s\n' "$OUT" | grep -q 'raise the bound with TEST_SUITE_TIMEOUT' \
+has "$OUT" 'raise the bound with TEST_SUITE_TIMEOUT' \
   && check "the native timeout names the knob that raises it" 0 \
   || check "the native timeout names the knob that raises it" 1
 
@@ -884,13 +1068,13 @@ D25="$WORK/bin25"; mkdir -p "$D25"; link_utils "$D25"
 chmod +x "$D25/terraform"
 OUT="$(cd "$P25" && env -i PATH="$D25" HOME="$WORK" /bin/bash scripts/test.sh 2>&1)"; RC=$?
 check "a FAILING native run with no trailing newline FAILS the gate" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -qE '^  tests/\*\.tftest\.hcl \(native\) +PASS$' \
+has_line "$OUT" '^  tests/\*\.tftest\.hcl \(native\) +PASS$' \
   && check "the unterminated failing run is NOT reported PASS" 1 \
   || check "the unterminated failing run is NOT reported PASS" 0
-printf '%s\n' "$OUT" | grep -q 'Failure! 100 passed, 24 failed' \
+has "$OUT" 'Failure! 100 passed, 24 failed' \
   && check "the unterminated final line is still surfaced to the operator" 0 \
   || check "the unterminated final line is still surfaced to the operator" 1
-printf '%s\n' "$OUT" | grep -q '__OPENCP_RC__' \
+has "$OUT" '__OPENCP_RC__' \
   && check "the status sentinel never leaks into the operator's output" 1 \
   || check "the status sentinel never leaks into the operator's output" 0
 
@@ -911,10 +1095,10 @@ GO_CALLS26="$WORK/go.calls26"; : > "$GO_CALLS26"
 chmod +x "$GOD26/go"
 OUT="$(cd "$WORK" && env -i PATH="$GOD26" HOME="$WORK" RUN_INTEGRATION=1 /bin/bash "$P26/scripts/test_integration.sh" 2>&1)"; RC=$?
 check "test:integration invoked from an unrelated cwd succeeds" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -qi 'skip' \
+has_i "$OUT" 'skip' \
   && check "invoked from elsewhere it does NOT falsely report a skip" 1 \
   || check "invoked from elsewhere it does NOT falsely report a skip" 0
-grep -q 'tests/terratest | go test' "$GO_CALLS26" \
+file_has "$GO_CALLS26" 'tests/terratest | go test' \
   && check "invoked from elsewhere it still finds and runs the Go tests" 0 \
   || check "invoked from elsewhere it still finds and runs the Go tests" 1
 
@@ -932,7 +1116,7 @@ GO_CALLS27="$WORK/go.calls27"; : > "$GO_CALLS27"
 chmod +x "$GOD27/go"
 OUT="$(cd "$P27/scripts" && env -i PATH="$GOD27" HOME="$WORK" RUN_INTEGRATION=1 /bin/bash test_integration.sh 2>&1)"; RC=$?
 check "test:integration as 'bash test_integration.sh' from scripts/ succeeds" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
-grep -q 'tests/terratest | go test' "$GO_CALLS27" \
+file_has "$GO_CALLS27" 'tests/terratest | go test' \
   && check "its separator-less \$0 fallback resolves the project dir" 0 \
   || check "its separator-less \$0 fallback resolves the project dir" 1
 
@@ -950,7 +1134,7 @@ GO_CALLS28="$WORK/go.calls28"; : > "$GO_CALLS28"
 chmod +x "$GOD28/go"
 OUT="$(cd "$P28" && env -i PATH="$GOD28" HOME="$WORK" RUN_INTEGRATION=1 INTEGRATION_TIMEOUT=7m /bin/bash scripts/test_integration.sh 2>&1)"; RC=$?
 check "INTEGRATION_TIMEOUT run succeeds" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
-grep -q -- '-timeout 7m' "$GO_CALLS28" \
+file_has "$GO_CALLS28" '-timeout 7m' \
   && check "INTEGRATION_TIMEOUT overrides go test's -timeout" 0 \
   || check "INTEGRATION_TIMEOUT overrides go test's -timeout" 1
 
@@ -967,10 +1151,10 @@ rm -rf "$P29/.terraform"
 stub_iac "$WORK/bin29" terraform 0
 OUT="$(cd "$P29" && env -i PATH="$WORK/bin29" HOME="$WORK" /bin/bash scripts/test.sh 2>&1)"; RC=$?
 check "an uninitialised tree FAILS early rather than relaying terraform's error" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -q 'task install' \
+has "$OUT" 'task install' \
   && check "the uninitialised failure points at task install" 0 \
   || check "the uninitialised failure points at task install" 1
-printf '%s\n' "$OUT" | grep -q 'alpha ran' \
+has "$OUT" 'alpha ran' \
   && check "the uninitialised refusal happens BEFORE any suite runs" 1 \
   || check "the uninitialised refusal happens BEFORE any suite runs" 0
 
@@ -1042,23 +1226,23 @@ D30="$WORK/bin30"; link_utils_no_timeout "$D30"
 chmod +x "$D30/terraform"
 OUT="$(cd "$P30" && env -i PATH="$D30" HOME="$WORK" /bin/bash scripts/test.sh 2>&1)"; RC=$?
 check "a native run whose status is UNRECOVERABLE fails the gate" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -qE '^  tests/\*\.tftest\.hcl \(native\) +UNKNOWN$' \
+has_line "$OUT" '^  tests/\*\.tftest\.hcl \(native\) +UNKNOWN$' \
   && check "the native row reports UNKNOWN, not PASS" 0 \
   || check "the native row reports UNKNOWN, not PASS" 1
-printf '%s\n' "$OUT" | grep -qi 'could not determine' \
+has_i "$OUT" 'could not determine' \
   && check "the failure says the exit status could not be determined" 0 \
   || check "the failure says the exit status could not be determined" 1
-printf '%s\n' "$OUT" | grep -q 'Failure! 100 passed, 24 failed' \
+has "$OUT" 'Failure! 100 passed, 24 failed' \
   && check "the unterminated final line is surfaced even with no status line" 0 \
   || check "the unterminated final line is surfaced even with no status line" 1
-printf '%s\n' "$OUT" | grep -qE '^  2 suite\(s\), 1 passed, 1 failed$' \
+has_line "$OUT" '^  2 suite\(s\), 1 passed, 1 failed$' \
   && check "an UNKNOWN native run counts as FAILED in the totals" 0 \
   || check "an UNKNOWN native run counts as FAILED in the totals" 1
 # The no-timeout fallback, reachable only here.
-printf '%s\n' "$OUT" | grep -q 'suites run UNBOUNDED' \
+has "$OUT" 'suites run UNBOUNDED' \
   && check "a missing 'timeout' is WARNED about rather than silently unbounded" 0 \
   || check "a missing 'timeout' is WARNED about rather than silently unbounded" 1
-printf '%s\n' "$OUT" | grep -q 'alpha ran' \
+has "$OUT" 'alpha ran' \
   && check "shell suites still run via the no-timeout branch" 0 \
   || check "shell suites still run via the no-timeout branch" 1
 
@@ -1084,12 +1268,12 @@ if command -v task >/dev/null 2>&1; then
   # eventually confuse someone.
   TOUT="$(cd "$P31" && env -u OPENCP_TEST_RUNNING -u RUN_INTEGRATION -u INTEGRATION_TIMEOUT task test:integration 2>&1)"; TRC=$?
   check "task test:integration REFUSES without the opt-in" "$([ "$TRC" -ne 0 ] && echo 0 || echo 1)"
-  printf '%s\n' "$TOUT" | grep -q 'RUN_INTEGRATION is not set to 1' \
+  has "$TOUT" 'RUN_INTEGRATION is not set to 1' \
     && check "the task reaches the gate's own refusal (not a task-wiring error)" 0 \
     || check "the task reaches the gate's own refusal (not a task-wiring error)" 1
   TOUT2="$(cd "$P31" && env -u OPENCP_TEST_RUNNING -u INTEGRATION_TIMEOUT RUN_INTEGRATION=1 task test:integration 2>&1)"; TRC2=$?
   check "task test:integration with the opt-in and no Go tests exits 0" "$([ "$TRC2" -eq 0 ] && echo 0 || echo 1)"
-  printf '%s\n' "$TOUT2" | grep -qi 'SKIPPED' \
+  has_i "$TOUT2" 'SKIPPED' \
     && check "the task surfaces the loud skip" 0 || check "the task surfaces the loud skip" 1
 else
   echo "SKIP: task not on PATH"; skipped=$((skipped + 1))
