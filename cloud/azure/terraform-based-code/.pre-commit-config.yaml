@@ -108,4 +108,15 @@ repos:
         # hook — previously it did not, which mattered once the hook began running
         # this script's own --selftest. That was disclosed as an open item in R-31's
         # row; it is closed here because the selftest made it load-bearing.
-        files: ^cloud/azure/terraform-based-code/(.*\.(tf|tftest\.hcl|md)|tests/.*\.py|tests/data/.*\.ya?ml)$
+        # R-33: `.sh` included, and this is not cosmetic — without it the widened
+        # scan would have been HALF-WIRED. `pass_filenames: false` means the hook
+        # reads the whole tree, but it only FIRES when a matching path changed, so
+        # a commit touching only shell files — precisely the edits that rename or
+        # delete a `CASE n` banner — would never have run it. Same failure the
+        # `tests/.*\.py` note above records for check_refs.py itself.
+        # `\.pre-commit-config\.yaml` included for the same reason `tests/.*\.py`
+        # is: an edit to the hook's OWN rules must re-fire it. Changing this
+        # `files:` line — the line that decides when the gate runs — previously
+        # did not run the gate. Same class R-31 closed for check_refs.py itself,
+        # and the rationale R-33 used to add `.sh`.
+        files: ^cloud/azure/terraform-based-code/(.*\.(tf|tftest\.hcl|md|sh)|tests/.*\.py|tests/data/.*\.ya?ml|\.pre-commit-config\.yaml)$

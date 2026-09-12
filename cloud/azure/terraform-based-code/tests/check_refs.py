@@ -13,6 +13,28 @@ This does. It parses every comment in the track's .tf / .tftest.hcl files and
 verifies that each reference to a `check "..."`, a `run "..."`, or a
 `tests/data/*.yaml` fixture points at something that actually exists.
 
+R-33 widened it to the SHELL suites' `CASE n` citations (tests/*.sh,
+scripts/*.sh). Before that, **37** citations across 13 shell files were verified
+by nobody. (NOT 117, which an earlier version of this sentence and of R-33's row
+both claimed: 117 is every `CASE n` OCCURRENCE, and 80 of those are the banner
+DEFINITIONS themselves — which this scan explicitly treats as definitions, not
+citations. That is precisely the defect R-33's own row mocks two sentences into
+its Task cell, where an earlier figure of "42" turned out to be a count of LINES
+containing "CASE". Derived: 117 occurrences = 80 definitions + 37 citations, of
+which 6 share a banner line.) — the same class this script exists to catch, in the files that had just
+become a real gate (`task test` runs them as of M-05). The widening is
+RETROACTIVE: the script re-reads every file on every run, so it catches bad
+citations in suites written long before it, which is why deferring it cost
+nothing and why it was safe to schedule late.
+
+`CASE n` is a DIFFERENT KIND from the three above, and the difference is the
+whole design: `check`/`run`/fixture names are GLOBAL, so a citation anywhere may
+point at a definition anywhere. `CASE 12` is FILE-LOCAL — it means different
+things in tests/test_install.sh and tests/test_m05_tasks.sh — so resolving it
+globally would accept a citation aimed at an unrelated suite. See `case_refs`
+for the three-way rule (local / qualified / refused-as-ambiguous) and for why a
+file that defines no cases must name the file it cites.
+
 Deliberately NARROW, so it can run on every commit without crying wolf:
   - `check` refs must be snake_case with 2+ underscores (real check names look
     like `aks_apiserver_subnet_size`); this rejects prose such as "no such check
@@ -85,6 +107,171 @@ RUN_REF_BARE = re.compile(
     r"(?:\brun\s+|`)([a-z][a-z0-9_]*_(?:fails|passes|clean_for_now))\b"
 )
 FIXTURE_REF = re.compile(r"\b([a-z][a-z0-9]*(?:-[a-z0-9]+)+\.yaml)\b")
+
+
+# ---- R-33: `CASE n` citations in shell suites --------------------------------
+# A DEFINITION is a banner at COLUMN ZERO: `# CASE 12 — ...`. The column matters
+# and is not pedantry — prose inside a case's own comment block routinely says
+# "CASE 7 only pre-sets the variable", and an earlier hand-count of cases was
+# wrong by one for exactly that reason. Indented, it is a citation; at column
+# zero, a definition.
+# The separator is REQUIRED, and it is derived rather than chosen: all 80 case
+# banners in the four suites are `# CASE N — ...`. Matching on column zero alone
+# was not enough, and I proved it by breaking it — rewrapping a comment in
+# scripts/test.sh put `# CASE 24 in tests/...` at column zero, and the checker
+# read that citation as a DEFINITION, so the file silently "defined" a case it
+# merely mentions. Requiring the em-dash also excludes the one column-zero prose
+# line in the suites (`# CASE 30's ...`), which is why a naive banner grep
+# returns 32 where there are 31 cases.
+CASE_DEF = re.compile("^# CASE (\\d+) \u2014")
+CASE_CITE = re.compile(r"\bCASE (\d+)\b")
+# A citation may name its file: `CASE 9 in tests/test_m05_tasks.sh`.
+#
+# SAME LINE, and that constraint is load-bearing in the SAFE direction. Like
+# RUN_REF above, this matches per line, so a qualified citation wrapped across
+# two comment lines reads as a BARE one. In a file that defines no cases that
+# produces a FALSE FAILURE — loud, and fixed by unwrapping — never a silent
+# pass. (I tripped exactly this while qualifying scripts/test.sh: the wrap made
+# `CASE 22 in` and its filename land on different lines and the scan flagged it.
+# Good. The alternative, joining continuation lines, would buy tidier comments
+# at the cost of a rule nobody can eyeball.)
+CASE_QUALIFIED = re.compile(r"\bCASE (\d+) in ([\w./-]+\.sh)\b")
+# ANY `CASE n in <token>`, so a filename that lost its `.sh` is REPORTED rather
+# than falling through to the bare branch — where it silently resolved against
+# the CITING file's own cases, inverting the file-locality the design rests on.
+# That was a silent mis-resolution, the one direction this checker must not have.
+CASE_QUAL_ANY = re.compile(r"\bCASE (\d+) in ([\w./-]+)")
+# Heredoc openers, so generated content is not mistaken for source. A
+# `# CASE n —` at column zero inside a heredoc registered as a phantom
+# DEFINITION of the enclosing script — silent, and reachable, since
+# tests/test_m05_tasks.sh writes its fake suites with heredocs. `<<<` is not
+# matched (a herestring is not a heredoc): after `<<` the third `<` cannot
+# start a word.
+HEREDOC_OPEN = re.compile(r"<<-?\s*['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?")
+
+
+def shell_sources():
+    return sorted(glob.glob("tests/*.sh") + glob.glob("scripts/*.sh"))
+
+
+def case_refs(paths, count=False):
+    """Dangling `CASE n` citations, as (path, lineno, kind, name).
+
+    FILE-LOCAL resolution, which is what makes this kind different from
+    `check`/`run`/fixture names: `CASE 12` in tests/test_install.sh and `CASE
+    12` in tests/test_m05_tasks.sh are different cases, so a global universe
+    would happily accept a citation pointing at an unrelated suite.
+
+    Three outcomes:
+      * the file DEFINES cases -> a bare `CASE n` must be one of ITS OWN;
+      * the file defines NONE   -> a bare `CASE n` is refused as ambiguous,
+        because a reader cannot tell which suite is meant. It must be written
+        `CASE n in <file>.sh`;
+      * a QUALIFIED citation resolves against the named file, wherever it is.
+
+    KNOWN GAPS, probed rather than reasoned about, and every one fails in the
+    SAFE direction (a missed check or a loud false failure, never a silent
+    pass):
+      * `CASES 9 and 24` (plural) matches nothing — the regex needs `CASE `
+        followed by digits. Unchecked, not mis-checked.
+      * `CASE 9-12` (a range) matches only 9; 12 is unchecked.
+      * lowercase `case 5` matches nothing.
+      * `CASE 30's` (possessive) IS matched — the word boundary sits before the
+        apostrophe — so possessive prose is checked, which is what caught the
+        one column-zero prose line in the suites.
+      * a banner written with a hyphen or colon instead of the em-dash stops
+        being a DEFINITION. That is LOUD only for a case that is actually
+        CITED — its citations then dangle. Measured: 56 of the 80 banners are
+        cited by nothing, so degrading one of those is SILENT. An earlier
+        version of this line claimed the loud outcome unconditionally, which
+        review measured as over-broad.
+      * a citation naming a file that does not exist is reported as a dangling
+        qualified reference rather than being skipped.
+    """
+    def source_lines(body):
+        """(lineno, line) for lines that are SOURCE, skipping heredoc bodies.
+
+        Used for BOTH definition collection and citation scanning, and that
+        shared view is the point: an earlier version skipped heredocs only when
+        scanning citations, so a `# CASE n —` inside generated content still
+        registered as a phantom DEFINITION of the enclosing script — silently.
+        """
+        heredoc = None
+        for lineno, line in enumerate(body.split("\n"), 1):
+            if heredoc is not None:
+                if line.strip() == heredoc:
+                    heredoc = None
+                continue
+            opener = HEREDOC_OPEN.search(line)
+            if opener:
+                heredoc = opener.group(1)
+            yield lineno, line
+
+    text = {p: open(p, encoding="utf-8").read() for p in paths}
+    defs = {}
+    for p, body in text.items():
+        defs[p] = {m.group(1) for m in
+                   (CASE_DEF.match(l) for _, l in source_lines(body)) if m}
+    def _target(fname):
+        """Cases defined by the file a qualified citation NAMES.
+
+        Matched as a PATH SUFFIX, not a basename: keying on basename made the
+        directory decorative, so `CASE 3 in bogus/dir/a.sh` resolved against
+        the real `a.sh`. An ambiguous suffix (two scanned files ending the same
+        way) resolves to nothing and is reported, which is the safe direction.
+        """
+        hits = [d for q, d in defs.items()
+                if q == fname or q.endswith(os.sep + fname)]
+        return hits[0] if len(hits) == 1 else None
+
+    dangling = []
+    resolved = 0
+    for p, body in text.items():
+        local = defs[p]
+        for lineno, line in source_lines(body):
+            # The banner DEFINES its own number, but the REST of the line is
+            # ordinary prose and may cite other cases. Skipping the whole line
+            # hid 6 such citations in the real suites — including the only
+            # citation of tests/test_preflight.sh's CASE 5, which sits on
+            # CASE 8's banner, so renaming CASE 5 passed silently against an
+            # Acceptance clause requiring it to fail.
+            line = CASE_DEF.sub("", line, count=1)
+            # EVERY line, not just comments — unlike the three kinds above,
+            # which are comment-only because their whole point is that COMMENTS
+            # are claims. `CASE n` also appears in CODE as an operator-visible
+            # label (tests/test_install.sh: `have_space 900 "CASE 5 (real
+            # provider install)"`, and two `check "CASE 7 fixture applied ..."`
+            # strings). Those are citations too: rename CASE 7 and they silently
+            # become wrong. Measured before widening — scanning every line adds
+            # ZERO dangling reports on the current tree, so the extra coverage
+            # is free. The residual risk is NOT the loud one an earlier version
+            # of this comment claimed: generated content containing a banner
+            # would have registered as a phantom DEFINITION — silent — which is
+            # why heredoc bodies are skipped above. What remains is a fixture
+            # emitting a `# CASE n` CITATION for a case absent from its own
+            # file, outside a heredoc; that fails loudly, and no file does it.
+            comment = line
+            for num, fname in CASE_QUAL_ANY.findall(comment):
+                resolved += 1   # qualified citations count too, or the printed
+                                # total silently excludes a whole branch
+                if not fname.endswith(".sh"):
+                    dangling.append((p, lineno, "case(malformed)",
+                                     "%s in %s" % (num, fname)))
+                    continue
+                target = _target(fname)
+                if target is None or num not in target:
+                    dangling.append((p, lineno, "case(qualified)",
+                                     "%s in %s" % (num, fname)))
+            # Qualified hits are stripped so the bare scan cannot re-report them.
+            rest = CASE_QUAL_ANY.sub("", comment)
+            for num in sorted(set(CASE_CITE.findall(rest))):
+                resolved += 1
+                if local:
+                    if num not in local:
+                        dangling.append((p, lineno, "case", num))
+                else:
+                    dangling.append((p, lineno, "case(unqualified)", num))
+    return (dangling, resolved) if count else dangling
 
 
 def tracked_markdown():
@@ -470,6 +657,124 @@ MESSAGE_CASES = [
 ]
 
 
+
+# =============================================================================
+# R-33: `CASE n` citations in the shell suites.
+#
+# WHY THIS KIND IS DIFFERENT FROM EVERY OTHER ONE HERE: `check`, `run` and
+# fixture names are GLOBAL — a citation anywhere may point at a definition
+# anywhere. `CASE n` is FILE-LOCAL: `CASE 12` means something different in
+# tests/test_install.sh than in tests/test_m05_tasks.sh, so resolving it
+# against a global universe would accept a citation that points at a case in
+# a completely unrelated suite. Every case below exists to pin that.
+#
+# AND A RULE THE ROW DID NOT ANTICIPATE, forced by measuring the real tree:
+# `scripts/test.sh` carries 4 `CASE n` citations and defines NO cases — they
+# refer to cases in tests/test_m05_tasks.sh. A purely file-local rule would
+# call all four dangling, which is wrong; but leaving them unqualified is also
+# wrong, because a reader of scripts/test.sh cannot tell WHICH file's CASE 9 is
+# meant. So a citation in a file that defines no cases must NAME the file, and
+# the checker resolves it there.
+#
+# Each case is (name, {filename: content}, expected dangling tuples).
+# =============================================================================
+_DEF = '# CASE %d — a case banner\n'
+CASE_CASES = [
+    ("local citation resolves",
+     {"a.sh": _DEF % 1 + "# see CASE 1 for why\n"},
+     []),
+    ("citation of a case that does not exist in this file is DANGLING",
+     {"a.sh": _DEF % 2 + "# see CASE 1 for why\n"},
+     [("a.sh", 2, "case", "1")]),
+    # REWRITTEN: this case used to be {"a.sh": "# nothing defined here"} with an
+    # expectation of []. That fixture contained NO CITATION, so it asserted
+    # nothing about deletion or dangling and would pass for any scanner that
+    # never invents a report. Its NAME was a false claim, which is the standard
+    # CLAUDE.md holds names and comments to. Now it deletes a case that IS cited.
+    ("a case deleted from the file makes its citation dangle",
+     {"a.sh": _DEF % 1 + "# superseded by CASE 3, which was deleted\n"},
+     [("a.sh", 2, "case", "3")]),
+    # finding 1 [high]: a banner line was skipped WHOLE, so a citation sharing
+    # it was invisible. Six such citations exist in the real suites, and
+    # tests/test_preflight.sh's CASE 5 is cited ONLY on CASE 8's banner — so
+    # renaming CASE 5 gave rc 0, silently, against an Acceptance clause that
+    # says a renamed case must fail the scan.
+    ("a citation sharing a banner line is still scanned",
+     {"a.sh": "# CASE 8 — az absent. Distinct from CASE 5 (present but idle):\n"},
+     [("a.sh", 1, "case", "5")]),
+    ("...and resolves when that co-located case exists",
+     {"a.sh": _DEF % 5 + "# CASE 8 — distinct from CASE 5 (present but idle):\n"},
+     []),
+    # finding 3 [med]: a qualified citation whose filename lost its `.sh`
+    # fell through to the BARE branch and resolved against the citing file's
+    # own cases — a SILENT mis-resolution that inverts the file-locality the
+    # whole design rests on.
+    ("a qualified citation missing its .sh suffix is refused, not mis-resolved",
+     {"a.sh": _DEF % 9, "b.sh": _DEF % 9 + "# see CASE 9 in a for the probe\n"},
+     [("b.sh", 2, "case(malformed)", "9 in a")]),
+    # finding 5 [med-low]: the directory in a qualified citation was decorative,
+    # because resolution keyed on basename alone.
+    ("a qualified citation's DIRECTORY must match, not just the basename",
+     {"a.sh": _DEF % 3, "b.sh": "# see CASE 3 in bogus/dir/a.sh\n"},
+     [("b.sh", 1, "case(qualified)", "3 in bogus/dir/a.sh")]),
+    # finding 4 [med]: a `# CASE n —` at column zero INSIDE A HEREDOC registered
+    # as a phantom DEFINITION of the enclosing script — silent, and reachable,
+    # since tests/test_m05_tasks.sh writes fake suites via heredocs.
+    ("a banner inside a heredoc does not define a case",
+     {"a.sh": "cat > f <<'EOF'\n# CASE 7 — a fake banner in generated content\nEOF\n"
+              "# see CASE 7 for why\n"},
+     [("a.sh", 4, "case(unqualified)", "7")]),
+    ("FILE-LOCAL: a citation may NOT resolve against another file's case",
+     {"a.sh": _DEF % 1 + "# see CASE 7 for why\n", "b.sh": _DEF % 7},
+     [("a.sh", 2, "case", "7")]),
+    ("the banner line itself is not a dangling self-citation",
+     {"a.sh": _DEF % 9},
+     []),
+    ("an INDENTED `#   CASE n` is prose, not a definition",
+     {"a.sh": _DEF % 1 + "#   CASE 4 only pre-sets the variable\n"},
+     [("a.sh", 2, "case", "4")]),
+    ("a qualified cross-file citation RESOLVES",
+     {"a.sh": _DEF % 5, "b.sh": "# see CASE 5 in a.sh for the probe\n"},
+     []),
+    ("a qualified cross-file citation that does not exist is DANGLING",
+     {"a.sh": _DEF % 5, "b.sh": "# see CASE 9 in a.sh for the probe\n"},
+     [("b.sh", 1, "case(qualified)", "9 in a.sh")]),
+    ("an UNQUALIFIED citation in a file that defines no cases is refused",
+     {"a.sh": _DEF % 5, "b.sh": "# see CASE 5 for the probe\n"},
+     [("b.sh", 1, "case(unqualified)", "5")]),
+    # REVERSED DELIBERATELY, on measurement. This case used to assert that a
+    # `CASE n` outside a comment is NOT a citation. Then I grepped the tree:
+    # tests/test_install.sh carries FOUR citations in CODE, not comments —
+    # `have_space 900 "CASE 5 (real provider install)"` and two
+    # `check "CASE 7 fixture applied ..."` labels. Those are real references by
+    # any reading of R-33's Acceptance ("shell suites' CASE n citations are
+    # gate-verified"), and a comments-only scan left them unverified: rename
+    # CASE 7 and those operator-visible labels silently become wrong. Scanning
+    # every line covers them and reports ZERO new dangling on the current tree,
+    # so the coverage is free. The cost is a narrow false-positive risk — a
+    # fixture that WRITES a `# CASE n` string for a case that does not exist
+    # locally — which fails LOUDLY and which no file does today.
+    ("a citation in CODE, not a comment, is verified too",
+     {"a.sh": _DEF % 1 + 'check "CASE 3 fixture applied" 0\n'},
+     [("a.sh", 2, "case", "3")]),
+    ("...and resolves when the cited case does exist",
+     {"a.sh": _DEF % 3 + 'check "CASE 3 fixture applied" 0\n'},
+     []),
+    # I hit this one myself while qualifying the citations in scripts/test.sh:
+    # rewrapping a comment put `# CASE 24 in tests/...` at column zero, and a
+    # column-only rule read it as a DEFINITION — so the file suddenly "defined"
+    # case 24 and its other citations changed kind. The banner marker has to be
+    # the banner's actual shape, not merely its indentation.
+    ("a wrapped qualified citation at column 0 is NOT a definition",
+     {"a.sh": _DEF % 5,
+      "b.sh": "# CASE 5 in a.sh is where the probe lives\n"},
+     []),
+    ("...and it still dangles when the named case does not exist",
+     {"a.sh": _DEF % 5,
+      "b.sh": "# CASE 8 in a.sh is where the probe lives\n"},
+     [("b.sh", 1, "case(qualified)", "8 in a.sh")]),
+]
+
 def selftest():
     """Run ARITY_CASES against table_arity, comparing full reported tuples."""
     import tempfile
@@ -499,7 +804,28 @@ def selftest():
         if not ok:
             print(f"       expected to start with {expect!r}")
 
-    total = len(ARITY_CASES) + len(MESSAGE_CASES)
+    # R-33: the new file-local reference kind.
+    with tempfile.TemporaryDirectory() as d:
+        for name, files, expect in CASE_CASES:
+            paths = []
+            for fn, body in files.items():
+                fp = os.path.join(d, fn)
+                with open(fp, "w", encoding="utf-8") as fh:
+                    fh.write(body)
+                paths.append(fp)
+            got = [(os.path.basename(r[0]), r[1], r[2], r[3])
+                   for r in case_refs(sorted(paths))]
+            want = [tuple(e) for e in expect]
+            ok = sorted(got) == sorted(want)
+            if not ok:
+                failures.append(name)
+            print(f"  {'ok  ' if ok else 'FAIL'} {name:58s} {got}")
+            if not ok:
+                print(f"       expected {want}")
+            for fn in files:
+                os.remove(os.path.join(d, fn))
+
+    total = len(ARITY_CASES) + len(MESSAGE_CASES) + len(CASE_CASES)
     print(f"\ncheck_refs selftest: {total - len(failures)}"
           f"/{total} cases as expected "
           f"(full tuples and rendered messages, not booleans — see ARITY_CASES).")
@@ -563,6 +889,13 @@ def main():
     # gate the operator cannot satisfy, introduced by the very check meant to
     # protect the records. `git ls-files` also fixes the reverse gap: the hook's
     # `files:` regex matches `.md` at any depth while the glob read only the root.
+    # R-33: the shell suites' `CASE n` citations. Read here rather than folded
+    # into `sources()` because the resolution rule is FILE-LOCAL and the file
+    # set is different — `sources()` feeds a global universe.
+    shell = shell_sources()
+    shell_dangling, case_count = case_refs(shell, count=True)
+    dangling.extend(shell_dangling)
+
     md = tracked_markdown()
     arity = table_arity(md)
 
@@ -595,7 +928,11 @@ def main():
             # Printed so a VACUOUS arity scan is visible: `git ls-files` can
             # succeed with empty output (a fresh index), and the check would
             # then pass having read nothing at all.
-            f"{len(md)} tracked markdown file(s) scanned for table arity"
+            f"{len(md)} tracked markdown file(s) scanned for table arity; "
+            # The CITATION COUNT, not just the file count: a regex that silently
+            # stopped matching would scan 13 files, resolve nothing, and exit 0.
+            # That is the same vacuity the `len(md)` print above exists to expose.
+            f"{len(shell)} shell file(s), {case_count} CASE citation(s) resolved"
         )
 
     for path, lineno, kind, name in dangling:
@@ -617,7 +954,12 @@ def main():
 
     if dangling:
         print(
-            f"\ncheck_refs: FAIL — {len(dangling)} comment(s) cite something that "
+            # "reference(s)", not "comment(s)": R-33's CASE scan reads every line
+            # of the shell suites, so a hit can be a code label rather than a
+            # comment (tests/test_install.sh names cases inside `check "..."`
+            # strings). Calling those comments would send the reader hunting for
+            # a `#` that isn't there.
+            f"\ncheck_refs: FAIL — {len(dangling)} reference(s) cite something that "
             f"does not exist.\nEither create it, or fix the comment. A comment that "
             f"describes a guard which\nisn't there is worse than no comment: it is "
             f"load-bearing documentation that lies."

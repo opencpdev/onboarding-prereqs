@@ -53,9 +53,10 @@
 # child", which is FALSE as stated: GNU `timeout` runs the command in its OWN
 # PROCESS GROUP and signals the GROUP, so descendants ARE killed —
 # `--foreground` is the flag that opts OUT of that, and this script does not
-# use it. Measured rather than assumed: CASE 9 and CASE 24 each leave a
-# `sleep 300` grandchild behind a killed `bash`, and after a run there are
-# ZERO leftover sleeps with `pids.current` back at its idle value.
+# use it. Measured rather than assumed: CASE 9 in tests/test_m05_tasks.sh and
+# CASE 24 in tests/test_m05_tasks.sh each leave a `sleep 300` grandchild
+# behind a killed `bash`, and after a run there are ZERO leftover sleeps with
+# `pids.current` back at its idle value.
 #
 # The real reason it cannot help is RECURSION, not signal scope: each nested
 # invocation of this runner starts its OWN `timeout` processes in their own
@@ -156,9 +157,10 @@ ROWS=()
 # summary row, the last external fork left in the reporting path. Under memory
 # pressure on this VM a failed fork yields an EMPTY row — one summary line
 # silently missing while everything else passes — and review flagged that as the
-# best candidate for a single unreproduced red run of this suite (CASE 12's
-# EXCLUDED row absent, 59/1). Neither of us reproduced it and neither of us
-# claims this is the mechanism; the fork is removable for free and its removal
+# best candidate for a single unreproduced red run of this suite — the
+# EXCLUDED row of CASE 12 in tests/test_m05_tasks.sh absent, 59/1.
+# Neither of us reproduced it and neither of us claims this is the
+# mechanism; the fork is removable for free and its removal
 # matches this script's own no-externals principle, so it goes either way.
 row() { local _r; printf -v _r '  %-42s %s' "$1" "$2"; ROWS+=("$_r"); }
 
@@ -217,7 +219,8 @@ else
   #   - `|| [ -n "$_line" ]` processes a final line with no newline, which the
   #     read loop would otherwise discard entirely;
   #   - an undetermined status is a hard FAILURE, not a pass. "No evidence"
-  #     must fail here for exactly the reason CASE 22 exists.
+  #     must fail here for exactly the reason that
+  #     CASE 22 in tests/test_m05_tasks.sh exists.
   NATIVE_RC="__undetermined__"
   NATIVE_OUT=""
   _emit() {   # one line of native output: to the operator AND to the buffer
