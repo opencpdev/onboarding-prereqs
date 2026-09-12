@@ -157,7 +157,11 @@ CASE_QUAL_ANY = re.compile(r"\bCASE (\d+) in ([\w./-]+)")
 #   (?<!<) and the finditer below reject `<<<` properly;
 #   (\\?)  accepts `cat <<\\EOF`;
 #   (-?)   records whether a tab-stripped terminator is legal.
-HEREDOC_OPEN = re.compile(r"(?<!<)<<(-?)\s*(\\?)(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\3")
+# The delimiter class is `[A-Za-z0-9_]+`, DIGIT-INITIAL INCLUDED: `cat <<9EOF`
+# is legal bash (verified by running it), and rejecting it meant the body was
+# scanned as source — a phantom definition, silent. `<<<` is still excluded:
+# `<` is not in the class and the lookbehind blocks the retry at the second `<`.
+HEREDOC_OPEN = re.compile(r"(?<!<)<<(-?)\s*(\\?)(['\"]?)([A-Za-z0-9_]+)\3")
 
 
 def _quoted_spans(line):
@@ -185,7 +189,15 @@ def _heredoc_openers(line):
     spans = _quoted_spans(line)
     cut = len(line)
     for i, ch in enumerate(line):
-        if ch == "#" and not any(a < i < b for a, b in spans):
+        # Bash starts a comment at `#` only when it BEGINS A WORD. An earlier
+        # version of this loop cut at any unquoted `#`, which silently killed a
+        # real opener on lines like `x=${f#pre}; cat <<EOF` — the body was then
+        # scanned as source and its fake banner became a phantom DEFINITION.
+        # `${v#...}` occurs three times in the scanned files, one of them in the
+        # file that writes fake suites via heredocs, so this was reachable.
+        if (ch == "#"
+                and (i == 0 or line[i - 1] in " \t;&|(")
+                and not any(a < i < b for a, b in spans)):
             cut = i
             break
     out = []
@@ -215,9 +227,13 @@ def case_refs(paths, count=False):
         `CASE n in <file>.sh`;
       * a QUALIFIED citation resolves against the named file, wherever it is.
 
-    KNOWN GAPS, probed rather than reasoned about, and every one fails in the
-    SAFE direction (a missed check or a loud false failure, never a silent
-    pass):
+    KNOWN GAPS. Scoped deliberately: this enumerates the gaps BELOW, and every
+    one of THOSE fails in the safe direction (a missed check or a loud false
+    failure). It is not a claim that no other gap exists — an earlier version
+    said "every one … never a silent pass" while two silent-pass paths sat
+    unlisted (a `#` expansion killing a heredoc opener, and a digit-initial
+    delimiter). Both are now FIXED rather than listed, which is the right
+    disposition for a silent pass; a gap belongs here only if it is safe:
       * `CASES 9 and 24` (plural) matches nothing — the regex needs `CASE `
         followed by digits. Unchecked, not mis-checked.
       * `CASE 9-12` (a range) matches only 9; 12 is unchecked.
@@ -255,15 +271,33 @@ def case_refs(paths, count=False):
         loudly and a human decides.
         """
         stack = []
-        for lineno, line in enumerate(body.split("\n"), 1):
+        raw = body.split("\n")
+        # A trailing `\` is a LINE CONTINUATION, so `cat <<\` + `EOF` is a
+        # heredoc with delimiter EOF. Scanned separately, the opener line ends
+        # before its delimiter and no opener was found — body read as source,
+        # phantom definition, silent. Joined here for OPENER DETECTION only;
+        # the yielded line numbers and text stay per physical line, since every
+        # citation report cites one.
+        joined = []
+        acc = ""
+        for l in raw:
+            if l.endswith("\\"):
+                acc += l[:-1]
+                joined.append(None)
+            else:
+                joined.append(acc + l)
+                acc = ""
+        for lineno, line in enumerate(raw, 1):
             if stack:
                 delim, dash, _ = stack[0]
                 probe = line.lstrip("\t") if dash else line
                 if probe == delim:
                     stack.pop(0)
                 continue
-            for delim, dash in _heredoc_openers(line):
-                stack.append((delim, dash, lineno))
+            probe = joined[lineno - 1]
+            if probe is not None:
+                for delim, dash in _heredoc_openers(probe):
+                    stack.append((delim, dash, lineno))
             yield lineno, line
         if stack and problems is not None:
             delim, _, ln = stack[0]
@@ -808,6 +842,32 @@ CASE_CASES = [
     ("a terminator must be at column 0 unless the opener used `<<-`",
      {"a.sh": _DEF % 1 + "cat <<EOF\n# CASE 7 — fake\n  EOF\nEOF\n# see CASE 7\n"},
      [("a.sh", 6, "case", "7")]),
+    # A REGRESSION I introduced while fixing the previous round: the `#` cut
+    # treated ANY unquoted `#` as a comment. Bash starts a comment only at the
+    # start of a WORD, so `${f#tests/}` on an opener line killed the opener and
+    # the heredoc body was scanned as source — a phantom DEFINITION, silent.
+    # `${v#...}` occurs 3x in the scanned files, one of them in the very file
+    # that writes fake suites via heredocs.
+    ("a `#` inside ${...} does not kill a real heredoc opener",
+     {"a.sh": _DEF % 1 + "x=${f#pre}; cat <<EOF\n# CASE 7 — fake\nEOF\n# see CASE 7\n"},
+     [("a.sh", 5, "case", "7")]),
+    # Bash accepts a digit-initial delimiter (`cat <<9EOF` runs); the regex did
+    # not, so its body was scanned as source. Silent, same class.
+    ("a digit-initial delimiter still opens a heredoc",
+     {"a.sh": _DEF % 1 + "cat <<9EOF\n# CASE 7 — fake\n9EOF\n# see CASE 7\n"},
+     [("a.sh", 5, "case", "7")]),
+    # Found by my own probe, same silent class: `\<newline>` is a line
+    # continuation, so `cat <<\` + `EOF` IS a heredoc — but the opener regex
+    # needs the delimiter on the same physical line and found end-of-line.
+    ("an opener split by a line continuation is still an opener",
+     {"a.sh": _DEF % 1 + "cat <<\\\nEOF\n# CASE 7 — fake\nEOF\n# see CASE 7\n"},
+     [("a.sh", 6, "case", "7")]),
+    # The arithmetic-shift shape is cited in this file as the motivation for the
+    # unterminated guard, but nothing asserted it — a true claim with no test,
+    # which is the distinction R-30 asks to keep.
+    ("`$(( 1 << n ))` is reported as an unterminated heredoc, not silently skipped",
+     {"a.sh": _DEF % 1 + "x=$(( 1 << n ))\n# see CASE 4\n"},
+     [("a.sh", 2, "heredoc(unterminated)", "n")]),
     ("an UNTERMINATED heredoc is reported, not silently swallowed",
      {"a.sh": _DEF % 1 + "cat <<EOF\n# see CASE 4\n"},
      [("a.sh", 2, "heredoc(unterminated)", "EOF")]),
