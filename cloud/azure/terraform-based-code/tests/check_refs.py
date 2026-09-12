@@ -21,7 +21,8 @@ DEFINITIONS themselves — which this scan explicitly treats as definitions, not
 citations. That is precisely the defect R-33's own row mocks two sentences into
 its Task cell, where an earlier figure of "42" turned out to be a count of LINES
 containing "CASE". Derived: 117 occurrences = 80 definitions + 37 citations, of
-which 6 share a banner line.) — the same class this script exists to catch, in the files that had just
+which 6 share a banner line.)
+— the same class this script exists to catch, in the files that had just
 become a real gate (`task test` runs them as of M-05). The widening is
 RETROACTIVE: the script re-reads every file on every run, so it catches bad
 citations in suites written long before it, which is why deferring it cost
@@ -144,10 +145,55 @@ CASE_QUAL_ANY = re.compile(r"\bCASE (\d+) in ([\w./-]+)")
 # Heredoc openers, so generated content is not mistaken for source. A
 # `# CASE n —` at column zero inside a heredoc registered as a phantom
 # DEFINITION of the enclosing script — silent, and reachable, since
-# tests/test_m05_tasks.sh writes its fake suites with heredocs. `<<<` is not
-# matched (a herestring is not a heredoc): after `<<` the third `<` cannot
-# start a word.
-HEREDOC_OPEN = re.compile(r"<<-?\s*['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?")
+# tests/test_m05_tasks.sh writes its fake suites with heredocs.
+#
+# THIS REGEX IS THE SECOND ATTEMPT. The first was `<<-?\s*['\"]?(\w+)...`
+# with a comment claiming `<<<` "cannot match". Review disproved that in one
+# line: the pattern was UNANCHORED, so on `grep -q foo <<< "some text"` it
+# retried at the second `<` and opened a heredoc named `some` — swallowing the
+# rest of the file, definitions and citations alike, with no report. Four more
+# shapes did the same: `<<EOF` inside a comment, inside a string, a
+# backslash-quoted delimiter, and a second opener on the same line.
+#   (?<!<) and the finditer below reject `<<<` properly;
+#   (\\?)  accepts `cat <<\\EOF`;
+#   (-?)   records whether a tab-stripped terminator is legal.
+HEREDOC_OPEN = re.compile(r"(?<!<)<<(-?)\s*(\\?)(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\3")
+
+
+def _quoted_spans(line):
+    """(start, end) of each quoted run, so an opener inside a string is ignored."""
+    spans, i = [], 0
+    while i < len(line):
+        if line[i] in "'\"":
+            j = line.find(line[i], i + 1)
+            if j == -1:
+                break
+            spans.append((i, j))
+            i = j + 1
+        else:
+            i += 1
+    return spans
+
+
+def _heredoc_openers(line):
+    """Heredocs opened on this line as (delimiter, tab_stripped).
+
+    Openers inside quotes or after an unquoted `#` are not openers. Note a
+    quoted DELIMITER (`<<'EOF'`) is still found: the match begins at `<<`,
+    before the quote, so it is not inside the span.
+    """
+    spans = _quoted_spans(line)
+    cut = len(line)
+    for i, ch in enumerate(line):
+        if ch == "#" and not any(a < i < b for a, b in spans):
+            cut = i
+            break
+    out = []
+    for m in HEREDOC_OPEN.finditer(line[:cut]):
+        if any(a < m.start() < b for a, b in spans):
+            continue
+        out.append((m.group(4), bool(m.group(1))))
+    return out
 
 
 def shell_sources():
@@ -181,37 +227,55 @@ def case_refs(paths, count=False):
         one column-zero prose line in the suites.
       * a banner written with a hyphen or colon instead of the em-dash stops
         being a DEFINITION. That is LOUD only for a case that is actually
-        CITED — its citations then dangle. Measured: 56 of the 80 banners are
-        cited by nothing, so degrading one of those is SILENT. An earlier
-        version of this line claimed the loud outcome unconditionally, which
-        review measured as over-broad.
+        CITED — its citations then dangle. Measured: **55** of the 80 banners
+        are cited by nothing, so degrading one of those is SILENT. An earlier
+        version claimed the loud outcome unconditionally (over-broad), and the
+        version after it said 56 — which was the figure under the OLD
+        banner-lines-skipped-whole rule, stale inside the very commit whose fix
+        changed it. Re-derive with the checker's own resolution, counting
+        qualified cross-file citations, or the number comes out 56 again.
       * a citation naming a file that does not exist is reported as a dangling
         qualified reference rather than being skipped.
+      * prose of the shape `CASE 1 in the same file` is reported as
+        `case(malformed) '1 in the'` — a LOUD false positive, since `in` is
+        followed by a word that is not a `.sh` path. Write such prose as
+        "CASE 1 of this file" to avoid it.
     """
-    def source_lines(body):
-        """(lineno, line) for lines that are SOURCE, skipping heredoc bodies.
+    def source_lines(body, path=None, problems=None):
+        """(lineno, line) for SOURCE lines, skipping heredoc bodies.
 
-        Used for BOTH definition collection and citation scanning, and that
-        shared view is the point: an earlier version skipped heredocs only when
-        scanning citations, so a `# CASE n —` inside generated content still
-        registered as a phantom DEFINITION of the enclosing script — silently.
+        Used for BOTH definition collection and citation scanning — the shared
+        view is the point, since an earlier version skipped heredocs only when
+        scanning citations, leaving the phantom DEFINITION intact.
+
+        An UNTERMINATED heredoc is REPORTED rather than silently swallowing the
+        rest of the file. That guard also covers the shape nothing else can
+        distinguish: `x=$(( 1 << n ))` looks exactly like an opener named `n`,
+        whose terminator never arrives — so instead of guessing, the file fails
+        loudly and a human decides.
         """
-        heredoc = None
+        stack = []
         for lineno, line in enumerate(body.split("\n"), 1):
-            if heredoc is not None:
-                if line.strip() == heredoc:
-                    heredoc = None
+            if stack:
+                delim, dash, _ = stack[0]
+                probe = line.lstrip("\t") if dash else line
+                if probe == delim:
+                    stack.pop(0)
                 continue
-            opener = HEREDOC_OPEN.search(line)
-            if opener:
-                heredoc = opener.group(1)
+            for delim, dash in _heredoc_openers(line):
+                stack.append((delim, dash, lineno))
             yield lineno, line
+        if stack and problems is not None:
+            delim, _, ln = stack[0]
+            problems.append((path, ln, "heredoc(unterminated)", delim))
 
     text = {p: open(p, encoding="utf-8").read() for p in paths}
+    problems = []
+    lines = {p: list(source_lines(b, p, problems)) for p, b in text.items()}
     defs = {}
-    for p, body in text.items():
+    for p in text:
         defs[p] = {m.group(1) for m in
-                   (CASE_DEF.match(l) for _, l in source_lines(body)) if m}
+                   (CASE_DEF.match(l) for _, l in lines[p]) if m}
     def _target(fname):
         """Cases defined by the file a qualified citation NAMES.
 
@@ -224,11 +288,11 @@ def case_refs(paths, count=False):
                 if q == fname or q.endswith(os.sep + fname)]
         return hits[0] if len(hits) == 1 else None
 
-    dangling = []
-    resolved = 0
-    for p, body in text.items():
+    dangling = list(problems)
+    scanned = 0
+    for p in text:
         local = defs[p]
-        for lineno, line in source_lines(body):
+        for lineno, line in lines[p]:
             # The banner DEFINES its own number, but the REST of the line is
             # ordinary prose and may cite other cases. Skipping the whole line
             # hid 6 such citations in the real suites — including the only
@@ -252,8 +316,8 @@ def case_refs(paths, count=False):
             # file, outside a heredoc; that fails loudly, and no file does it.
             comment = line
             for num, fname in CASE_QUAL_ANY.findall(comment):
-                resolved += 1   # qualified citations count too, or the printed
-                                # total silently excludes a whole branch
+                scanned += 1   # qualified citations count too, or the printed
+                               # total silently excludes a whole branch
                 if not fname.endswith(".sh"):
                     dangling.append((p, lineno, "case(malformed)",
                                      "%s in %s" % (num, fname)))
@@ -265,13 +329,13 @@ def case_refs(paths, count=False):
             # Qualified hits are stripped so the bare scan cannot re-report them.
             rest = CASE_QUAL_ANY.sub("", comment)
             for num in sorted(set(CASE_CITE.findall(rest))):
-                resolved += 1
+                scanned += 1
                 if local:
                     if num not in local:
                         dangling.append((p, lineno, "case", num))
                 else:
                     dangling.append((p, lineno, "case(unqualified)", num))
-    return (dangling, resolved) if count else dangling
+    return (dangling, scanned) if count else dangling
 
 
 def tracked_markdown():
@@ -720,6 +784,33 @@ CASE_CASES = [
     # finding 4 [med]: a `# CASE n —` at column zero INSIDE A HEREDOC registered
     # as a phantom DEFINITION of the enclosing script — silent, and reachable,
     # since tests/test_m05_tasks.sh writes fake suites via heredocs.
+    # ---- heredoc shapes, every one of which was a SILENT pass ------------
+    # Review broke my first heredoc fix seven ways. Each case below is one of
+    # them; all shared the same failure direction — generated content read as
+    # source, or real source silently skipped — which is the only direction
+    # that matters here.
+    ("a HERESTRING does not open a heredoc",
+     {"a.sh": _DEF % 1 + 'grep -q foo <<< "some text"\n# see CASE 4\n'},
+     [("a.sh", 3, "case", "4")]),
+    ("`<<EOF` inside a COMMENT does not open a heredoc",
+     {"a.sh": _DEF % 1 + "# we used cat <<EOF here once\n# see CASE 4\n"},
+     [("a.sh", 3, "case", "4")]),
+    ("`<<EOF` inside a STRING does not open a heredoc",
+     {"a.sh": _DEF % 1 + 'echo "run cat <<EOF now"\n# see CASE 4\n'},
+     [("a.sh", 3, "case", "4")]),
+    ("a backslash-quoted delimiter still opens one",
+     {"a.sh": _DEF % 1 + "cat <<\\EOF\n# CASE 7 — fake\nEOF\n# see CASE 7\n"},
+     [("a.sh", 5, "case", "7")]),
+    ("TWO heredocs opened on one line: both bodies are skipped",
+     {"a.sh": _DEF % 1 + "cmd <<A <<B\n# CASE 7 — fake\nA\n"
+              "# CASE 8 — fake\nB\n# see CASE 8\n"},
+     [("a.sh", 7, "case", "8")]),
+    ("a terminator must be at column 0 unless the opener used `<<-`",
+     {"a.sh": _DEF % 1 + "cat <<EOF\n# CASE 7 — fake\n  EOF\nEOF\n# see CASE 7\n"},
+     [("a.sh", 6, "case", "7")]),
+    ("an UNTERMINATED heredoc is reported, not silently swallowed",
+     {"a.sh": _DEF % 1 + "cat <<EOF\n# see CASE 4\n"},
+     [("a.sh", 2, "heredoc(unterminated)", "EOF")]),
     ("a banner inside a heredoc does not define a case",
      {"a.sh": "cat > f <<'EOF'\n# CASE 7 — a fake banner in generated content\nEOF\n"
               "# see CASE 7 for why\n"},
@@ -893,6 +984,16 @@ def main():
     # into `sources()` because the resolution rule is FILE-LOCAL and the file
     # set is different — `sources()` feeds a global universe.
     shell = shell_sources()
+    # A VACUOUS shell scan must not pass quietly, for the same reason the
+    # markdown one below must not: move the suites to `tests/shell/` and the
+    # globs match nothing, `case_refs([])` returns no dangling, and the gate
+    # goes green having verified NOTHING. Printing the count is not enough —
+    # the pre-commit hook runs without `--verbose`, so nobody sees it.
+    if not shell:
+        print("check_refs: FAIL — no shell files found, so the CASE citation "
+              "check\nscanned NOTHING and its success would be vacuous. If the "
+              "suites moved,\nupdate shell_sources().")
+        return 1
     shell_dangling, case_count = case_refs(shell, count=True)
     dangling.extend(shell_dangling)
 
@@ -932,7 +1033,7 @@ def main():
             # The CITATION COUNT, not just the file count: a regex that silently
             # stopped matching would scan 13 files, resolve nothing, and exit 0.
             # That is the same vacuity the `len(md)` print above exists to expose.
-            f"{len(shell)} shell file(s), {case_count} CASE citation(s) resolved"
+            f"{len(shell)} shell file(s), {case_count} CASE citation(s) scanned"
         )
 
     for path, lineno, kind, name in dangling:
