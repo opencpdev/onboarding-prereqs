@@ -60,8 +60,8 @@ KNOWN GAPS — stated precisely, because an earlier version of this block
 understated two of them (R-30 review findings 7 and 5):
   - Bare (unquoted) run names are validated only when BOTH hold: the name ends
     in `_fails`/`_passes`/`_clean_for_now`, AND a `run ` or backtick token
-    immediately precedes it. Measured on the current tree: 38 of 114 run names
-    carry those suffixes, so a bare reference to any of the other 76 is NOT
+    immediately precedes it. Measured on the current tree: 40 of 124 run names
+    carry those suffixes, so a bare reference to any of the other 84 is NOT
     validated — e.g. the seven runs whose names END in `_hardcoded` (derived;
     an eighth, `..._read_not_hardcoded_on`, contains the word but ends
     differently, which is why this says END rather than `*hardcoded*`) — and the context requirement
@@ -125,8 +125,65 @@ FIXTURE_REF = re.compile(r"\b([a-z][a-z0-9]*(?:-[a-z0-9]+)+\.yaml)\b")
 # line in the suites (`# CASE 30's ...`), which is why a naive banner grep
 # returns 32 where there are 31 cases.
 CASE_DEF = re.compile("^# CASE (\\d+) \u2014")
+# The DECLARED case set: `# CASES: 1-31` or `# CASES: 1,3-4`.
+CASE_DECL = re.compile(r"^# CASES: ([0-9][0-9,\- ]*)")
+
+
+# A declared range wider than this is a typo, not an intent. Unbounded ranges
+# would build a set of that size — `# CASES: 1-99999999` is an OOM on this VM.
+MAX_DECLARED_CASES = 500
+
+
+def _parse_case_set(spec):
+    """The declared set, or None when the spec is malformed.
+
+    Returns None rather than raising: an uncaught ValueError here aborted the
+    WHOLE run, so the HCL dangling scan and the markdown-arity scan never
+    executed — a typo in one header silently disabling two unrelated gates.
+    """
+    out = set()
+    for part in spec.replace(" ", "").split(","):
+        # EQUIVALENT MUTANT, labelled so it is not mistaken for a coverage gap:
+        # deleting these two lines changes nothing, because an empty part falls
+        # through to `int("")`, raises ValueError and returns None below. Kept
+        # as the explicit statement of intent. Per R-30 it must NOT be counted
+        # in any "N of N mutations caught" figure.
+        if not part:
+            return None
+        try:
+            if "-" in part:
+                a, b = part.split("-", 1)
+                lo, hi = int(a), int(b)
+                if lo > hi or hi - lo + 1 > MAX_DECLARED_CASES or lo < 1:
+                    return None
+                out.update(str(n) for n in range(lo, hi + 1))
+            else:
+                n = int(part)
+                if n < 1:
+                    return None
+                out.add(str(n))
+        except ValueError:
+            return None
+    # `return out`, not `out or None`: the latter was DEAD. Every non-empty
+    # part either adds an element or returns None, and an empty part returns
+    # None above, so `out` cannot be empty here. It also MASKED the `lo > hi`
+    # guard — a bare `3-1` was reported by the emptiness, not by the guard,
+    # which is why the inverted-range case now uses `1,3-1`.
+    return out
 CASE_CITE = re.compile(r"\bCASE (\d+)\b")
 # A citation may name its file: `CASE 9 in tests/test_m05_tasks.sh`.
+#
+# ONE regex, not two. A `CASE_QUALIFIED` requiring a `.sh` suffix sat here
+# until R-33 round 12 and was DEAD — nothing referenced it — while carrying
+# the paragraph below, which reads as though it governs the live code. That is
+# the same defect the round-6 record claims it closed for `_continues`: a
+# deletion that removed the last caller and left the callee. The suffix
+# requirement now lives in the BODY of `case_refs` (a non-`.sh` target reports
+# `case(malformed)`) rather than in the pattern, so the pattern must match ANY
+# `CASE n in <token>`: a filename that lost its `.sh` is then REPORTED instead
+# of falling through to the bare branch, where it silently resolved against the
+# CITING file's own cases and inverted the file-locality the design rests on.
+# That was a silent mis-resolution, the one direction this checker must not have.
 #
 # SAME LINE, and that constraint is load-bearing in the SAFE direction. Like
 # RUN_REF above, this matches per line, so a qualified citation wrapped across
@@ -136,222 +193,283 @@ CASE_CITE = re.compile(r"\bCASE (\d+)\b")
 # `CASE 22 in` and its filename land on different lines and the scan flagged it.
 # Good. The alternative, joining continuation lines, would buy tidier comments
 # at the cost of a rule nobody can eyeball.)
-CASE_QUALIFIED = re.compile(r"\bCASE (\d+) in ([\w./-]+\.sh)\b")
-# ANY `CASE n in <token>`, so a filename that lost its `.sh` is REPORTED rather
-# than falling through to the bare branch — where it silently resolved against
-# the CITING file's own cases, inverting the file-locality the design rests on.
-# That was a silent mis-resolution, the one direction this checker must not have.
 CASE_QUAL_ANY = re.compile(r"\bCASE (\d+) in ([\w./-]+)")
-# Heredoc openers, so generated content is not mistaken for source. A
-# `# CASE n —` at column zero inside a heredoc registered as a phantom
-# DEFINITION of the enclosing script — silent, and reachable, since
-# tests/test_m05_tasks.sh writes its fake suites with heredocs.
+# WHICH FILES MAY DECLARE A CASE SET — a committed constant, not a property of
+# the path. Three rules preceded it and each was defeated by generated content:
+# "any file" (a heredoc could supply its own declaration), then "a file under
+# tests/" — which failed twice over. Once because `tests/test_backend.sh` and
+# `tests/test_report.sh` declare nothing, so a phantom declaration written into
+# either was accepted as the only one; and once because the test keyed on ANY
+# path component named `tests`, making the gate's verdict depend on where the
+# repo was checked out — measured: `TMPDIR=<dir>/tests` turned `--selftest`
+# from 70/70 into 69/70. A gate whose answer depends on $TMPDIR is not a gate.
 #
-# THIS REGEX IS THE SECOND ATTEMPT. The first was `<<-?\s*['\"]?(\w+)...`
-# with a comment claiming `<<<` "cannot match". Review disproved that in one
-# line: the pattern was UNANCHORED, so on `grep -q foo <<< "some text"` it
-# retried at the second `<` and opened a heredoc named `some` — swallowing the
-# rest of the file, definitions and citations alike, with no report. Four more
-# shapes did the same: `<<EOF` inside a comment, inside a string, a
-# backslash-quoted delimiter, and a second opener on the same line.
-#   (?<!<) and the finditer below reject `<<<` properly;
-#   (\\?)  accepts `cat <<\\EOF`;
-#   (-?)   records whether a tab-stripped terminator is legal.
-# The delimiter class is `[A-Za-z0-9_]+`, DIGIT-INITIAL INCLUDED: `cat <<9EOF`
-# is legal bash (verified by running it), and rejecting it meant the body was
-# scanned as source — a phantom definition, silent. `<<<` is still excluded:
-# `<` is not in the class and the lookbehind blocks the retry at the second `<`.
-HEREDOC_OPEN = re.compile(r"(?<!<)<<(-?)\s*(\\?)(['\"]?)([A-Za-z0-9_]+)\3")
-
-
-def _quoted_spans(line):
-    """(start, end) of each quoted run, so an opener inside a string is ignored."""
-    spans, i = [], 0
-    while i < len(line):
-        if line[i] in "'\"":
-            j = line.find(line[i], i + 1)
-            if j == -1:
-                break
-            spans.append((i, j))
-            i = j + 1
-        else:
-            i += 1
-    return spans
-
-
-def _heredoc_openers(line):
-    """Heredocs opened on this line as (delimiter, tab_stripped).
-
-    Openers inside quotes or after an unquoted `#` are not openers. Note a
-    quoted DELIMITER (`<<'EOF'`) is still found: the match begins at `<<`,
-    before the quote, so it is not inside the span.
-    """
-    spans = _quoted_spans(line)
-    cut = len(line)
-    for i, ch in enumerate(line):
-        # Bash starts a comment at `#` only when it BEGINS A WORD. An earlier
-        # version of this loop cut at any unquoted `#`, which silently killed a
-        # real opener on lines like `x=${f#pre}; cat <<EOF` — the body was then
-        # scanned as source and its fake banner became a phantom DEFINITION.
-        # `${v#...}` occurs three times in the scanned files, one of them in the
-        # file that writes fake suites via heredocs, so this was reachable.
-        if (ch == "#"
-                and (i == 0 or line[i - 1] in " \t;&|(")
-                and not any(a < i < b for a, b in spans)):
-            cut = i
-            break
-    out = []
-    for m in HEREDOC_OPEN.finditer(line[:cut]):
-        if any(a < m.start() < b for a, b in spans):
-            continue
-        out.append((m.group(4), bool(m.group(1))))
-    return out
+# An allowlist is the only rule generated content cannot satisfy, because it
+# lives here rather than in the scanned text. THREE directions are policed, and
+# the third was missing until round 12 — the record claimed "self-policing in
+# both directions" while the list itself was unpoliced:
+#   * an unlisted file that declares  -> `case(unexpected-declaration)`, and the
+#     declaration is NOT honoured, so adding a suite without updating this set
+#     fails loudly rather than silently;
+#   * a listed file that LOSES its declaration -> `case(undeclared-file)` plus a
+#     report per banner;
+#   * a listed file that never justified its entry -> `case(...-declares-
+#     nothing)` / `case(...-names-nothing)`, via `declaring_hygiene` below.
+# The third matters because a wrong entry here is NOT inert: it is standing
+# permission for a future phantom declaration in that file to be honoured as
+# the real one. Measured before the fix — with `tests/test_backend.sh` added to
+# this set, a heredoc supplying `# CASES: 1-2`, two banners and a citation
+# reported NOTHING, where the same content under the real set reports three. So
+# ONE author error, adding a name here, re-opened the hole this list closed,
+# and that error was itself silent. Adding a name is now the loud act it should
+# always have been.
+DECLARING_SUITES = frozenset({
+    "tests/test_install.sh",
+    "tests/test_m05_tasks.sh",
+    "tests/test_preflight.sh",
+    "tests/test_validate.sh",
+})
 
 
 def shell_sources():
     return sorted(glob.glob("tests/*.sh") + glob.glob("scripts/*.sh"))
 
 
-def case_refs(paths, count=False):
-    """Dangling `CASE n` citations, as (path, lineno, kind, name).
+def declaring_hygiene(paths, declaring=None):
+    """Reports for ALLOWLIST entries the scanned tree does not justify.
 
-    FILE-LOCAL resolution, which is what makes this kind different from
-    `check`/`run`/fixture names: `CASE 12` in tests/test_install.sh and `CASE
-    12` in tests/test_m05_tasks.sh are different cases, so a global universe
-    would happily accept a citation pointing at an unrelated suite.
+    An invariant of the CONSTANT against the tree, not of a path set, which is
+    why it is not part of `case_refs`: most of that function's fixtures pass a
+    generic allowlist naming files they never create, and folding this in would
+    have made 74 unrelated fixtures assert something they are not about.
 
-    Three outcomes:
-      * the file DEFINES cases -> a bare `CASE n` must be one of ITS OWN;
-      * the file defines NONE   -> a bare `CASE n` is refused as ambiguous,
-        because a reader cannot tell which suite is meant. It must be written
-        `CASE n in <file>.sh`;
-      * a QUALIFIED citation resolves against the named file, wherever it is.
+    Two shapes, both a single author error:
+      * the entry matches no scanned file at all — the suite was renamed,
+        deleted, or moved out of `shell_sources()`' globs, and the entry is now
+        a dormant permission attached to a path anyone may later create;
+      * the entry matches a file that declares nothing.
 
-    KNOWN GAPS. Scoped deliberately: this enumerates the gaps BELOW, and every
-    one of THOSE fails in the safe direction (a missed check or a loud false
-    failure). It is not a claim that no other gap exists — an earlier version
-    said "every one … never a silent pass" while two silent-pass paths sat
-    unlisted (a `#` expansion killing a heredoc opener, and a digit-initial
-    delimiter). Both are now FIXED rather than listed, which is the right
-    disposition for a silent pass; a gap belongs here only if it is safe:
-      * `CASES 9 and 24` (plural) matches nothing — the regex needs `CASE `
-        followed by digits. Unchecked, not mis-checked.
-      * `CASE 9-12` (a range) matches only 9; 12 is unchecked.
-      * lowercase `case 5` matches nothing.
-      * `CASE 30's` (possessive) IS matched — the word boundary sits before the
-        apostrophe — so possessive prose is checked, which is what caught the
-        one column-zero prose line in the suites.
-      * a banner written with a hyphen or colon instead of the em-dash stops
-        being a DEFINITION. That is LOUD only for a case that is actually
-        CITED — its citations then dangle. Measured: **55** of the 80 banners
-        are cited by nothing, so degrading one of those is SILENT. An earlier
-        version claimed the loud outcome unconditionally (over-broad), and the
-        version after it said 56 — which was the figure under the OLD
-        banner-lines-skipped-whole rule, stale inside the very commit whose fix
-        changed it. Re-derive with the checker's own resolution, counting
-        qualified cross-file citations, or the number comes out 56 again.
-      * a citation naming a file that does not exist is reported as a dangling
-        qualified reference rather than being skipped.
-      * prose of the shape `CASE 1 in the same file` is reported as
-        `case(malformed) '1 in the'` — a LOUD false positive, since `in` is
-        followed by a word that is not a `.sh` path. Write such prose as
-        "CASE 1 of this file" to avoid it.
+    The second fires ONLY when that file also has no banners. A listed file
+    with banners and no declaration is already loud (`case(undeclared-file)`
+    plus a report per banner), and a second report there would send the reader
+    after a second problem that does not exist — the same reason a malformed
+    declaration suppresses `undeclared-file`.
     """
-    def source_lines(body, path=None, problems=None):
-        """(lineno, line) for SOURCE lines, skipping heredoc bodies.
-
-        Used for BOTH definition collection and citation scanning — the shared
-        view is the point, since an earlier version skipped heredocs only when
-        scanning citations, leaving the phantom DEFINITION intact.
-
-        An UNTERMINATED heredoc is REPORTED rather than silently swallowing the
-        rest of the file. That guard also covers the shape nothing else can
-        distinguish: `x=$(( 1 << n ))` looks exactly like an opener named `n`,
-        whose terminator never arrives — so instead of guessing, the file fails
-        loudly and a human decides.
-        """
-        stack = []
-        raw = body.split("\n")
-        # A trailing `\` is a LINE CONTINUATION, so `cat <<\` + `EOF` is a
-        # heredoc with delimiter EOF. Scanned separately, the opener line ends
-        # before its delimiter and no opener was found — body read as source,
-        # phantom definition, silent. Joined here for OPENER DETECTION only;
-        # the yielded line numbers and text stay per physical line, since every
-        # citation report cites one.
-        joined = []
-        acc = ""
-        for l in raw:
-            if l.endswith("\\"):
-                acc += l[:-1]
-                joined.append(None)
-            else:
-                joined.append(acc + l)
-                acc = ""
-        for lineno, line in enumerate(raw, 1):
-            if stack:
-                delim, dash, _ = stack[0]
-                probe = line.lstrip("\t") if dash else line
-                if probe == delim:
-                    stack.pop(0)
+    # LATE-BOUND on purpose. `declaring=DECLARING_SUITES` in the signature
+    # captures the frozenset at def time, so swapping the module global could
+    # not reach this function — and that is precisely why the WIRING of this
+    # audit into main() went untested for a round while the audit itself had
+    # six fixtures. A default that cannot be overridden cannot be exercised.
+    declaring = DECLARING_SUITES if declaring is None else declaring
+    out = []
+    for e in sorted(declaring):
+        matches = [q for q in paths if q == e or q.endswith(os.sep + e)]
+        if not matches:
+            out.append((e, 0, "case(allowlist-names-nothing)", e))
+            continue
+        for q in sorted(matches):
+            try:
+                lines = open(q, encoding="utf-8").read().split("\n")
+            except OSError:
                 continue
-            probe = joined[lineno - 1]
-            if probe is not None:
-                for delim, dash in _heredoc_openers(probe):
-                    stack.append((delim, dash, lineno))
-            yield lineno, line
-        if stack and problems is not None:
-            delim, _, ln = stack[0]
-            problems.append((path, ln, "heredoc(unterminated)", delim))
+            if any(CASE_DECL.match(l) for l in lines):
+                continue
+            if any(CASE_DEF.match(l) for l in lines):
+                continue  # already loud as case(undeclared-file)
+            out.append((q, 1, "case(allowlist-entry-declares-nothing)", e))
+    return out
 
+
+def case_refs(paths, count=False, declaring=None):
+    """Dangling `CASE n` references, as (path, lineno, kind, name).
+
+    THE CONTRACT: a shell file that defines cases DECLARES its case set in a
+    `# CASES: 1-31` header, and the banners found in the file must EQUAL that
+    set. Anything else — an extra banner, a declared case with no banner, a
+    file with banners and no declaration — is reported.
+
+    WHY THIS REPLACED A PARSER. The previous implementation tried to keep
+    generated content out of the definition set by lexing bash line by line:
+    heredoc bodies, quoting, comments, line continuations. Seven review rounds
+    each found a SILENT-PASS path in it, and five of those were introduced by
+    the previous round's fix. The reason is structural, not carelessness: bash's
+    lexer is stateful across at least five independent axes (heredoc bodies,
+    single-quoted runs, double-quoted runs, `$( )`/backtick nesting, `case`
+    patterns) and a per-line scanner with two ad-hoc carry-overs models about
+    one and a half of them. The axis that settled it was multiline quoted
+    strings, ALREADY present in scripts/report.sh's jq program and
+    tests/test_install.sh's awk program, and unreachable by any amount of
+    narrowing the quote or comment rules.
+
+    Under the declared-set contract none of that matters. A `# CASE n —` the
+    author did not intend — inside a heredoc, a jq or awk program, any
+    generated content — makes the found set differ from the declared set and
+    is reported LOUDLY. SCOPE, stated because three earlier versions of this
+    sentence said "anywhere" and were each falsified: it holds for files this
+    checker SCANS, and declarations are honoured only for files on
+    DECLARING_SUITES. A suite moved outside `tests/*.sh` / `scripts/*.sh` is
+    unscanned — safe-direction, but not covered by the word "anywhere". Where the old
+    design's failure mode was a silent
+    extra definition, this one's is a visible mismatch, and the check needs no
+    bash semantics at all. NO LINE COUNT IS QUOTED HERE, deliberately: FOUR
+    successive attempts to state one were wrong — "206 lines of parser" matched
+    no measurement, "1139 -> 964" was taken before later rounds grew the file,
+    "1055" was stale within its own commit, and "1127" was stale again by the
+    next round. Each was a figure whose only purpose was rhetorical. (This
+    sentence said "three" here and "four" in the tracker row for one round,
+    because it is copy-pasted across both and was corrected in one place only
+    — precisely the failure CLAUDE.md R-30 says to grep for.)
+    Derive it if you want it: `wc -l tests/check_refs.py`
+    and `git diff --numstat <base> -- tests/check_refs.py`.
+
+    CITATION RESOLUTION is unchanged and still FILE-LOCAL, since `CASE 12`
+    means different things in different suites:
+      * a file WITH a case set -> a bare `CASE n` must be one of ITS OWN;
+      * a file with NONE       -> a bare `CASE n` is ambiguous and refused; it
+                                  must be written `CASE n in <file>.sh`;
+      * a QUALIFIED citation resolves against the named file, matched as a path
+        SUFFIX so the directory is not decorative.
+    The declared set is the authority, so a citation cannot resolve to a
+    phantom banner even before the mismatch is fixed.
+
+    KNOWN GAPS, probed rather than reasoned about, all safe-direction:
+      * plural `CASES 9 and 24` and ranges `CASE 9-12` match only the first
+        number or nothing; lowercase `case 5` matches nothing. Unchecked, not
+        mis-checked.
+      * prose `CASE 1 in the same file` reports `case(malformed)` — a loud
+        false positive. Write "CASE 1 of this file".
+      * a citation inside generated content is still CHECKED, so a fake suite
+        written by a heredoc that cites a case would report. No file does this
+        today (measured: zero `CASE n` references inside generated content).
+      * IN-FILE RENUMBERING is silent, and it is ONE author error of the most
+        ordinary kind: insert a case and renumber the rest. Swapping the
+        numbers of two real banners leaves both the declared set and the found
+        set unchanged, so set equality cannot see it, while every bare citation
+        of either number silently retargets. Measured on tests/test_preflight.sh:
+        swapping `# CASE 5 —` and `# CASE 6 —` reports NOTHING, and 1 of that
+        file's 6 citations changes meaning — the one in CASE 8's own prose tail
+        at :234, "Distinct from CASE 5". An earlier version of this sentence
+        said "6 citations change meaning", which was the file's TOTAL citation
+        count answering a different question: this item's signature error.
+        This is the file-local twin of the qualified-
+        retarget gap named below; the contract is over the SET, and a
+        permutation is invisible to a set. Nothing here catches it — read the
+        diff.
+      * residual SILENT shapes needing TWO simultaneous author errors, named
+        rather than left implicit:
+          - an allowlisted suite whose real `# CASES:` is degraded WHILE
+            generated content in the same file happens to supply an identical
+            one. The allowlist grants the FILE the right to declare; provenance
+            within it is not checked.
+          - a real banner deleted WHILE a phantom of the SAME number sits in
+            generated content in that file: set equality still holds, so the
+            deletion is not reported.
+        Neither is reachable in the tree as it stands, but GREEN IS NOT THE
+        PROOF OF THAT and an earlier version of this paragraph said it was.
+        Green is exactly what both shapes produce, so it cannot tell them from
+        absence — I constructed both on the real tree and each reported zero.
+        What green actually proves is narrower: no phantom banner exists UNLESS
+        a real banner or a real declaration is simultaneously missing. The
+        honest reason to believe they are absent is that every banner and
+        declaration in the four suites was read.
+      * a QUALIFIED citation retargeted to a different file that also happens to
+        define that number resolves. The contract is EXISTENCE, not intent.
+      * real `CASE n` citations OUTSIDE the scanned set are unverified: 4 in
+        tests/mutation_battery.py and 38 in tracker-status.md (both derived,
+        not estimated — an earlier draft said "~20" for the markdown). They are
+        outside R-33's Acceptance, which says "shell suites", but they are the
+        very defect class this checker exists for, so they are named here
+        rather than left to be discovered. The battery's four were BARE, and a
+        bare citation in a file defining no cases is refused as
+        `case(unqualified)` — so widening the scan would have FAILED on them,
+        the opposite of what an earlier version of this note promised. They are
+        now written QUALIFIED and resolve against the declared set of
+        tests/test_m05_tasks.sh. The 38 in markdown are still bare; widening
+        the scan there is the obvious next step if anyone wants them gated, and
+        it would require qualifying those first.
+    """
+    declaring = DECLARING_SUITES if declaring is None else declaring
     text = {p: open(p, encoding="utf-8").read() for p in paths}
-    problems = []
-    lines = {p: list(source_lines(b, p, problems)) for p, b in text.items()}
-    defs = {}
-    for p in text:
-        defs[p] = {m.group(1) for m in
-                   (CASE_DEF.match(l) for _, l in lines[p]) if m}
-    def _target(fname):
-        """Cases defined by the file a qualified citation NAMES.
+    declared, banners, dangling = {}, {}, []
+    for p, body in text.items():
+        lines = body.split("\n")
+        decls = [(i, m.group(1)) for i, m in
+                 enumerate((CASE_DECL.match(l) for l in lines), 1) if m]
+        # Honoured only for a file on the ALLOWLIST above. Matched on a path
+        # BOUNDARY so `xtests/test_install.sh` cannot pass as the real one.
+        may_declare = any(p == e or p.endswith(os.sep + e) for e in declaring)
+        if decls and not may_declare:
+            for i, spec in decls:
+                dangling.append((p, i, "case(unexpected-declaration)", spec))
+            decls = []
+        # A SECOND declaration was silently ignored (first-match wins), so a
+        # stray `# CASES:` — including one written into generated content —
+        # could shadow or contradict the real one unnoticed.
+        for i, spec in decls[1:]:
+            dangling.append((p, i, "case(duplicate-declaration)", spec))
+        spec = decls[0][1] if decls else None
+        parsed = _parse_case_set(spec) if spec is not None else None
+        malformed = spec is not None and parsed is None
+        if malformed:
+            dangling.append((p, decls[0][0], "case(malformed-declaration)", spec))
+        declared[p] = parsed
+        # A LIST, not a set: multiplicity is the whole point. As a set, a
+        # DUPLICATE banner — or a phantom whose number is already declared —
+        # vanished, and that is the everyday defect (copy a case, forget to
+        # renumber). My own proofs used out-of-range numbers and so missed it.
+        # (lineno, number) so a report can cite WHERE, not just what: a
+        # duplicate 900 lines down was reported as `:1`, which is the one place
+        # the operator is certain not to look.
+        found = [(i, m.group(1)) for i, m in
+                 enumerate((CASE_DEF.match(l) for l in lines), 1) if m]
+        nums = [n for _, n in found]
+        banners[p] = set(nums)
+        seen = set()
+        for i, n in found:
+            # EQUIVALENT MUTANT in the `nums.count(n) > 1` half: `n in seen`
+            # already implies a second occurrence, so dropping the count test
+            # changes no verdict. Kept because it states the rule the reader
+            # needs; not counted as tested (R-30).
+            if nums.count(n) > 1 and n in seen:
+                dangling.append((p, i, "case(duplicate-banner)", n))
+            seen.add(n)
+        if declared[p] is None:
+            # Not also `undeclared-file`: a malformed declaration has already
+            # been reported, and two reports for one typo sends the reader
+            # looking for a second problem.
+            if banners[p] and not malformed:
+                dangling.append((p, 1, "case(undeclared-file)",
+                                 os.path.basename(p)))
+        else:
+            at = {n: i for i, n in reversed(found)}
+            for n in sorted(banners[p] - declared[p], key=int):
+                dangling.append((p, at[n], "case(undeclared-banner)", n))
+            for n in sorted(declared[p] - banners[p], key=int):
+                # No banner to point at, so cite the declaration.
+                dangling.append((p, decls[0][0], "case(declared-but-absent)", n))
 
-        Matched as a PATH SUFFIX, not a basename: keying on basename made the
-        directory decorative, so `CASE 3 in bogus/dir/a.sh` resolved against
-        the real `a.sh`. An ambiguous suffix (two scanned files ending the same
-        way) resolves to nothing and is reported, which is the safe direction.
-        """
-        hits = [d for q, d in defs.items()
+    # The DECLARED set is the authority for resolution; a phantom banner can
+    # never satisfy a citation, only add a mismatch report.
+    # A file with no VALID declaration gets an EMPTY universe rather than
+    # falling back to its scanned banners. The fallback was the second half of
+    # the mis-resolution above: phantom banners became a resolvable set.
+    universe = {p: (declared[p] if declared[p] is not None else set())
+                for p in text}
+
+    def _target(fname):
+        hits = [u for q, u in universe.items()
                 if q == fname or q.endswith(os.sep + fname)]
         return hits[0] if len(hits) == 1 else None
 
-    dangling = list(problems)
-    scanned = 0
-    for p in text:
-        local = defs[p]
-        for lineno, line in lines[p]:
-            # The banner DEFINES its own number, but the REST of the line is
-            # ordinary prose and may cite other cases. Skipping the whole line
-            # hid 6 such citations in the real suites — including the only
-            # citation of tests/test_preflight.sh's CASE 5, which sits on
-            # CASE 8's banner, so renaming CASE 5 passed silently against an
-            # Acceptance clause requiring it to fail.
+    scanned_bare = scanned_qual = 0
+    for p, body in text.items():
+        local = universe[p]
+        for lineno, line in enumerate(body.split("\n"), 1):
+            # The banner DEFINES its own number; the rest of the line is prose
+            # and may cite other cases.
             line = CASE_DEF.sub("", line, count=1)
-            # EVERY line, not just comments — unlike the three kinds above,
-            # which are comment-only because their whole point is that COMMENTS
-            # are claims. `CASE n` also appears in CODE as an operator-visible
-            # label (tests/test_install.sh: `have_space 900 "CASE 5 (real
-            # provider install)"`, and two `check "CASE 7 fixture applied ..."`
-            # strings). Those are citations too: rename CASE 7 and they silently
-            # become wrong. Measured before widening — scanning every line adds
-            # ZERO dangling reports on the current tree, so the extra coverage
-            # is free. The residual risk is NOT the loud one an earlier version
-            # of this comment claimed: generated content containing a banner
-            # would have registered as a phantom DEFINITION — silent — which is
-            # why heredoc bodies are skipped above. What remains is a fixture
-            # emitting a `# CASE n` CITATION for a case absent from its own
-            # file, outside a heredoc; that fails loudly, and no file does it.
-            comment = line
-            for num, fname in CASE_QUAL_ANY.findall(comment):
-                scanned += 1   # qualified citations count too, or the printed
-                               # total silently excludes a whole branch
+            for num, fname in CASE_QUAL_ANY.findall(line):
+                scanned_qual += 1
                 if not fname.endswith(".sh"):
                     dangling.append((p, lineno, "case(malformed)",
                                      "%s in %s" % (num, fname)))
@@ -360,16 +478,15 @@ def case_refs(paths, count=False):
                 if target is None or num not in target:
                     dangling.append((p, lineno, "case(qualified)",
                                      "%s in %s" % (num, fname)))
-            # Qualified hits are stripped so the bare scan cannot re-report them.
-            rest = CASE_QUAL_ANY.sub("", comment)
+            rest = CASE_QUAL_ANY.sub("", line)
             for num in sorted(set(CASE_CITE.findall(rest))):
-                scanned += 1
+                scanned_bare += 1
                 if local:
                     if num not in local:
                         dangling.append((p, lineno, "case", num))
                 else:
                     dangling.append((p, lineno, "case(unqualified)", num))
-    return (dangling, scanned) if count else dangling
+    return (dangling, (scanned_bare, scanned_qual)) if count else dangling
 
 
 def tracked_markdown():
@@ -776,158 +893,290 @@ MESSAGE_CASES = [
 #
 # Each case is (name, {filename: content}, expected dangling tuples).
 # =============================================================================
-_DEF = '# CASE %d — a case banner\n'
+# The two arms that assert `declaring_hygiene` is WIRED INTO main(). A named
+# list, not an inline tuple, because the selftest total is derived from
+# `len()` of each suite: the wiring arms were briefly a hand-maintained `+ 2`,
+# and a hand-maintained count is exactly the enumerative claim R-30 forbids —
+# add a third arm and the printed `N/total` silently goes wrong. Arm 2 is not
+# decoration: without it, arm 1 would also pass if main() returned 1 for an
+# unrelated reason (the "wrong working directory" branch, a vacuity gate),
+# which is this item's signature failure mode.
+WIRING_CASES = [
+    ("main() FAILS on an allowlist entry naming no scanned file",
+     {"tests/a.sh", "tests/gone.sh"}, 1),
+    ("main() passes when every allowlist entry is justified",
+     {"tests/a.sh"}, 0),
+]
+
+# The ALLOWLIST audited against the tree (round 12). Each tuple is
+# (name, files, allowlist, expected reports). The measured hole these close:
+# adding a name to DECLARING_SUITES that the tree does not justify produced
+# ZERO reports, so one author error — and a silent one — restored the
+# phantom-declaration hole the allowlist was built to close.
+DECLARING_CASES = [
+    ("an allowlist entry the tree justifies is silent",
+     {"tests/a.sh": "# CASES: 1-2\n# CASE 1 — x\n# CASE 2 — y\n"},
+     {"tests/a.sh"},
+     []),
+    # The reviewer's exact scenario, reduced: tests/test_backend.sh declares
+    # nothing and defines nothing, so listing it is a pure grant of permission
+    # to whatever appears in that file later.
+    ("an entry naming a file that declares nothing is reported",
+     {"tests/a.sh": "# CASES: 1\n# CASE 1 — x\n", "tests/b.sh": "# plain\n"},
+     {"tests/a.sh", "tests/b.sh"},
+     [("b.sh", 1, "case(allowlist-entry-declares-nothing)", "tests/b.sh")]),
+    # A citing-but-not-declaring file is STILL unjustified as a declarer. The
+    # fixture exists because this is the shape that would have made folding the
+    # check into `case_refs` break unrelated fixtures.
+    ("an entry naming a file that only CITES is still reported",
+     {"tests/a.sh": "# CASES: 1\n# CASE 1 — x\n",
+      "tests/b.sh": "# see CASE 1 in tests/a.sh\n"},
+     {"tests/a.sh", "tests/b.sh"},
+     [("b.sh", 1, "case(allowlist-entry-declares-nothing)", "tests/b.sh")]),
+    # Suppressed: the file has banners, so `case(undeclared-file)` has already
+    # fired in case_refs and a second report would invent a second problem.
+    ("a listed file with banners and no declaration is NOT double-reported",
+     {"tests/a.sh": "# CASE 1 — x\n"},
+     {"tests/a.sh"},
+     []),
+    # DISCRIMINATES the declaration guard from the banner guard below it.
+    # Every other fixture is decided by the banner guard, so deleting the
+    # declaration check left 81/81 green — a survivor that is NOT equivalent:
+    # under the mutant this file reports `allowlist-entry-declares-nothing`
+    # while declaring perfectly well. A declaration and zero banners is a real
+    # state (`case_refs` reports it as `declared-but-absent`), which is what
+    # makes this input legal rather than contrived.
+    ("an entry naming a file that declares but has no banners is silent here",
+     {"tests/a.sh": "# CASES: 1-2\n"},
+     {"tests/a.sh"},
+     []),
+    ("an entry matching no scanned file at all is reported",
+     {"tests/a.sh": "# CASES: 1\n# CASE 1 — x\n"},
+     {"tests/a.sh", "tests/gone.sh"},
+     [("gone.sh", 0, "case(allowlist-names-nothing)", "tests/gone.sh")]),
+    # The same path BOUNDARY the declaration test uses. Without it,
+    # `xtests/a.sh` would satisfy the entry `tests/a.sh` and a genuinely stale
+    # entry would read as justified.
+    ("a path that merely ENDS with an entry does not justify it",
+     {"xtests/a.sh": "# CASES: 1\n# CASE 1 — x\n"},
+     {"tests/a.sh"},
+     [("a.sh", 0, "case(allowlist-names-nothing)", "tests/a.sh")]),
+]
+
+_DEF = "# CASE %d — a case banner\n"
+_DECL = "# CASES: %s\n"
 CASE_CASES = [
+    # ---- the DECLARED-SET contract (R-33, approach A) --------------------
+    # The banners a file contains must EQUAL the set it declares. This is what
+    # replaced a hand-rolled bash lexer: seven review rounds each
+    # found a silent-pass path in that parser, five of them introduced by the
+    # previous round's fix, because a per-line scanner cannot model a lexer
+    # that is stateful across heredocs, single- and double-quoted runs,
+    # `$( )` nesting and `case` patterns. The unmodeled class that settled it
+    # was multiline quoted strings — already present in scripts/report.sh's jq
+    # program and tests/test_install.sh's awk program, and unreachable by any
+    # amount of narrowing the quote or comment rules.
+    # Under this contract a phantom banner in any file this checker SCANS is a
+    # loud set mismatch, and no bash semantics are needed at all.
+    ("declared set matches the banners found",
+     {"tests/a.sh": _DECL % "1-2" + _DEF % 1 + _DEF % 2},
+     []),
+    ("a banner NOT in the declared set is reported",
+     {"tests/a.sh": _DECL % "1" + _DEF % 1 + _DEF % 2},
+     [("a.sh", 3, "case(undeclared-banner)", "2")]),
+    ("a declared case with NO banner is reported",
+     {"tests/a.sh": _DECL % "1-3" + _DEF % 1 + _DEF % 2},
+     [("a.sh", 1, "case(declared-but-absent)", "3")]),
+    # The whole point: generated content can no longer mint a definition.
+    ("a phantom banner inside a heredoc is a LOUD set mismatch",
+     {"tests/a.sh": _DECL % "1" + _DEF % 1 + "cat <<EOF\n# CASE 7 — fake\nEOF\n"},
+     [("a.sh", 4, "case(undeclared-banner)", "7")]),
+    ("a phantom banner inside a multiline quoted string is caught too",
+     {"tests/a.sh": _DECL % "1" + _DEF % 1 + "awk '\n# CASE 7 — fake\n' f\n"},
+     [("a.sh", 4, "case(undeclared-banner)", "7")]),
+    # THE ALLOWLIST, which replaced a path predicate. Three shapes follow: a
+    # path that merely ENDS with a listed name, a tests/ file that is not
+    # listed, and a declaration outside tests/ entirely. Each must be REFUSED
+    # and NOT honoured, so generated content cannot mint a resolvable set.
+    #
+    # The BOUNDARY half of the allowlist match. My own probe confirmed
+    # `xtests/…` is refused, but nothing ASSERTED it: mutating
+    # `p.endswith(os.sep + e)` to `p.endswith(e)` left 73/73 green and the real
+    # gate rc 0. Same shape as the `_target` boundary gap closed last round —
+    # I fixed one of the two call sites and recorded both as done.
+    ("a path that merely ENDS with an allowlisted name may not declare",
+     {"xtests/a.sh": _DECL % "1-2" + _DEF % 1 + _DEF % 2},
+     [("a.sh", 1, "case(unexpected-declaration)", "1-2"),
+      ("a.sh", 1, "case(undeclared-file)", "a.sh")]),
+    ("a tests/ file NOT on the allowlist may not declare",
+     {"tests/unlisted.sh": _DECL % "1-2" + _DEF % 1 + _DEF % 2 + "# see CASE 2\n"},
+     [("unlisted.sh", 1, "case(unexpected-declaration)", "1-2"),
+      ("unlisted.sh", 1, "case(undeclared-file)", "unlisted.sh"),
+      ("unlisted.sh", 4, "case(unqualified)", "2")]),
+    # finding 4a: the path SEPARATOR in qualified resolution. The old fixture
+    # used `bogus/dir/a.sh`, which cannot discriminate `endswith(sep + fname)`
+    # from `endswith(fname)`; a bare suffix would resolve `t_a.sh` against
+    # `tests/test_a.sh` — a silent mis-resolution to a file that does not exist.
+    ("a qualified citation must match on a path BOUNDARY, not a bare suffix",
+     {"tests/a.sh": _DECL % "3" + _DEF % 3, "tests/b.sh": "# see CASE 3 in s/a.sh\n"},
+     [("b.sh", 1, "case(qualified)", "3 in s/a.sh")]),
+    # finding 4b: `declared-but-absent` cites the DECLARATION's line. Every
+    # other fixture puts it on line 1, so the lineno was asserted by nothing.
+    ("declared-but-absent cites the declaration's own line",
+     {"tests/a.sh": "# filler\n" + _DECL % "1-2" + _DEF % 1},
+     [("a.sh", 2, "case(declared-but-absent)", "2")]),
+    # Three reports here, and the third is the point — the citation no longer
+    # resolves, because a refused declaration mints no resolvable set.
+    ("a declaration outside tests/ is refused and not honoured",
+     {"scripts/b.sh": _DECL % "1-2" + _DEF % 1 + _DEF % 2 + "# see CASE 2\n"},
+     [("b.sh", 1, "case(unexpected-declaration)", "1-2"),
+      ("b.sh", 1, "case(undeclared-file)", "b.sh"),
+      ("b.sh", 4, "case(unqualified)", "2")]),
+    ("a file with banners but NO declaration is refused",
+     {"tests/a.sh": _DEF % 1},
+     [("a.sh", 1, "case(undeclared-file)", "a.sh")]),
+    # The `reversed()` in `at = {n: i for i, n in reversed(found)}`, which is
+    # new this round and was asserted by nothing — mutating it away left 74/74
+    # green. It decides WHICH banner an `undeclared-banner` report cites when a
+    # number appears twice, and the answer must be the FIRST, because that is
+    # the one the author wrote and the duplicate below it is the accident. Same
+    # class as the `declared-but-absent` lineno gap closed the round before,
+    # and R-30 is explicit that a newly-added thing must be mutated and proven
+    # caught. Line 3 is the first `CASE 9`; line 4 is the duplicate.
+    ("an undeclared banner appearing twice is cited at its FIRST line",
+     {"tests/a.sh": _DECL % "1" + _DEF % 1 + _DEF % 9 + _DEF % 9},
+     [("a.sh", 4, "case(duplicate-banner)", "9"),
+      ("a.sh", 3, "case(undeclared-banner)", "9")]),
+    ("a comma/range declaration is honoured",
+     {"tests/a.sh": _DECL % "1,3-4" + _DEF % 1 + _DEF % 3 + _DEF % 4},
+     []),
+    # ---- citations, unchanged in behaviour -------------------------------
     ("local citation resolves",
-     {"a.sh": _DEF % 1 + "# see CASE 1 for why\n"},
+     {"tests/a.sh": _DECL % "1" + _DEF % 1 + "# see CASE 1 for why\n"},
      []),
-    ("citation of a case that does not exist in this file is DANGLING",
-     {"a.sh": _DEF % 2 + "# see CASE 1 for why\n"},
-     [("a.sh", 2, "case", "1")]),
-    # REWRITTEN: this case used to be {"a.sh": "# nothing defined here"} with an
-    # expectation of []. That fixture contained NO CITATION, so it asserted
-    # nothing about deletion or dangling and would pass for any scanner that
-    # never invents a report. Its NAME was a false claim, which is the standard
-    # CLAUDE.md holds names and comments to. Now it deletes a case that IS cited.
-    ("a case deleted from the file makes its citation dangle",
-     {"a.sh": _DEF % 1 + "# superseded by CASE 3, which was deleted\n"},
-     [("a.sh", 2, "case", "3")]),
-    # finding 1 [high]: a banner line was skipped WHOLE, so a citation sharing
-    # it was invisible. Six such citations exist in the real suites, and
-    # tests/test_preflight.sh's CASE 5 is cited ONLY on CASE 8's banner — so
-    # renaming CASE 5 gave rc 0, silently, against an Acceptance clause that
-    # says a renamed case must fail the scan.
-    ("a citation sharing a banner line is still scanned",
-     {"a.sh": "# CASE 8 — az absent. Distinct from CASE 5 (present but idle):\n"},
-     [("a.sh", 1, "case", "5")]),
-    ("...and resolves when that co-located case exists",
-     {"a.sh": _DEF % 5 + "# CASE 8 — distinct from CASE 5 (present but idle):\n"},
+    ("citation of a case not in this file is DANGLING",
+     {"tests/a.sh": _DECL % "2" + _DEF % 2 + "# see CASE 1 for why\n"},
+     [("a.sh", 3, "case", "1")]),
+    # DISCRIMINATING fixture: declared != banners. The previous one had
+    # declared == banners == {1,2}, so it could not tell the two apart and a
+    # mutation resolving against the SCANNED banners left the suite green —
+    # leaving the docstring's "a citation cannot resolve to a phantom banner"
+    # asserted by nothing.
+    ("a citation resolves against the DECLARED set, not the scanned banners",
+     {"tests/a.sh": _DECL % "1" + _DEF % 1 + _DEF % 7 + "# see CASE 7\n"},
+     [("a.sh", 3, "case(undeclared-banner)", "7"), ("a.sh", 4, "case", "7")]),
+    # finding 1: multiplicity. `banners` was a SET, so a duplicate or a phantom
+    # whose number is ALREADY declared vanished — and that is the everyday
+    # defect (copy a case, forget to renumber). My own proofs used out-of-range
+    # numbers, which is exactly why I missed it.
+    ("a DUPLICATE banner for a declared number is reported",
+     {"tests/a.sh": _DECL % "1-2" + _DEF % 1 + _DEF % 2 + _DEF % 2},
+     [("a.sh", 4, "case(duplicate-banner)", "2")]),
+    ("a phantom banner whose number IS declared is still reported",
+     {"tests/a.sh": _DECL % "1-7" + "".join(_DEF % n for n in range(1, 8))
+              + "cat <<EOF\n# CASE 7 — fake\nEOF\n"},
+     [("a.sh", 10, "case(duplicate-banner)", "7")]),
+    # finding 4: branches that survived mutation
+    ("an INDENTED `#   CASE n — ...` is a citation, not a banner",
+     {"tests/a.sh": _DECL % "1" + _DEF % 1 + "#   CASE 4 — indented, so prose\n"},
+     [("a.sh", 3, "case", "4")]),
+    # NAMED for what actually rejects it: `CASE_DECL.match()` anchors at the
+    # start of the string, so the leading spaces defeat it whether or not the
+    # pattern carries `^`. The `^` in CASE_DECL is therefore INERT under
+    # `match()` and mutating it away survives — an equivalent mutant, not a
+    # coverage gap, and it must not be recorded as "tested".
+    ("an indented `  # CASES:` is refused by match()'s start anchor",
+     {"tests/a.sh": "  # CASES: 1-9\n" + _DEF % 1},
+     [("a.sh", 1, "case(undeclared-file)", "a.sh")]),
+    ("a SECOND declaration in one file is reported",
+     {"tests/a.sh": _DECL % "1" + _DECL % "1-9" + _DEF % 1},
+     [("a.sh", 2, "case(duplicate-declaration)", "1-9")]),
+    ("an AMBIGUOUS qualified citation resolves to nothing and is reported",
+     {"tests/x/a.sh": _DECL % "3" + _DEF % 3, "tests/y/a.sh": _DECL % "3" + _DEF % 3,
+      "tests/b.sh": "# see CASE 3 in a.sh\n"},
+     [("b.sh", 1, "case(qualified)", "3 in a.sh")]),
+    # finding 5: a malformed spec must be REPORTED, not raise and abort the run
+    ("a malformed declaration is reported, not a traceback",
+     {"tests/a.sh": _DECL % "1-" + _DEF % 1},
+     [("a.sh", 1, "case(malformed-declaration)", "1-")]),
+    # `1,3-1`, not `3-1`: with a bare inverted range `out` ends up EMPTY and
+    # `return out or None` reports it, so the `lo > hi` guard the name claims
+    # was never the detector. The two masked each other.
+    ("an inverted range is reported",
+     {"tests/a.sh": _DECL % "1,3-1" + _DEF % 1},
+     [("a.sh", 1, "case(malformed-declaration)", "1,3-1")]),
+    ("a range wider than the sanity bound is reported",
+     {"tests/a.sh": _DECL % "1-600" + _DEF % 1},
+     [("a.sh", 1, "case(malformed-declaration)", "1-600")]),
+    ("a range starting below 1 is reported",
+     {"tests/a.sh": _DECL % "0-3" + _DEF % 1},
+     [("a.sh", 1, "case(malformed-declaration)", "0-3")]),
+    ("a bare 0 is reported",
+     {"tests/a.sh": _DECL % "1,0" + _DEF % 1},
+     [("a.sh", 1, "case(malformed-declaration)", "1,0")]),
+    ("a trailing comma is reported",
+     {"tests/a.sh": _DECL % "1," + _DEF % 1},
+     [("a.sh", 1, "case(malformed-declaration)", "1,")]),
+    ("an empty element is reported",
+     {"tests/a.sh": _DECL % "1,,2" + _DEF % 1},
+     [("a.sh", 1, "case(malformed-declaration)", "1,,2")]),
+    # finding 5: the previous fixture used `#   CASE 4 — ...`, which the anchor
+    # cannot match with OR without `^`, so it pinned nothing about the column
+    # rule. Leading WHITESPACE is the shape that does.
+    ("a banner with LEADING WHITESPACE is prose, not a definition",
+     {"tests/a.sh": _DECL % "1" + _DEF % 1 + "    # CASE 4 — indented\n"},
+     [("a.sh", 3, "case", "4")]),
+    # finding 6: the em-dash marker, called load-bearing and covered by nothing.
+    ("a column-zero line without the em-dash is not a banner",
+     {"tests/a.sh": _DECL % "1" + _DEF % 1 + "# CASE 4 in tests/b.sh is elsewhere\n",
+      "tests/b.sh": _DECL % "4" + _DEF % 4},
      []),
-    # finding 3 [med]: a qualified citation whose filename lost its `.sh`
-    # fell through to the BARE branch and resolved against the citing file's
-    # own cases — a SILENT mis-resolution that inverts the file-locality the
-    # whole design rests on.
-    ("a qualified citation missing its .sh suffix is refused, not mis-resolved",
-     {"a.sh": _DEF % 9, "b.sh": _DEF % 9 + "# see CASE 9 in a for the probe\n"},
-     [("b.sh", 2, "case(malformed)", "9 in a")]),
-    # finding 5 [med-low]: the directory in a qualified citation was decorative,
-    # because resolution keyed on basename alone.
-    ("a qualified citation's DIRECTORY must match, not just the basename",
-     {"a.sh": _DEF % 3, "b.sh": "# see CASE 3 in bogus/dir/a.sh\n"},
-     [("b.sh", 1, "case(qualified)", "3 in bogus/dir/a.sh")]),
-    # finding 4 [med]: a `# CASE n —` at column zero INSIDE A HEREDOC registered
-    # as a phantom DEFINITION of the enclosing script — silent, and reachable,
-    # since tests/test_m05_tasks.sh writes fake suites via heredocs.
-    # ---- heredoc shapes, every one of which was a SILENT pass ------------
-    # Review broke my first heredoc fix seven ways. Each case below is one of
-    # them; all shared the same failure direction — generated content read as
-    # source, or real source silently skipped — which is the only direction
-    # that matters here.
-    ("a HERESTRING does not open a heredoc",
-     {"a.sh": _DEF % 1 + 'grep -q foo <<< "some text"\n# see CASE 4\n'},
-     [("a.sh", 3, "case", "4")]),
-    ("`<<EOF` inside a COMMENT does not open a heredoc",
-     {"a.sh": _DEF % 1 + "# we used cat <<EOF here once\n# see CASE 4\n"},
-     [("a.sh", 3, "case", "4")]),
-    ("`<<EOF` inside a STRING does not open a heredoc",
-     {"a.sh": _DEF % 1 + 'echo "run cat <<EOF now"\n# see CASE 4\n'},
-     [("a.sh", 3, "case", "4")]),
-    ("a backslash-quoted delimiter still opens one",
-     {"a.sh": _DEF % 1 + "cat <<\\EOF\n# CASE 7 — fake\nEOF\n# see CASE 7\n"},
-     [("a.sh", 5, "case", "7")]),
-    ("TWO heredocs opened on one line: both bodies are skipped",
-     {"a.sh": _DEF % 1 + "cmd <<A <<B\n# CASE 7 — fake\nA\n"
-              "# CASE 8 — fake\nB\n# see CASE 8\n"},
-     [("a.sh", 7, "case", "8")]),
-    ("a terminator must be at column 0 unless the opener used `<<-`",
-     {"a.sh": _DEF % 1 + "cat <<EOF\n# CASE 7 — fake\n  EOF\nEOF\n# see CASE 7\n"},
-     [("a.sh", 6, "case", "7")]),
-    # A REGRESSION I introduced while fixing the previous round: the `#` cut
-    # treated ANY unquoted `#` as a comment. Bash starts a comment only at the
-    # start of a WORD, so `${f#tests/}` on an opener line killed the opener and
-    # the heredoc body was scanned as source — a phantom DEFINITION, silent.
-    # `${v#...}` occurs 3x in the scanned files, one of them in the very file
-    # that writes fake suites via heredocs.
-    ("a `#` inside ${...} does not kill a real heredoc opener",
-     {"a.sh": _DEF % 1 + "x=${f#pre}; cat <<EOF\n# CASE 7 — fake\nEOF\n# see CASE 7\n"},
-     [("a.sh", 5, "case", "7")]),
-    # Bash accepts a digit-initial delimiter (`cat <<9EOF` runs); the regex did
-    # not, so its body was scanned as source. Silent, same class.
-    ("a digit-initial delimiter still opens a heredoc",
-     {"a.sh": _DEF % 1 + "cat <<9EOF\n# CASE 7 — fake\n9EOF\n# see CASE 7\n"},
-     [("a.sh", 5, "case", "7")]),
-    # Found by my own probe, same silent class: `\<newline>` is a line
-    # continuation, so `cat <<\` + `EOF` IS a heredoc — but the opener regex
-    # needs the delimiter on the same physical line and found end-of-line.
-    ("an opener split by a line continuation is still an opener",
-     {"a.sh": _DEF % 1 + "cat <<\\\nEOF\n# CASE 7 — fake\nEOF\n# see CASE 7\n"},
-     [("a.sh", 6, "case", "7")]),
-    # The arithmetic-shift shape is cited in this file as the motivation for the
-    # unterminated guard, but nothing asserted it — a true claim with no test,
-    # which is the distinction R-30 asks to keep.
-    ("`$(( 1 << n ))` is reported as an unterminated heredoc, not silently skipped",
-     {"a.sh": _DEF % 1 + "x=$(( 1 << n ))\n# see CASE 4\n"},
-     [("a.sh", 2, "heredoc(unterminated)", "n")]),
-    ("an UNTERMINATED heredoc is reported, not silently swallowed",
-     {"a.sh": _DEF % 1 + "cat <<EOF\n# see CASE 4\n"},
-     [("a.sh", 2, "heredoc(unterminated)", "EOF")]),
-    ("a banner inside a heredoc does not define a case",
-     {"a.sh": "cat > f <<'EOF'\n# CASE 7 — a fake banner in generated content\nEOF\n"
-              "# see CASE 7 for why\n"},
-     [("a.sh", 4, "case(unqualified)", "7")]),
     ("FILE-LOCAL: a citation may NOT resolve against another file's case",
-     {"a.sh": _DEF % 1 + "# see CASE 7 for why\n", "b.sh": _DEF % 7},
-     [("a.sh", 2, "case", "7")]),
-    ("the banner line itself is not a dangling self-citation",
-     {"a.sh": _DEF % 9},
-     []),
+     {"tests/a.sh": _DECL % "1" + _DEF % 1 + "# see CASE 7 for why\n",
+      "tests/b.sh": _DECL % "7" + _DEF % 7},
+     [("a.sh", 3, "case", "7")]),
+    ("a citation sharing a banner line is still scanned",
+     {"tests/a.sh": _DECL % "8" + "# CASE 8 — az absent. Distinct from CASE 5 (idle):\n"},
+     [("a.sh", 2, "case", "5")]),
     ("an INDENTED `#   CASE n` is prose, not a definition",
-     {"a.sh": _DEF % 1 + "#   CASE 4 only pre-sets the variable\n"},
-     [("a.sh", 2, "case", "4")]),
+     {"tests/a.sh": _DECL % "1" + _DEF % 1 + "#   CASE 4 only pre-sets the variable\n"},
+     [("a.sh", 3, "case", "4")]),
+    ("a citation in CODE, not a comment, is verified too",
+     {"tests/a.sh": _DECL % "1" + _DEF % 1 + 'check "CASE 3 fixture applied" 0\n'},
+     [("a.sh", 3, "case", "3")]),
     ("a qualified cross-file citation RESOLVES",
-     {"a.sh": _DEF % 5, "b.sh": "# see CASE 5 in a.sh for the probe\n"},
+     {"tests/a.sh": _DECL % "5" + _DEF % 5,
+      "tests/b.sh": "# see CASE 5 in a.sh for the probe\n"},
      []),
     ("a qualified cross-file citation that does not exist is DANGLING",
-     {"a.sh": _DEF % 5, "b.sh": "# see CASE 9 in a.sh for the probe\n"},
+     {"tests/a.sh": _DECL % "5" + _DEF % 5,
+      "tests/b.sh": "# see CASE 9 in a.sh for the probe\n"},
      [("b.sh", 1, "case(qualified)", "9 in a.sh")]),
     ("an UNQUALIFIED citation in a file that defines no cases is refused",
-     {"a.sh": _DEF % 5, "b.sh": "# see CASE 5 for the probe\n"},
+     {"tests/a.sh": _DECL % "5" + _DEF % 5, "tests/b.sh": "# see CASE 5 for the probe\n"},
      [("b.sh", 1, "case(unqualified)", "5")]),
-    # REVERSED DELIBERATELY, on measurement. This case used to assert that a
-    # `CASE n` outside a comment is NOT a citation. Then I grepped the tree:
-    # tests/test_install.sh carries FOUR citations in CODE, not comments —
-    # `have_space 900 "CASE 5 (real provider install)"` and two
-    # `check "CASE 7 fixture applied ..."` labels. Those are real references by
-    # any reading of R-33's Acceptance ("shell suites' CASE n citations are
-    # gate-verified"), and a comments-only scan left them unverified: rename
-    # CASE 7 and those operator-visible labels silently become wrong. Scanning
-    # every line covers them and reports ZERO new dangling on the current tree,
-    # so the coverage is free. The cost is a narrow false-positive risk — a
-    # fixture that WRITES a `# CASE n` string for a case that does not exist
-    # locally — which fails LOUDLY and which no file does today.
-    ("a citation in CODE, not a comment, is verified too",
-     {"a.sh": _DEF % 1 + 'check "CASE 3 fixture applied" 0\n'},
-     [("a.sh", 2, "case", "3")]),
-    ("...and resolves when the cited case does exist",
-     {"a.sh": _DEF % 3 + 'check "CASE 3 fixture applied" 0\n'},
-     []),
-    # I hit this one myself while qualifying the citations in scripts/test.sh:
-    # rewrapping a comment put `# CASE 24 in tests/...` at column zero, and a
-    # column-only rule read it as a DEFINITION — so the file suddenly "defined"
-    # case 24 and its other citations changed kind. The banner marker has to be
-    # the banner's actual shape, not merely its indentation.
-    ("a wrapped qualified citation at column 0 is NOT a definition",
-     {"a.sh": _DEF % 5,
-      "b.sh": "# CASE 5 in a.sh is where the probe lives\n"},
-     []),
-    ("...and it still dangles when the named case does not exist",
-     {"a.sh": _DEF % 5,
-      "b.sh": "# CASE 8 in a.sh is where the probe lives\n"},
-     [("b.sh", 1, "case(qualified)", "8 in a.sh")]),
+    ("a qualified citation missing its .sh suffix is refused, not mis-resolved",
+     {"tests/a.sh": _DECL % "9" + _DEF % 9,
+      "tests/b.sh": _DECL % "9" + _DEF % 9 + "# see CASE 9 in a for the probe\n"},
+     [("b.sh", 3, "case(malformed)", "9 in a")]),
+    ("a qualified citation's DIRECTORY must match, not just the basename",
+     {"tests/a.sh": _DECL % "3" + _DEF % 3,
+      "tests/b.sh": "# see CASE 3 in bogus/dir/a.sh\n"},
+     [("b.sh", 1, "case(qualified)", "3 in bogus/dir/a.sh")]),
+    # Was a duplicate of "a banner NOT in the declared set is reported" with a
+    # different number, and its "not twice" clause could never fire. Now it
+    # exercises the suppression it names: a MALFORMED declaration must not also
+    # emit `undeclared-file`.
+    ("a malformed declaration is reported ONCE, not also as undeclared-file",
+     {"tests/a.sh": _DECL % "1-" + _DEF % 1 + _DEF % 9},
+     [("a.sh", 1, "case(malformed-declaration)", "1-")]),
 ]
+
 
 def selftest():
     """Run ARITY_CASES against table_arity, comparing full reported tuples."""
+    import contextlib
+    import io
     import tempfile
 
     failures = []
@@ -961,11 +1210,20 @@ def selftest():
             paths = []
             for fn, body in files.items():
                 fp = os.path.join(d, fn)
+                # Subdirectories, so a fixture can place two files with the SAME
+                # basename in different directories — the shape that exercises
+                # _target()'s ambiguity branch.
+                os.makedirs(os.path.dirname(fp), exist_ok=True)
                 with open(fp, "w", encoding="utf-8") as fh:
                     fh.write(body)
                 paths.append(fp)
+            # An explicit allowlist, so a fixture can be a file that is NOT
+            # permitted to declare — the shape the production constant exists
+            # to refuse.
             got = [(os.path.basename(r[0]), r[1], r[2], r[3])
-                   for r in case_refs(sorted(paths))]
+                   for r in case_refs(sorted(paths),
+                                      declaring={"tests/a.sh", "tests/b.sh",
+                                                 "tests/x/a.sh", "tests/y/a.sh"})]
             want = [tuple(e) for e in expect]
             ok = sorted(got) == sorted(want)
             if not ok:
@@ -975,8 +1233,92 @@ def selftest():
                 print(f"       expected {want}")
             for fn in files:
                 os.remove(os.path.join(d, fn))
+            for fn in files:
+                sub = os.path.dirname(os.path.join(d, fn))
+                if sub != d and os.path.isdir(sub):
+                    os.rmdir(sub)
 
-    total = len(ARITY_CASES) + len(MESSAGE_CASES) + len(CASE_CASES)
+    # R-33 round 12: the allowlist's own hygiene. Separate from CASE_CASES
+    # because it asserts a property of the CONSTANT against a tree, not of a
+    # path set — see `declaring_hygiene`.
+    with tempfile.TemporaryDirectory() as d:
+        for name, files, listed, expect in DECLARING_CASES:
+            paths = []
+            for fn, body in files.items():
+                fp = os.path.join(d, fn)
+                os.makedirs(os.path.dirname(fp), exist_ok=True)
+                with open(fp, "w", encoding="utf-8") as fh:
+                    fh.write(body)
+                paths.append(fp)
+            got = [(os.path.basename(r[0]), r[1], r[2], r[3])
+                   for r in declaring_hygiene(sorted(paths), declaring=listed)]
+            want = [tuple(e) for e in expect]
+            ok = sorted(got) == sorted(want)
+            if not ok:
+                failures.append(name)
+            print(f"  {'ok  ' if ok else 'FAIL'} {name:58s} {got}")
+            if not ok:
+                print(f"       expected {want}")
+            for fn in files:
+                os.remove(os.path.join(d, fn))
+            for fn in files:
+                sub_d = os.path.dirname(os.path.join(d, fn))
+                if sub_d != d and os.path.isdir(sub_d):
+                    os.rmdir(sub_d)
+
+    # THE WIRING of `declaring_hygiene` into the real gate. The audit itself
+    # had six fixtures and five caught mutations, and not one of them asserted
+    # that main() CALLS it: deleting `dangling.extend(declaring_hygiene(shell))`
+    # left --selftest green and the gate rc 0, silently disabling the whole
+    # allowlist audit — the exact hole the audit was added to close. The
+    # before/after I had offered as proof was a throwaway script, which this
+    # file's own note elsewhere says prevents nothing. So main() is DRIVEN here
+    # against a minimal tree, with the module's allowlist swapped (possible
+    # only because both functions late-bind it).
+    #
+    # `tracked_markdown` is stubbed, not faked on disk: it shells out to git,
+    # and inside a temp dir git may resolve to an unrelated enclosing repo and
+    # return paths that do not exist here. That is an unrelated dependency, and
+    # letting it decide this test's verdict is how a check comes to pass for
+    # the wrong reason.
+    saved_declaring, saved_md, saved_argv = DECLARING_SUITES, tracked_markdown, sys.argv
+    cwd = os.getcwd()
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            for sub_d in ("tests", "scripts"):
+                os.makedirs(os.path.join(d, sub_d))
+            for rel, body in (
+                ("main.tf", 'check "c" {\n}\n'),
+                # A bare citation AND a qualified one, so the per-pattern
+                # vacuity gate is satisfied and cannot be what fails the run.
+                ("tests/a.sh", "# CASES: 1\n# CASE 1 — x\n# see CASE 1\n"),
+                ("scripts/b.sh", "# see CASE 1 in tests/a.sh\n"),
+                ("README.md", "# notes\n"),
+            ):
+                with open(os.path.join(d, rel), "w", encoding="utf-8") as fh:
+                    fh.write(body)
+            os.chdir(d)
+            sys.argv = ["check_refs.py"]
+            globals()["tracked_markdown"] = lambda: ["README.md"]
+            for name, listed, want_rc in WIRING_CASES:
+                globals()["DECLARING_SUITES"] = frozenset(listed)
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    got_rc = main()
+                ok = got_rc == want_rc
+                if not ok:
+                    failures.append(name)
+                print(f"  {'ok  ' if ok else 'FAIL'} {name:58s} rc={got_rc}")
+                if not ok:
+                    print(f"       expected rc={want_rc}; output: {buf.getvalue()!r}")
+    finally:
+        os.chdir(cwd)
+        globals()["DECLARING_SUITES"] = saved_declaring
+        globals()["tracked_markdown"] = saved_md
+        sys.argv = saved_argv
+
+    total = (len(ARITY_CASES) + len(MESSAGE_CASES) + len(CASE_CASES)
+             + len(DECLARING_CASES) + len(WIRING_CASES))
     print(f"\ncheck_refs selftest: {total - len(failures)}"
           f"/{total} cases as expected "
           f"(full tuples and rendered messages, not booleans — see ARITY_CASES).")
@@ -1056,6 +1398,37 @@ def main():
         return 1
     shell_dangling, case_count = case_refs(shell, count=True)
     dangling.extend(shell_dangling)
+    # The allowlist audited against the tree it governs (round 12). Cheap — one
+    # pass over 4 named files — and it is what makes adding a name to
+    # DECLARING_SUITES a loud act rather than a silent grant of permission.
+    dangling.extend(declaring_hygiene(shell))
+    # Files present but ZERO citations resolved means the reference regexes
+    # stopped matching — a vacuous scan. An earlier version only PRINTED the
+    # count and the record claimed that made vacuity visible; it does not, because
+    # the pre-commit hook runs without `--verbose` and the print is behind it.
+    # Demonstrated by stubbing the regexes dead: rc 0 and no output at all.
+    # EACH pattern separately. Counting only the total meant ONE dead regex was
+    # invisible: with `CASE_CITE` stubbed dead the count fell 37 -> 4 and the
+    # run still exited 0 — 33 of 37 citations unverified, silently. The comment
+    # and the row both claimed a dead regex could not pass; that held only for
+    # the conjunction.
+    bare_n, qual_n = case_count
+    # The MESSAGE hedges on purpose. A zero here has two causes and this gate
+    # cannot tell them apart: the pattern stopped matching, or the tree
+    # genuinely stopped containing that shape of citation. The second is
+    # reachable — all four qualified citations live in scripts/test.sh, so
+    # rewriting those four comment lines, a legitimate edit, drives qual_n to
+    # zero honestly. Failing in that case is the SAFE direction and is kept;
+    # asserting a cause the gate has not established is not, and the earlier
+    # wording did exactly that.
+    if bare_n == 0 or qual_n == 0:
+        print("check_refs: FAIL — %d shell file(s) scanned but %d bare and %d "
+              "qualified\nCASE citations resolved. Either that reference "
+              "pattern stopped matching, or\nthe last citation of that shape "
+              "left the tree; the check now verifies little\nor nothing "
+              "either way. Restore a citation of the missing shape, or retire "
+              "the\ncounter here deliberately." % (len(shell), bare_n, qual_n))
+        return 1
 
     md = tracked_markdown()
     arity = table_arity(md)
@@ -1093,7 +1466,7 @@ def main():
             # The CITATION COUNT, not just the file count: a regex that silently
             # stopped matching would scan 13 files, resolve nothing, and exit 0.
             # That is the same vacuity the `len(md)` print above exists to expose.
-            f"{len(shell)} shell file(s), {case_count} CASE citation(s) scanned"
+            f"{len(shell)} shell file(s), {sum(case_count)} CASE citation(s) scanned"
         )
 
     for path, lineno, kind, name in dangling:

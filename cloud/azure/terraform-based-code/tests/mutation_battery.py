@@ -24,14 +24,16 @@ Classification of the two growth guards in scripts/test.sh:
     Classified INERT here, and the reason is structural, not a hope: this
     battery drives `bash tests/test_m05_tasks.sh` DIRECTLY, never `task test`,
     so the runner is at depth 1; and no scratch suite in that file invokes the
-    runner at all (CASE 8 proves the export by PRINTING the inherited variable).
+    runner at all (CASE 8 in tests/test_m05_tasks.sh proves the export
+    by PRINTING the inherited variable).
     With nothing re-entering the runner, deleting the guard cannot recurse.
     The earlier attempt at M-05 violated exactly this: its scratch suite
     re-invoked the runner, so removing the guard produced a fork bomb that OOM
     killed the session and the sshfs mount three times.
 
-  * THE `timeout` WRAPPER (M09 removes it for shell suites) while CASE 9 runs a
-    `sleep 300` suite. Growth here is BOUNDED BY CONSTRUCTION at 300 seconds
+  * THE `timeout` WRAPPER (M09 removes it for shell suites) while
+    CASE 9 in tests/test_m05_tasks.sh runs a `sleep 300` suite. Growth here
+    is BOUNDED BY CONSTRUCTION at 300 seconds
     and one process — `sleep` does not fork. Cost: one slow run. Permitted.
 
 Every other mutation touches reporting, exit codes, or scope selection: no
@@ -325,14 +327,15 @@ M += [
 
 # The COMPOSITE that round 1 showed was necessary: M03 alone stays rc-nonzero
 # because the passing-count check catches it, so the pair must be run together
-# to prove CASE 4's rc assertion is not vacuous.
+# to prove the rc assertion in CASE 4 in tests/test_m05_tasks.sh is not vacuous.
 COMPOSITE = [
   # C2/C3/C4 REMOVED. They composed R09/R10/R12 with R17 (delete the sentinel
   # emission) and I read the resulting failures as evidence for the second
   # mutation. That is unsound: R17 is CAUGHT on its own, so a composite
   # containing it fails regardless of what the other mutation does and credits
   # neither — the same defect CLAUDE.md records against the old swap-based
-  # sweep. CASE 30 now reaches the sentinel-absent path directly (the stub kills
+  # sweep. CASE 30 in tests/test_m05_tasks.sh now reaches the sentinel-absent
+  # path directly (the stub kills
   # the process-substitution subshell before it can print), so R09/R10/R12 are
   # tested INDIVIDUALLY and no composite is needed.
   ("C1", T, "reporting only",

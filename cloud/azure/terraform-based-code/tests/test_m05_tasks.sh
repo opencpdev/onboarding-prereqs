@@ -441,6 +441,15 @@ run_test_sh() { # <projdir> <stubdir>
 }
 
 # =============================================================================
+# CASES: 1-31 — the case set this file declares. check_refs.py asserts that the
+# banners it finds EQUAL this set, so a `# CASE n —` the author did not intend —
+# inside a heredoc, a jq or awk program, any generated content — is a LOUD
+# mismatch rather than a silently-minted extra definition. Scoped honestly:
+# that holds for files the checker SCANS (tests/*.sh, scripts/*.sh) and for
+# declarations, which are honoured only for files on its DECLARING_SUITES
+# allowlist. A suite moved outside those globs is simply unscanned.
+# Update it when you add or remove a case; that is the point of declaring it.
+
 # CASE 1 — everything green. The summary is asserted by SPECIFIC LITERALS and a
 # per-suite row, never a whole-output grep: a loose pattern like
 # `summary|[0-9]+ passed` is satisfied by the terraform STUB's own
