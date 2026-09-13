@@ -225,6 +225,7 @@ CASE_QUAL_ANY = re.compile(r"\bCASE (\d+) in ([\w./-]+)")
 # always have been.
 DECLARING_SUITES = frozenset({
     "tests/test_install.sh",
+    "tests/test_m06_plan.sh",
     "tests/test_m05_tasks.sh",
     "tests/test_preflight.sh",
     "tests/test_validate.sh",

@@ -2,18 +2,21 @@
 # Taskfile.yml — opencp-iac-tf orchestration pipeline (PRD §13).
 #
 # This file is built incrementally across Tracker epics, and the enumeration
-# below has now gone stale THREE TIMES — it listed `install` and `validate` as
-# pending after they landed, and then `test` after M-05 landed it, each time
-# inside the very commit that invalidated it. DERIVE what exists; do not trust
-# the list:
+# below has now gone stale FOUR TIMES — it listed `install` and `validate` as
+# pending after they landed, then `test` after M-05 landed it, and then `plan`
+# after M-06 landed it, each time inside the very commit that invalidated it.
+# The list is kept only because a reader wants some sense of what is missing;
+# it is NOT a source of truth and has never once been right for a whole commit.
+# DERIVE what exists:
 #   task --list
-# Still to land in Epic M as of M-05: lint, plan, policy, approve, up, output,
+# Still to land in Epic M as of M-06: lint, policy, approve, up, output,
 # refresh, destroy, decommission, up:<level>, and CI wiring (M-11).
 # =============================================================================
 version: '3'
 
 vars:
   INPUT: '{{.INPUT | default "inputs/input.example.yaml"}}'
+  PLAN_OUT: '{{.PLAN_OUT | default "tfplan"}}'
 
 tasks:
   default:
@@ -134,6 +137,58 @@ tasks:
       INTEGRATION_TIMEOUT overrides go test's -timeout (default 90m).
     cmds:
       - bash scripts/test_integration.sh
+
+  plan:
+    desc: >
+      Show the plan (M-06, PRD §10 U1): `terraform plan` against input.yaml,
+      saved to a plan FILE for `task up` (M-07) and `scripts/approve.sh`
+      (O-04) to consume. Delegates to scripts/plan.sh. Shows, never applies.
+
+      Runs with `-detailed-exitcode`, where **rc 2 means "there are changes"**
+      — the ordinary outcome, not a failure. This task reports changes-pending
+      and no-changes DIFFERENTLY and succeeds on both; only a real error fails
+      it. Without that flag the two are indistinguishable, since plain `plan`
+      exits 0 either way.
+
+      A failed plan leaves NO plan file. The file is gitignored and therefore
+      invisible, so a stale one would silently become what `task up` applies.
+
+      `-input=false`, so a missing variable fails in CI instead of blocking on
+      a prompt nobody can answer.
+
+      Three preconditions are checked here so the failure names this repo's
+      tasks rather than relaying terraform's own wording: providers
+      initialised (.terraform/), the BACKEND initialised
+      (.terraform/terraform.tfstate), and the input file present. The backend
+      one fires most often in practice — `task install` runs
+      `init -backend=false`, so a fresh clone has providers but no backend,
+      and terraform's own advice there contradicts this repo's `task init`.
+
+      Override the input with INPUT=inputs/your.yaml, the artifact with
+      PLAN_OUT=<path>.
+    env:
+      # PASSED EXPLICITLY, because `task plan INPUT=x` sets a go-task VARIABLE,
+      # not an environment variable — the script would have gone on reading its
+      # own default and planned the WRONG input while looking right, which is
+      # then what `task up` applies. Measured: `task probe INPUT=x` gives
+      # ENV_INPUT=<unset>, TMPL_INPUT=x. Every sibling task that takes an input
+      # already does this (preflight, init, backend:bootstrap); this one relied
+      # on env inheritance and silently ignored the override.
+      INPUT: '{{.INPUT}}'
+      # No `| default` here: the global `vars:` block already defaults
+      # PLAN_OUT, so the pipe could never fire. Removing it changes no
+      # behaviour — an equivalent mutant, recorded as such rather than
+      # counted among the caught mutations (R-30).
+      PLAN_OUT: '{{.PLAN_OUT}}'
+    cmds:
+      # `{{.CLI_ARGS}}` is what makes the script's refusal of positional
+      # arguments reachable through the TASK. go-task does not forward `--`
+      # args unless the body references it, so `task plan -- -target=x` ran
+      # `bash scripts/plan.sh` with NO arguments: the args were dropped
+      # silently, which is the very thing the refusal exists to stop. The guard
+      # fired only on direct `bash scripts/plan.sh -target=x` invocation, and
+      # the comment claiming otherwise was false until this line existed.
+      - bash scripts/plan.sh {{.CLI_ARGS}}
 
   init:
     desc: >
