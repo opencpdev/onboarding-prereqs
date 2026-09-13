@@ -9,8 +9,8 @@
 # it is NOT a source of truth and has never once been right for a whole commit.
 # DERIVE what exists:
 #   task --list
-# Still to land in Epic M as of M-07: lint, policy, approve, output, refresh,
-# destroy, decommission, up:<level>, and CI wiring (M-11).
+# Still to land in Epic M as of M-08: lint, policy, approve, refresh, destroy,
+# decommission, up:<level>, and CI wiring (M-11).
 # =============================================================================
 version: '3'
 
@@ -226,6 +226,31 @@ tasks:
       # `{{.CLI_ARGS}}` so the script's refusal of positional arguments is
       # reachable through the task — without it go-task drops `--` args.
       - bash scripts/up.sh {{.CLI_ARGS}}
+
+  output:
+    desc: >
+      Report the current state's outputs (M-08, PRD §10 U3):
+      `terraform output -json` rendered by scripts/report.sh (D-03) as JSON
+      first, then an aligned table. Read-only — it never plans or applies.
+
+      NOT a pipeline: `terraform output -json | report.sh` would take its exit
+      status from the formatter, so a failed `terraform output` (no state,
+      expired credentials) would exit 0 having reported nothing. Both halves
+      run separately and both statuses are checked, and the JSON is validated
+      before the formatter sees it.
+
+      The TABLE masks sensitive values; the JSON section does NOT, because
+      `terraform output -json` does not either and the JSON is a faithful
+      pass-through. When any output is sensitive this task says so BEFORE
+      printing it — treat the JSON section as secret material.
+
+      An empty output set is a SUCCESS, not an error: a zero-resource
+      deployment has no outputs and PRD §13's `task up output` job runs in
+      exactly that state.
+    cmds:
+      # `{{.CLI_ARGS}}` so the script's refusal of positional arguments is
+      # reachable through the task — without it go-task drops `--` args.
+      - bash scripts/output.sh {{.CLI_ARGS}}
 
   init:
     desc: >

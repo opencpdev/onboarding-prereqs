@@ -228,6 +228,7 @@ DECLARING_SUITES = frozenset({
     "tests/test_m05_tasks.sh",
     "tests/test_m06_plan.sh",
     "tests/test_m07_up.sh",
+    "tests/test_m08_output.sh",
     "tests/test_preflight.sh",
     "tests/test_validate.sh",
 })
