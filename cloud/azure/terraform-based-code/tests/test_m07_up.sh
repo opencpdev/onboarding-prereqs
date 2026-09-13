@@ -1,0 +1,1186 @@
+#!/usr/bin/env bash
+# =============================================================================
+# tests/test_m07_up.sh — shell test for M-07's `up` task (scripts/up.sh).
+# Tracker M-07: "`up` task (interactive apply; `-auto-approve` in CI) (U1)",
+# dep M-06, Acceptance **"gated apply"**.
+#
+# THIS IS THE ONLY TASK IN EPIC M THAT CHANGES INFRASTRUCTURE, so the suite is
+# weighted towards what must NOT happen. Four properties carry the safety:
+#
+#   U1  (PRD.md:248) apply requires interactive approval by default.
+#   U7  (PRD.md:250) humanInteraction:false applies the SAVED plan
+#                    non-interactively. Local default true, CI default false.
+#   U8  (PRD.md:251) any delete/replace needs confirmDestroy:true OR an
+#                    interactive elevated confirmation (re-type the address).
+#                    With humanInteraction:false AND confirmDestroy:false a
+#                    plan containing destroys must FAIL FAST "instead of nuking
+#                    silently".
+#   +   `up` applies the SAVED PLAN and never re-plans. `terraform apply
+#       <planfile>` is already non-interactive, so terraform itself provides NO
+#       approval step here — every gate in this task is one this script
+#       implements. Re-planning would apply something the operator never saw.
+#
+# THE PTY MATTERS. "Interactive approval" cannot be tested by piping stdin: the
+# script must refuse to prompt when stdin is not a terminal (otherwise CI hangs
+# until it times out), so a piped-stdin test would only ever exercise the
+# refusal. `script -qec` allocates a real pty, which is how CASES 10-13 drive
+# the approval and the elevated destroy confirmation for real.
+#
+# DISK-CHEAP (M-02's lesson): no case copies the project. Stub PATHs hold the
+# stubs plus symlinked real `rm`/`jq`/`yq` — those are not under test, and
+# withholding a binary the case is not about produces a FALSE NEGATIVE, which
+# is exactly what happened in M-06 when `rm` was missing.
+#
+# NO ASSERTION USES A PIPELINE (R-34): `printf | grep -q` under `pipefail`
+# returns 141 when grep exits first and printf takes SIGPIPE, so the assertion
+# fails while the string is present. The helpers below are fork-free.
+#
+# Usage: bash tests/test_m07_up.sh
+# =============================================================================
+set -uo pipefail
+
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+UP="${SELF_DIR}/scripts/up.sh"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+pass=0
+fail=0
+skipped=0
+check() {
+  local desc="$1" result="$2"
+  if [ "$result" -eq 0 ]; then echo "PASS: $desc"; pass=$((pass + 1))
+  else echo "FAIL: $desc"; fail=$((fail + 1)); fi
+}
+# One call per assertion that did not run, so the skipped total is DERIVED from
+# the calls rather than typed — M-06 typed it and was wrong by two.
+skip_check() { skipped=$((skipped + 1)); echo "SKIP: $1"; }
+die() { echo "FATAL: $*" >&2; exit 99; }
+
+has() { [[ $1 == *"$2"* ]]; }
+has_i() { local h=${1,,} n=${2,,}; [[ $h == *"$n"* ]]; }
+file_has() {
+  local c=''
+  [ -r "$1" ] || die "file_has: cannot read '$1'"
+  IFS= read -r -d '' 2>/dev/null c < "$1"
+  [[ $c == *"$2"* ]]
+}
+
+# ---- a minimal scratch project ----------------------------------------------
+# scratch_project <dir> <init: yes|providers|no> <human: true|false>
+#                 <confirmDestroy: true|false> [plan: yes|no]
+scratch_project() {
+  local d="$1" init="$2" human="$3" cd_="$4" plan="${5:-yes}"
+  rm -rf "$d"; mkdir -p "$d/scripts" "$d/inputs"
+  cp "$UP" "$d/scripts/up.sh"
+  printf 'terraform {\n  required_version = ">= 1.7.0"\n}\n' > "$d/versions.tf"
+  # "omit" writes the key out entirely, which is how the DEFAULTS get tested.
+  # Every fixture used to write both keys, so flipping either default in the
+  # script changed nothing the suite could see — and the defaults are the
+  # safety-critical part: a missing key must never be the one that lets a
+  # destroy through.
+  { echo "execution:"
+    [ "$human" != "omit" ] && echo "  humanInteraction: $human"
+    [ "$cd_" != "omit" ] && echo "  confirmDestroy: $cd_"
+    echo "config:"
+    echo "  location: westeurope"
+  } > "$d/inputs/input.example.yaml"
+  case "$init" in
+    yes)       mkdir -p "$d/.terraform"; : > "$d/.terraform/terraform.tfstate" ;;
+    providers) mkdir -p "$d/.terraform" ;;
+    no)        : ;;
+  esac
+  [ "$plan" = "yes" ] && echo "SAVED PLAN BODY" > "$d/tfplan"
+  return 0
+}
+
+# ---- stubs -------------------------------------------------------------------
+# make_stubs <dir> <iac> <actions> [applyrc: 0|1] [showmode: clean|noise|junk|nokeys]
+#                                  [withhold: ""|jq]
+#
+# `showmode` and `withhold` exist for the FAIL-CLOSED cases. The destroy gate
+# reads `show -json`, and every way that read can go wrong used to produce an
+# EMPTY destroy list — indistinguishable from "destroys nothing" — so the whole
+# U8 block was skipped and a cluster replacement applied unguarded. Reproducing
+# that needs a stub that can emit stderr noise, junk, or a JSON document with no
+# resource_changes, and a PATH that can withhold jq.
+#
+# `show -json <plan>` emits a real plan-JSON shape so the script's destroy
+# detection walks resource_changes[] exactly as it will in production, with the
+# REAL jq. Faking the detection would leave the one thing U8 depends on untested.
+make_stubs() {
+  local d="$1" iac="$2" actions="$3" applyrc="${4:-0}"
+  local showmode="${5:-clean}" withhold="${6:-}"
+  rm -rf "$d"; mkdir -p "$d"
+  CALLS="$d/../calls.log"; : > "$CALLS"
+  ALL_CALLS="$d/../all_calls.log"; : >> "$ALL_CALLS"
+
+  # `bash` and `head` are here for the reason M-06 learned the hard way: a
+  # stub PATH that withholds a binary the case is NOT about produces a FALSE
+  # NEGATIVE. Without `bash`, up.sh's `bash scripts/approve.sh` failed with
+  # "command not found", which the script correctly read as a refusal — so
+  # CASE 14's "approve.sh ran" assertion failed while two of its three
+  # assertions PASSED for entirely the wrong reason (the abort was real, the
+  # cause was not). Withhold only what the case is testing.
+  local real
+  for b in rm jq yq cat bash head; do
+    [ "$b" = "$withhold" ] && continue
+    real="$(command -v "$b")" || die "make_stubs: no $b on PATH to link"
+    ln -sf "$real" "$d/$b"
+  done
+
+  # EVERY plan fixture carries `format_version`, because every document real
+  # terraform emits does. The fixtures were bare `{"resource_changes":[...]}`
+  # until the shape guard landed and refused all of them at once — they had
+  # never been documents terraform could produce, which made them weaker
+  # evidence than they looked.
+  local json
+  case "$actions" in
+    create)  json='{"format_version":"1.2","resource_changes":[{"address":"module.network.azurerm_virtual_network.vnet","change":{"actions":["create"]}}]}' ;;
+    update)  json='{"format_version":"1.2","resource_changes":[{"address":"module.aks.azurerm_kubernetes_cluster.this","change":{"actions":["update"]}}]}' ;;
+    delete)  json='{"format_version":"1.2","resource_changes":[{"address":"module.bastion.azurerm_bastion_host.this","change":{"actions":["delete"]}}]}' ;;
+    replace) json='{"format_version":"1.2","resource_changes":[{"address":"module.aks.azurerm_kubernetes_cluster.this","change":{"actions":["delete","create"]}}]}' ;;
+    none)    json='{"format_version":"1.2","resource_changes":[]}' ;;
+    # `forget` is the RETAIN path: `removed { lifecycle { destroy = false } }`
+    # drops a resource from state without touching infrastructure (Tracker
+    # O-03), so U8 must NOT gate it. up.sh says so in a comment ending "Do not
+    # 'fix' that by adding it" — and nothing asserted it: adding `forget` to
+    # the selector left the suite fully green. Once O-03 lands, that mutation
+    # would make `task up` fail-fast on every retain in CI.
+    forget)  json='{"format_version":"1.2","resource_changes":[{"address":"module.bastion.azurerm_bastion_host.this","change":{"actions":["forget"]}}]}' ;;
+    # A LEGAL address containing a SPACE. `for_each` keys are arbitrary
+    # strings, so this is ordinary in this repo (access role assignments are
+    # keyed by name). With the listing unquoted it split across two lines, so
+    # the operator was shown a mangled address and asked to re-type it.
+    # DELETES WITH EMPTY ADDRESSES. The U8 gate used to ask whether the joined
+    # address TEXT was non-empty, which is a different question from whether
+    # there are destroys: empty addresses collapse to nothing and the whole
+    # block was skipped. Measured applying ungated. Real terraform always
+    # populates `address`, so this fixture is about the SHAPE OF THE QUESTION
+    # the gate asks, not about a document terraform emits.
+    # THE ADDRESS SHAPES, as a family rather than one at a time. Rounds 4-9
+    # each closed a single shape whose fixture existed; the rule now enforced
+    # in up.sh is that every counted destroy has a string, non-empty address
+    # free of CONTROL CHARACTERS — "an address the operator can SEE and
+    # RE-TYPE". These are one rule, not seven patches. The widening from "no
+    # newline" to "no control character" was itself forced by an eighth shape
+    # (a NUL byte), which is why the scope decision is written once in up.sh
+    # rather than re-argued per shape.
+    # `nladdr` is the round-8 bypass: a leading newline split into lines the
+    # old counter re-balanced, so the count/name agreement passed, the listing
+    # looked normal, and FIRST_DESTROY was empty — a bare ENTER confirmed it.
+    nladdr)  json='{"format_version":"1.2","resource_changes":[{"address":"\nmodule.aks.azurerm_kubernetes_cluster.this","change":{"actions":["delete","create"]}}]}' ;;
+    # CONTROL CHARACTERS, written as \uXXXX escapes — which is also the real
+    # mechanism: the escape survives bash command substitution as plain ASCII
+    # and jq decodes it into an actual control character afterwards. A NUL
+    # passed the earlier "no newline" rule (string, length 1, no newline) and
+    # then VANISHED at the jq->bash boundary, because command substitution
+    # drops NUL bytes: the name arrived empty, the counting loop dropped the
+    # line, and the destroy count under-read by one. A carriage return did not
+    # bypass the gate but overprinted the address on the terminal, showing the
+    # operator a resource that was not the one in the plan.
+    nuladdr)  json='{"format_version":"1.2","resource_changes":[{"address":"\u0000","change":{"actions":["delete","create"]}}]}' ;;
+    nuladdr2) json='{"format_version":"1.2","resource_changes":[{"address":"\u0000","change":{"actions":["delete"]}},{"address":"module.aks.real","change":{"actions":["delete"]}}]}' ;;
+    # A LEGITIMATE address containing NON-ASCII text. `for_each` keys are free
+    # text from input.yaml (modules/access/main.tf keys on `ra.role`), so this
+    # is an ordinary address, not a curiosity. It exists to catch OVER-
+    # refusal: the control arm below uses a pure-ASCII address and therefore
+    # only catches a rule that refuses EVERYTHING, while the realistic slip is
+    # one character — `. == 127` becoming `. >= 127` — which refuses every
+    # non-ASCII address and left the suite fully green.
+    utf8addr) json='{"format_version":"1.2","resource_changes":[{"address":"module.access.azurerm_role_assignment.this[\"caf\u00e9\"]","change":{"actions":["delete"]}}]}' ;;
+    tabaddr)  json='{"format_version":"1.2","resource_changes":[{"address":"module.aks\u0009cluster","change":{"actions":["delete"]}}]}' ;;
+    deladdr)  json='{"format_version":"1.2","resource_changes":[{"address":"module.aks\u007fcluster","change":{"actions":["delete"]}}]}' ;;
+    craddr)   json='{"format_version":"1.2","resource_changes":[{"address":"harmless\u000dmodule.aks.cluster","change":{"actions":["delete"]}}]}' ;;
+    noaddr)  json='{"format_version":"1.2","resource_changes":[{"change":{"actions":["delete"]}}]}' ;;
+    numaddr) json='{"format_version":"1.2","resource_changes":[{"address":42,"change":{"actions":["delete"]}}]}' ;;
+    emptyaddr) json='{"format_version":"1.2","resource_changes":[{"address":"","change":{"actions":["delete"]}},{"address":"","change":{"actions":["delete","create"]}}]}' ;;
+    spaced)  json='{"format_version":"1.2","resource_changes":[{"address":"module.access.azurerm_role_assignment.this[\"my key\"]","change":{"actions":["delete"]}}]}' ;;
+    # A REALISTIC plan: several changes with the destroy NOT first. Every other
+    # fixture has exactly one entry, so `.resource_changes[]?` could be
+    # narrowed to `.resource_changes[0]?` with the whole suite still green —
+    # the one line U8 rests on, unproven for any real plan.
+    mixed)   json='{"format_version":"1.2","resource_changes":[{"address":"module.network.azurerm_virtual_network.vnet","change":{"actions":["create"]}},{"address":"module.identity.azurerm_user_assigned_identity.cp","change":{"actions":["update"]}},{"address":"module.bastion.azurerm_bastion_host.this","change":{"actions":["delete"]}},{"address":"module.aks.azurerm_kubernetes_cluster.this","change":{"actions":["delete","create"]}},{"address":"module.egress.azurerm_firewall.this","change":{"actions":["create","delete"]}},{"address":"module.identity.azurerm_user_assigned_identity.kubelet","change":{"actions":["delete"],"deposed":"abc12345"}}]}' ;;
+  esac
+  case "$showmode" in
+    junk)   json='not json at all' ;;
+    # A REAL zero-resource plan, captured from terraform against a
+    # resource-free config: `resource_changes` is marshalled with `omitempty`,
+    # so it is ABSENT, not empty. This fixture asserted REFUSE for a round and
+    # locked in a defect — the guard rejected a legitimate plan and told the
+    # operator to re-run `task plan`, which reproduces the same document.
+    nokeys) json='{"format_version":"1.2","terraform_version":"1.15.8","applyable":false,"complete":true,"errored":false,"planned_values":{"root_module":{}}}' ;;
+    # PRESENT but null — the counterpart that must still REFUSE, so the
+    # absent-vs-null distinction is itself mutation-proven rather than assumed.
+    nullchanges) json='{"format_version":"1.2","resource_changes":null}' ;;
+    # A TOP-LEVEL NON-OBJECT. `null | has("x")` is FALSE rather than an error,
+    # so this took the ABSENT branch and applied ungated — a hole opened by the
+    # fix for the previous one. Re-pointing `nokeys` to APPLY removed the only
+    # assertion that had been covering it, so both directions now have their
+    # own fixture.
+    nulldoc)  json='null' ;;
+    # An object that is not a plan at all: no format_version. Same branch,
+    # same outcome before the shape check.
+    wrongdoc) json='{"hello":"world"}' ;;
+    # resource_changes present but an OBJECT. This used to reach the
+    # extraction jq (rc 5); since the container type-check it is refused
+    # earlier, so it is now a guard-level case, not an extraction-level one.
+    # The comment said otherwise for a round — a stale claim about which line
+    # was doing the work, which is the same defect class as a stale count.
+    badshape) json='{"format_version":"1.2","resource_changes":{"a":1}}' ;;
+    # resource_changes present but a SCALAR. This is the one that slipped
+    # through the first fail-closed pass: `has()` is true for any value and
+    # `.resource_changes[]?` swallows the error for null/string/number/bool,
+    # so ONLY the object case errored — the wrong-shape case was caught
+    # downstream by accident, not by the guard. Measured applying unguarded.
+    scalarshape) json='{"format_version":"1.2","resource_changes":"oops-this-should-be-an-array"}' ;;
+    # ELEMENT-level malformations. The container check passes and each of these
+    # made `(.change.actions // [])` read as "no actions" — an element the
+    # script could not read, counted as harmless. Measured on the real script:
+    # `nullactions` APPLIED with confirmDestroy:false, printing the destroy
+    # nowhere. The destroy is the SECOND element in each, so a guard that only
+    # inspected the first would still pass them.
+    # EVERY OTHER ELEMENT IS A READABLE CREATE, so the unreadable one is the
+    # only thing that could be a destroy. A first draft put a readable destroy
+    # alongside, and those fixtures refused for the WRONG REASON — the gate
+    # fired on the element it COULD read, proving nothing about the one it
+    # could not. The hazard is precisely "the element I cannot parse might be
+    # the destroy", so the fixture has to make that the only possibility.
+    nullactions) json='{"format_version":"1.2","resource_changes":[{"address":"module.network.vnet","change":{"actions":["create"]}},{"address":"module.aks.azurerm_kubernetes_cluster.this","change":{"actions":null}}]}' ;;
+    noactions)   json='{"format_version":"1.2","resource_changes":[{"address":"module.network.vnet","change":{"actions":["create"]}},{"address":"module.aks.azurerm_kubernetes_cluster.this","change":{}}]}' ;;
+    numactions)  json='{"format_version":"1.2","resource_changes":[{"address":"module.network.vnet","change":{"actions":["create"]}},{"address":"module.aks.azurerm_kubernetes_cluster.this","change":{"actions":99}}]}' ;;
+    nonobject)   json='{"format_version":"1.2","resource_changes":[{"address":"module.network.vnet","change":{"actions":["create"]}},42]}' ;;
+  esac
+
+  if [ "$iac" != "none" ]; then
+    {
+      printf '#!/bin/bash\n'
+      printf 'printf "%%s | %%s | %%s\\n" "$PWD" "${0##*/}" "$*" >> %s\n' "$CALLS"
+      printf 'printf "%%s | %%s | %%s\\n" "$PWD" "${0##*/}" "$*" >> %s\n' "$ALL_CALLS"
+      printf 'case "$1" in\n'
+      if [ "$showmode" = "twodocsilent" ]; then
+        # TWO documents where the SECOND is malformed in a way the extraction
+        # silently swallows (`.resource_changes[]?` on a string emits nothing).
+        # The shape guard only inspects the FIRST, so without the
+        # single-document requirement this applies having inspected half its
+        # input — the `twodoc` fixture could not show that, because there the
+        # destroy in doc 2 was still found and gated.
+        printf '  show) echo %s; echo %s ;;\n' \
+          "'{\"format_version\":\"1.2\",\"resource_changes\":[]}'" \
+          "'{\"format_version\":\"1.2\",\"resource_changes\":\"oops\"}'"
+      elif [ "$showmode" = "twodoc" ]; then
+        # TWO JSON documents on stdout. `jq -e` takes its status from the LAST,
+        # so the shape guard passes — and the destroy COUNT is then computed
+        # across both and comes back as "0\n1", which is not a number. Before
+        # the numeric check, `[ "$x" -gt 0 ]` errored, bash read that as false,
+        # and a REPLACE applied ungated with the count query having SEEN it.
+        printf '  show) echo %s; echo %s ;;\n' \
+          "'{\"format_version\":\"1.2\",\"resource_changes\":[]}'" \
+          "'{\"format_version\":\"1.2\",\"resource_changes\":[{\"address\":\"module.aks.c\",\"change\":{\"actions\":[\"delete\",\"create\"]}}]}'"
+      elif [ "$showmode" = "showrcdoc" ]; then
+        # Non-zero rc WITH a valid, changes-free document on stdout. This is
+        # what makes the SHOW_RC guard load-bearing: with `showrc` (which
+        # prints nothing) the downstream jq guard refuses anyway, so removing
+        # the rc check changed no outcome and read as an equivalent mutant.
+        # Here the document parses and lists no destroys, so without the rc
+        # check the run sails through to apply.
+        printf '  show) echo "Error: partial read" >&2\n'
+        printf '    echo %s; exit 1 ;;\n' "'{\"format_version\":\"1.2\",\"resource_changes\":[]}'"
+      elif [ "$showmode" = "showrc" ]; then
+        # `show` failing outright. `applyrc` only ever controlled `apply`, so
+        # the SHOW_RC guard had no fixture: a show that printed a changes-free
+        # document and exited non-zero would have applied.
+        printf '  show) echo "Error: could not read the plan" >&2; exit 1 ;;\n'
+      elif [ "$showmode" = "noise" ]; then
+        # terraform writes warnings to stderr routinely; folding them into the
+        # document with 2>&1 is what made the JSON unparsable.
+        printf '  show) echo "Warning: provider version constraint" >&2\n'
+        printf '    cat <<%s\n%s\n%s\n  ;;\n' "'JSONEOF'" "$json" "JSONEOF"
+      else
+        printf '  show) cat <<%s\n%s\n%s\n  ;;\n' "'JSONEOF'" "$json" "JSONEOF"
+      fi
+      printf '  apply)\n'
+      if [ "$applyrc" = "1" ]; then
+        printf '    echo "Error: apply failed partway" >&2\n'
+        printf '    exit 1 ;;\n'
+      else
+        printf '    echo "Apply complete! Resources: 1 added, 0 changed, 0 destroyed."\n'
+        printf '    exit 0 ;;\n'
+      fi
+      printf '  *) exit 0 ;;\n'
+      printf 'esac\n'
+    } > "$d/$iac"
+    chmod +x "$d/$iac"
+  fi
+}
+
+run_up() {  # run_up <projdir> <stubdir> [env...] -> OUT, RC   (stdin: /dev/null)
+  local proj="$1" stub="$2"; shift 2
+  OUT="$(cd "$proj" && env -i PATH="$stub" HOME="$WORK" "$@" \
+        /bin/bash scripts/up.sh </dev/null 2>&1)"
+  RC=$?
+}
+
+SCRIPT_BIN="$(command -v script 2>/dev/null)"
+run_up_tty() {  # run_up_tty <projdir> <stubdir> <keystrokes> -> OUT, RC
+  # `script` is SYMLINKED INTO THE STUB DIR rather than reached by putting its
+  # directory on PATH. The first version did the latter, which handed these
+  # cases the whole of /usr/bin — including a REAL terraform — so a pty case
+  # could have passed using the real binary instead of the stub, and the two
+  # failure modes are indistinguishable from the outside. The stub PATH has to
+  # stay closed for the same reason it exists.
+  local proj="$1" stub="$2" keys="$3"
+  ln -sf "$SCRIPT_BIN" "$stub/script"
+  printf '%s' "$keys" > "$WORK/tty_in.$$"
+  OUT="$(cd "$proj" && env -i PATH="$stub" HOME="$WORK" \
+        "$stub/script" -qec "/bin/bash scripts/up.sh" /dev/null \
+        < "$WORK/tty_in.$$" 2>&1)"
+  RC=$?
+  rm -f "$WORK/tty_in.$$"
+}
+
+# =============================================================================
+# CASES: 1-27 — the case set this file declares. check_refs.py asserts that the
+# banners it finds EQUAL this set, so a `# CASE n —` the author did not intend
+# is a LOUD mismatch rather than a silently-minted extra definition. Scoped
+# honestly: that holds for files the checker SCANS (tests/*.sh, scripts/*.sh)
+# and for declarations, honoured only for files on its DECLARING_SUITES
+# allowlist. Update it when you add or remove a case.
+
+# CASE 1 — no saved plan => refuse. `up` applies what `plan` showed; with no
+# plan file there is nothing that was ever reviewed.
+# =============================================================================
+P="$WORK/p1"; scratch_project "$P" yes false false no
+make_stubs "$WORK/bin1" terraform create
+run_up "$P" "$WORK/bin1"
+check "no saved plan => the task FAILS" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+has "$OUT" "task plan" && check "it names 'task plan' as the remedy" 0 \
+                       || check "it names 'task plan' as the remedy" 1
+file_has "$WORK/calls.log" "apply" \
+  && check "no saved plan => apply is NOT invoked" 1 \
+  || check "no saved plan => apply is NOT invoked" 0
+
+# CASE 2 — U7: humanInteraction:false applies the saved plan non-interactively.
+# =============================================================================
+P="$WORK/p2"; scratch_project "$P" yes false false
+make_stubs "$WORK/bin2" terraform create
+run_up "$P" "$WORK/bin2"
+check "humanInteraction:false => the apply SUCCEEDS" \
+  "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
+has "$OUT" "Apply complete!" \
+  && check "terraform's apply output reaches the operator" 0 \
+  || check "terraform's apply output reaches the operator" 1
+
+# CASE 3 — it applies the SAVED PLAN FILE, by name. Applying without the plan
+# file would re-resolve the configuration and could apply something the
+# operator never saw — the whole point of M-06 saving it.
+# =============================================================================
+file_has "$WORK/calls.log" "apply" \
+  && check "apply is invoked" 0 || check "apply is invoked" 1
+# SCOPED TO THE APPLY LINE. `file_has "tfplan"` was satisfied by the
+# `show -json tfplan` call logged moments earlier, so dropping the plan file
+# from the apply invocation left this green — the assertion was true of the
+# log and false of the thing it names.
+file_has "$WORK/calls.log" "| terraform | apply -input=false tfplan" \
+  && check "apply is given the SAVED PLAN file (scoped to the apply call)" 0 \
+  || check "apply is given the SAVED PLAN file (scoped to the apply call)" 1
+# THE ANNOUNCED COMMAND MUST BE THE COMMAND. The script echoes what it is about
+# to run, and that echo drifted from the real invocation (it omitted
+# -input=false) with nothing to notice — a comment-grade claim printed to the
+# operator, which CLAUDE.md holds to the same standard as code.
+has "$OUT" "up: terraform apply -input=false tfplan" \
+  && check "the announced command matches the one actually run" 0 \
+  || check "the announced command matches the one actually run" 1
+
+# CASE 4 — U8's headline: humanInteraction:false AND confirmDestroy:false with
+# a destroy in the plan must FAIL FAST, not nuke silently.
+# =============================================================================
+P="$WORK/p4"; scratch_project "$P" yes false false
+make_stubs "$WORK/bin4" terraform delete
+run_up "$P" "$WORK/bin4"
+check "CI + destroy + confirmDestroy:false => FAILS FAST (U8)" \
+  "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+file_has "$WORK/calls.log" "apply" \
+  && check "U8 refusal => apply is NOT invoked" 1 \
+  || check "U8 refusal => apply is NOT invoked" 0
+
+# CASE 5 — and it names what it refused to destroy, and the setting that would
+# allow it. A refusal the operator cannot act on is a dead end.
+# =============================================================================
+has "$OUT" "module.bastion.azurerm_bastion_host.this" \
+  && check "the U8 refusal names the address it would have destroyed" 0 \
+  || check "the U8 refusal names the address it would have destroyed" 1
+# THE REMEDY SENTENCE, not the word. `has "$OUT" "confirmDestroy"` was
+# satisfied by the routine `up: execution.humanInteraction=... confirmDestroy=...`
+# echo that prints on EVERY run, so deleting both remedy lines from the
+# refusals left the suite fully green.
+has "$OUT" "set execution.confirmDestroy: true" \
+  && check "the U8 refusal tells the operator how to permit it" 0 \
+  || check "the U8 refusal tells the operator how to permit it" 1
+
+# CASE 6 — confirmDestroy:true is the documented way through, and it works
+# without a terminal (that is what makes it usable in CI).
+# =============================================================================
+P="$WORK/p6"; scratch_project "$P" yes false true
+make_stubs "$WORK/bin6" terraform delete
+run_up "$P" "$WORK/bin6"
+check "CI + destroy + confirmDestroy:true => applies" \
+  "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
+file_has "$WORK/calls.log" "apply" \
+  && check "confirmDestroy:true reaches apply" 0 \
+  || check "confirmDestroy:true reaches apply" 1
+
+# CASE 7 — a REPLACE is a destroy. `["delete","create"]` is how terraform
+# encodes it, and reading only for a lone "delete" would let a cluster be
+# destroyed and rebuilt with no gate at all — DL-6 makes this the egress
+# toggle's actual behaviour, so it is not hypothetical.
+# =============================================================================
+P="$WORK/p7"; scratch_project "$P" yes false false
+make_stubs "$WORK/bin7" terraform replace
+run_up "$P" "$WORK/bin7"
+check "a REPLACE counts as a destroy for U8" \
+  "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+file_has "$WORK/calls.log" "apply" \
+  && check "a REPLACE refusal => apply is NOT invoked" 1 \
+  || check "a REPLACE refusal => apply is NOT invoked" 0
+
+# CASE 8 — but an UPDATE is not. A guard that refused every change would pass
+# CASES 4 and 7 while making the task useless, so the negative direction is
+# asserted too.
+# =============================================================================
+P="$WORK/p8"; scratch_project "$P" yes false false
+make_stubs "$WORK/bin8" terraform update
+run_up "$P" "$WORK/bin8"
+check "an UPDATE-only plan is NOT treated as a destroy" \
+  "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
+
+# CASE 8 (continued) — and `forget` is not a destroy either. This is the
+# NEGATIVE direction of the action classifier, one axis over from the address
+# rule's over-refusal direction: a gate that refused every action would pass
+# every positive case here. `update` covers it for a change that alters a
+# resource; `forget` covers it for one that leaves infrastructure untouched
+# while removing it from state.
+P="$WORK/p8f"; scratch_project "$P" yes false false
+make_stubs "$WORK/bin8f" terraform forget
+run_up "$P" "$WORK/bin8f"
+check "a FORGET (retain path, O-03) is NOT treated as a destroy" \
+  "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
+file_has "$WORK/calls.log" "| terraform | apply -input=false" \
+  && check "a forget-only plan reaches apply" 0 \
+  || check "a forget-only plan reaches apply" 1
+
+# CASE 9 — U1 without a terminal. humanInteraction:true means "ask", and with
+# no tty there is nobody to ask: refuse rather than block a pipeline until it
+# times out, and name the setting that makes it non-interactive.
+# =============================================================================
+P="$WORK/p9"; scratch_project "$P" yes true false
+make_stubs "$WORK/bin9" terraform create
+run_up "$P" "$WORK/bin9"
+check "humanInteraction:true with no tty => FAILS (does not hang)" \
+  "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+# THE REFUSAL'S OWN WORDING. `has "humanInteraction"` was satisfied by the
+# routine `up: execution.humanInteraction=...` echo, so deleting the entire
+# no-tty guard left this green: the run still failed, at the prompt on EOF,
+# for a different reason than the one asserted.
+has "$OUT" "nobody to" \
+  && check "the no-tty refusal explains there is nobody to ask" 0 \
+  || check "the no-tty refusal explains there is nobody to ask" 1
+has "$OUT" "humanInteraction: false" \
+  && check "the no-tty refusal names the CI setting to use" 0 \
+  || check "the no-tty refusal names the CI setting to use" 1
+file_has "$WORK/calls.log" "apply" \
+  && check "the no-tty refusal => apply is NOT invoked" 1 \
+  || check "the no-tty refusal => apply is NOT invoked" 0
+
+# CASE 10 — U1's happy path, over a REAL pty: approval applies.
+# =============================================================================
+if [ -z "$SCRIPT_BIN" ]; then
+  skip_check "interactive approval applies (no script(1) for a pty)"
+  skip_check "interactive approval reaches apply (no script(1) for a pty)"
+else
+  P="$WORK/p10"; scratch_project "$P" yes true false
+  make_stubs "$WORK/bin10" terraform create
+  run_up_tty "$P" "$WORK/bin10" "yes
+"
+  check "interactive 'yes' => applies" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
+  file_has "$WORK/calls.log" "apply" \
+    && check "interactive 'yes' reaches apply" 0 \
+    || check "interactive 'yes' reaches apply" 1
+fi
+
+# CASE 11 — and rejection aborts without applying. PRD §10 U6: "Default on
+# rejection is abort".
+# =============================================================================
+if [ -z "$SCRIPT_BIN" ]; then
+  skip_check "interactive rejection aborts (no script(1) for a pty)"
+  skip_check "interactive rejection does not apply (no script(1) for a pty)"
+else
+  P="$WORK/p11"; scratch_project "$P" yes true false
+  make_stubs "$WORK/bin11" terraform create
+  run_up_tty "$P" "$WORK/bin11" "no
+"
+  check "interactive 'no' => does NOT succeed" \
+    "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+  file_has "$WORK/calls.log" "apply" \
+    && check "interactive 'no' => apply is NOT invoked" 1 \
+    || check "interactive 'no' => apply is NOT invoked" 0
+fi
+
+# CASE 12 — U8's interactive half: a destroy with confirmDestroy:false and a
+# terminal demands the ADDRESS be re-typed. Typing it correctly proceeds.
+# =============================================================================
+if [ -z "$SCRIPT_BIN" ]; then
+  skip_check "elevated destroy confirm accepts the address (no pty)"
+  skip_check "elevated destroy confirm reaches apply (no pty)"
+else
+  P="$WORK/p12"; scratch_project "$P" yes true false
+  make_stubs "$WORK/bin12" terraform delete
+  run_up_tty "$P" "$WORK/bin12" "module.bastion.azurerm_bastion_host.this
+yes
+"
+  check "re-typing the address => the destroy proceeds" \
+    "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
+  file_has "$WORK/calls.log" "apply" \
+    && check "the elevated confirm reaches apply" 0 \
+    || check "the elevated confirm reaches apply" 1
+fi
+
+# CASE 13 — and the WRONG address aborts. This is the assertion that makes the
+# elevated confirm real: a prompt that accepts anything is theatre.
+# =============================================================================
+if [ -z "$SCRIPT_BIN" ]; then
+  skip_check "a wrong address aborts the destroy (no pty)"
+  skip_check "a wrong address does not apply (no pty)"
+else
+  P="$WORK/p13"; scratch_project "$P" yes true false
+  make_stubs "$WORK/bin13" terraform delete
+  run_up_tty "$P" "$WORK/bin13" "module.network.something.else
+"
+  check "a WRONG re-typed address => aborts" \
+    "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+  # WHICH abort. Making the comparison always-true left this case green,
+  # because the run then fell through to the approval prompt and aborted there
+  # on EOF — a pass for the wrong reason, and the mismatch check untested.
+  has "$OUT" "does not match" \
+    && check "it aborts at the ADDRESS MISMATCH, not later" 0 \
+    || check "it aborts at the ADDRESS MISMATCH, not later" 1
+  file_has "$WORK/calls.log" "apply" \
+    && check "a WRONG re-typed address => apply is NOT invoked" 1 \
+    || check "a WRONG re-typed address => apply is NOT invoked" 0
+fi
+
+# CASE 14 — U6 delegation: when scripts/approve.sh exists (O-04) it runs, and
+# its refusal aborts. O-04 is Backlog, so this asserts the SEAM, not O-04.
+# =============================================================================
+P="$WORK/p14"; scratch_project "$P" yes true false
+make_stubs "$WORK/bin14" terraform create
+printf '#!/bin/bash\necho "approve.sh ran"\nexit 1\n' > "$P/scripts/approve.sh"
+chmod +x "$P/scripts/approve.sh"
+run_up "$P" "$WORK/bin14"
+has "$OUT" "approve.sh ran" \
+  && check "scripts/approve.sh is invoked when present (U6 seam)" 0 \
+  || check "scripts/approve.sh is invoked when present (U6 seam)" 1
+check "approve.sh refusal => the task FAILS" \
+  "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+file_has "$WORK/calls.log" "apply" \
+  && check "approve.sh refusal => apply is NOT invoked" 1 \
+  || check "approve.sh refusal => apply is NOT invoked" 0
+
+# CASE 14 (continued) — the ACCEPT direction. Only refusal was asserted, so a
+# mutation that aborted after delegating regardless of the answer was invisible.
+P="$WORK/p14b"; scratch_project "$P" yes true false
+make_stubs "$WORK/bin14b" terraform create
+printf '#!/bin/bash\necho "approve.sh approved"\nexit 0\n' > "$P/scripts/approve.sh"
+chmod +x "$P/scripts/approve.sh"
+run_up "$P" "$WORK/bin14b"
+check "approve.sh ACCEPTING => the apply proceeds" \
+  "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
+file_has "$WORK/calls.log" "| terraform | apply -input=false" \
+  && check "approve.sh acceptance reaches apply" 0 \
+  || check "approve.sh acceptance reaches apply" 1
+
+# CASE 15 — the plan is CONSUMED. Leaving it on disk invites a second `task up`
+# applying a plan that no longer matches state.
+# =============================================================================
+P="$WORK/p15"; scratch_project "$P" yes false false
+make_stubs "$WORK/bin15" terraform create
+run_up "$P" "$WORK/bin15"
+[ ! -f "$P/tfplan" ] \
+  && check "a successful apply CONSUMES the plan file" 0 \
+  || check "a successful apply CONSUMES the plan file" 1
+
+# CASE 16 — and a FAILED apply consumes it too: state may have changed partway,
+# so that plan is stale and must never be re-applied.
+# =============================================================================
+P="$WORK/p16"; scratch_project "$P" yes false false
+make_stubs "$WORK/bin16" terraform create 1
+run_up "$P" "$WORK/bin16"
+# BOUND immediately. CASE 17 asserts against this run, and inserting any case
+# between the two makes it silently assert against the WRONG run's output —
+# which is exactly what happened when the read-only case below was added. The
+# identical defect bit M-06's CASE 12; a case that depends on nothing being
+# inserted above it is a case waiting to break.
+APPLY_ERR_OUT="$OUT"
+check "a failed apply => the task FAILS" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+[ ! -f "$P/tfplan" ] \
+  && check "a FAILED apply also consumes the plan file" 0 \
+  || check "a FAILED apply also consumes the plan file" 1
+
+# CASE 16 (continued) — consume_plan VERIFIES. The script claims the same
+# discipline M-06 arrived at after printing an unverified claim, and that claim
+# was itself unasserted: mutating the check away left the suite green. Made
+# unremovable by taking write permission off the directory, restored at once.
+P_RO="$WORK/p16ro"; scratch_project "$P_RO" yes false false
+make_stubs "$WORK/bin16ro" terraform create
+chmod 555 "$P_RO"
+run_up "$P_RO" "$WORK/bin16ro"
+chmod 755 "$P_RO"
+if [ -f "$P_RO/tfplan" ]; then
+  has "$OUT" "could not remove the applied plan" \
+    && check "an unremovable applied plan is REPORTED, not claimed consumed" 0 \
+    || check "an unremovable applied plan is REPORTED, not claimed consumed" 1
+else
+  skip_check "unremovable applied plan (this user can delete it anyway)"
+fi
+
+# CASE 17 — terraform's own error is surfaced, not hidden behind a summary.
+# =============================================================================
+has "$APPLY_ERR_OUT" "apply failed partway" \
+  && check "terraform's apply error reaches the operator" 0 \
+  || check "terraform's apply error reaches the operator" 1
+
+# CASE 18 — the same three preconditions as M-06, for the same reasons: a
+# relayed terraform message names neither this repo's tasks nor the path typed.
+# All THREE are asserted; the comment said "three" while covering two, and the
+# missing one (the input file) is the one an operator is most likely to hit by
+# typing a path that does not exist.
+# =============================================================================
+P="$WORK/p18a"; scratch_project "$P" no false false
+make_stubs "$WORK/bin18a" terraform create
+run_up "$P" "$WORK/bin18a"
+check "no .terraform => fails" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+has "$OUT" "task install" && check "it names 'task install'" 0 \
+                          || check "it names 'task install'" 1
+P="$WORK/p18b"; scratch_project "$P" providers false false
+make_stubs "$WORK/bin18b" terraform create
+run_up "$P" "$WORK/bin18b"
+check "no backend => fails" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+has "$OUT" "task init" && check "it names 'task init'" 0 \
+                       || check "it names 'task init'" 1
+
+P="$WORK/p18c"; scratch_project "$P" yes false false
+rm -f "$P/inputs/input.example.yaml"
+make_stubs "$WORK/bin18c" terraform create
+run_up "$P" "$WORK/bin18c"
+check "a missing input file fails" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+has "$OUT" "does not exist" \
+  && check "the missing-input failure names the file" 0 \
+  || check "the missing-input failure names the file" 1
+file_has "$WORK/calls.log" "apply" \
+  && check "a missing input file does NOT apply" 1 \
+  || check "a missing input file does NOT apply" 0
+
+# CASE 19 — positional arguments are refused rather than silently dropped, the
+# same defect M-06's review found reaching all the way through the Taskfile.
+# =============================================================================
+P="$WORK/p19"; scratch_project "$P" yes false false
+make_stubs "$WORK/bin19" terraform create
+OUT="$(cd "$P" && env -i PATH="$WORK/bin19" HOME="$WORK" \
+      /bin/bash scripts/up.sh -target=module.network </dev/null 2>&1)"
+RC=$?
+check "a positional argument is refused" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+file_has "$WORK/calls.log" "apply" \
+  && check "a refused invocation does NOT apply" 1 \
+  || check "a refused invocation does NOT apply" 0
+
+# CASE 20 — OpenTofu compatibility (hard rule), and no binary at all fails.
+# =============================================================================
+P="$WORK/p20"; scratch_project "$P" yes false false
+make_stubs "$WORK/bin20" none create
+run_up "$P" "$WORK/bin20"
+check "no terraform and no tofu => fails" \
+  "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+P="$WORK/p20b"; scratch_project "$P" yes false false
+make_stubs "$WORK/bin20b" tofu create
+run_up "$P" "$WORK/bin20b"
+check "tofu alone is sufficient" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
+file_has "$WORK/calls.log" "| tofu | apply" \
+  && check "the apply actually ran under tofu" 0 \
+  || check "the apply actually ran under tofu" 1
+
+# CASE 22 — U8 fail-fast is about humanInteraction:false, NOT about the
+# absence of a terminal. With a tty attached, humanInteraction:false and
+# confirmDestroy:false must STILL fail fast rather than fall through to the
+# elevated prompt: PRD U8 ties the fast failure to the setting, and the CI
+# machine that has a tty is exactly where a silent nuke would hurt.
+# =============================================================================
+if [ -z "$SCRIPT_BIN" ]; then
+  skip_check "CI-mode destroy fails fast even WITH a tty (no pty available)"
+  skip_check "CI-mode destroy with a tty does not prompt (no pty available)"
+  skip_check "CI-mode destroy with a tty does not apply (no pty available)"
+else
+  P="$WORK/p22"; scratch_project "$P" yes false false
+  make_stubs "$WORK/bin22" terraform delete
+  run_up_tty "$P" "$WORK/bin22" "module.bastion.azurerm_bastion_host.this
+yes
+"
+  check "humanInteraction:false + destroy + tty => STILL fails fast (U8)" \
+    "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+  has "$OUT" "re-type" \
+    && check "it does NOT offer the elevated prompt in CI mode" 1 \
+    || check "it does NOT offer the elevated prompt in CI mode" 0
+  file_has "$WORK/calls.log" "apply" \
+    && check "CI-mode destroy with a tty does NOT apply" 1 \
+    || check "CI-mode destroy with a tty does NOT apply" 0
+fi
+
+# CASE 23 — THE DEFAULTS, which every other fixture hid by writing both keys.
+# A missing key must resolve to the SAFE value: humanInteraction true (ask),
+# confirmDestroy false (refuse). Flipping either default in the script changed
+# nothing the suite could see until this case existed.
+# =============================================================================
+P="$WORK/p23a"; scratch_project "$P" yes omit omit
+make_stubs "$WORK/bin23a" terraform create
+run_up "$P" "$WORK/bin23a"
+check "humanInteraction ABSENT defaults to true (asks, so no-tty fails)" \
+  "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+has "$OUT" "nobody to" \
+  && check "the absent-key default really took the ASK path" 0 \
+  || check "the absent-key default really took the ASK path" 1
+file_has "$WORK/calls.log" "apply" \
+  && check "an absent humanInteraction does NOT apply unattended" 1 \
+  || check "an absent humanInteraction does NOT apply unattended" 0
+
+P="$WORK/p23b"; scratch_project "$P" yes false omit
+make_stubs "$WORK/bin23b" terraform delete
+run_up "$P" "$WORK/bin23b"
+check "confirmDestroy ABSENT defaults to false (destroy refused)" \
+  "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+has "$OUT" "set execution.confirmDestroy: true" \
+  && check "the absent-key refusal tells the operator how to permit it" 0 \
+  || check "the absent-key refusal tells the operator how to permit it" 1
+file_has "$WORK/calls.log" "apply" \
+  && check "an absent confirmDestroy does NOT permit a destroy" 1 \
+  || check "an absent confirmDestroy does NOT permit a destroy" 0
+
+# CASE 25 — FAIL CLOSED. "I could not determine what this plan destroys" must
+# not be treated as "it destroys nothing". These are the routes MEASURED to
+# refuse — not a claim that they are all of them: an earlier version of this
+# comment said "every way the read can go wrong", and review then found one
+# that still applied unguarded (a SCALAR resource_changes, added here since).
+# All run with humanInteraction:false, confirmDestroy:false and a plan
+# REPLACING the AKS cluster; before the fixes each of them APPLIED.
+# =============================================================================
+for mode in noise junk badshape scalarshape nullchanges nulldoc wrongdoc nullactions noactions numactions nonobject showrc showrcdoc twodoc twodocsilent; do
+  P="$WORK/p25$mode"; scratch_project "$P" yes false false
+  make_stubs "$WORK/bin25$mode" terraform replace 0 "$mode"
+  run_up "$P" "$WORK/bin25$mode"
+  # NOTE on `noise`: with stderr no longer captured that fixture yields clean
+  # JSON, so it refuses because the plan is a REPLACE — it duplicates CASE 7
+  # rather than exercising fail-closed. It is NOT a regression guard against
+  # re-adding `2>&1` either: measured, that mutation leaves both of these
+  # assertions green. An earlier version of this comment claimed it was, which
+  # would have let someone delete the case that actually guards it. The case
+  # that separates the two is the create-only run below.
+  check "show-json '$mode' => the U8 verdict is still REFUSE" \
+    "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+  file_has "$WORK/calls.log" "apply" \
+    && check "show-json '$mode' => does NOT apply" 1 \
+    || check "show-json '$mode' => does NOT apply" 0
+done
+P="$WORK/p25jq"; scratch_project "$P" yes false false
+make_stubs "$WORK/bin25jq" terraform replace 0 clean jq
+run_up "$P" "$WORK/bin25jq"
+check "jq absent => refuses (fails closed)" \
+  "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+has "$OUT" "jq is not on PATH" \
+  && check "the jq-absent refusal says so plainly" 0 \
+  || check "the jq-absent refusal says so plainly" 1
+file_has "$WORK/calls.log" "apply" \
+  && check "jq absent => does NOT apply" 1 \
+  || check "jq absent => does NOT apply" 0
+
+# CASE 25 (continued) — A ZERO-RESOURCE PLAN IS LEGITIMATE AND MUST APPLY.
+# terraform omits `resource_changes` entirely when there are no changes, and
+# `scripts/plan.sh` tells the operator exactly that ("an empty plan; applying
+# it is a no-op"). Requiring the key made `up` refuse a plan `plan` had just
+# blessed, with a remedy that reproduces the same document — the over-correction
+# that fixing the fail-open introduced. Reachable whenever config and state
+# hold zero resources (every level `lifecycle.create:false`, or after
+# `decommission`), and it would hard-fail PRD §13's `task up output` job there.
+P="$WORK/p25nk"; scratch_project "$P" yes false false
+make_stubs "$WORK/bin25nk" terraform create 0 nokeys
+run_up "$P" "$WORK/bin25nk"
+check "a zero-resource plan (resource_changes ABSENT) APPLIES" \
+  "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
+file_has "$WORK/calls.log" "| terraform | apply -input=false" \
+  && check "a zero-resource plan reaches apply" 0 \
+  || check "a zero-resource plan reaches apply" 1
+
+# CASE 25 (continued) — and stderr noise must NOT break a legitimate run.
+# Folding stderr into the JSON also fails closed, so every refusal case above
+# passes under that mutation too; what separates the two is the CREATE-only
+# plan, which must still APPLY while terraform is warning on stderr. Provider
+# warnings are routine, so the folded version would make `task up` unusable.
+P="$WORK/p25ok"; scratch_project "$P" yes false false
+make_stubs "$WORK/bin25ok" terraform create 0 noise
+run_up "$P" "$WORK/bin25ok"
+check "stderr noise + a CREATE-only plan still APPLIES" \
+  "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
+file_has "$WORK/calls.log" "| terraform | apply -input=false" \
+  && check "stderr noise does not block a legitimate apply" 0 \
+  || check "stderr noise does not block a legitimate apply" 1
+has "$OUT" "Warning: provider version constraint" \
+  && check "the warning still reaches the operator" 0 \
+  || check "the warning still reaches the operator" 1
+
+# CASE 25 (continued) — yq withheld. Without it `read_flag` silently returns
+# the DEFAULTS, so a CI box whose input.yaml says humanInteraction:false would
+# be told to "set execution.humanInteraction: false for CI" — advice it has
+# already taken. Fail-CLOSED (the defaults are the safe values), so this is
+# about the operator being able to act on the message, not about safety.
+P="$WORK/p25yq"; scratch_project "$P" yes false false
+make_stubs "$WORK/bin25yq" terraform create 0 clean yq
+run_up "$P" "$WORK/bin25yq"
+check "yq absent => refuses rather than silently using defaults" \
+  "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+has "$OUT" "yq is not on PATH" \
+  && check "the yq-absent refusal says so plainly" 0 \
+  || check "the yq-absent refusal says so plainly" 1
+file_has "$WORK/calls.log" "apply" \
+  && check "yq absent => does NOT apply" 1 \
+  || check "yq absent => does NOT apply" 0
+
+# CASE 26 — a REALISTIC multi-change plan, with the destroys NOT first. Every
+# other fixture holds a single change, so narrowing `.resource_changes[]?` to
+# `[0]?` left the suite green while gating only the first change of a real plan.
+# =============================================================================
+P="$WORK/p26"; scratch_project "$P" yes false false
+make_stubs "$WORK/bin26" terraform mixed
+run_up "$P" "$WORK/bin26"
+check "a multi-change plan with a later destroy is REFUSED" \
+  "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+has "$OUT" "module.bastion.azurerm_bastion_host.this" \
+  && check "the delete (3rd change) is listed" 0 \
+  || check "the delete (3rd change) is listed" 1
+has "$OUT" "module.aks.azurerm_kubernetes_cluster.this" \
+  && check "the replace (4th change) is ALSO listed" 0 \
+  || check "the replace (4th change) is ALSO listed" 1
+has "$OUT" "module.network.azurerm_virtual_network.vnet" \
+  && check "a pure CREATE is not listed as a destroy" 1 \
+  || check "a pure CREATE is not listed as a destroy" 0
+# create_before_destroy encodes the actions the OTHER way round, and a deposed
+# entry is a real destroy too. The script's comment claimed both were covered;
+# they were covered by jq semantics but by no fixture, so the claim was
+# reasoned rather than derived. Now derived.
+has "$OUT" "module.egress.azurerm_firewall.this" \
+  && check "[\"create\",\"delete\"] (create_before_destroy) is caught" 0 \
+  || check "[\"create\",\"delete\"] (create_before_destroy) is caught" 1
+# A REGRESSION GUARD, not a discriminating fixture, and labelled as such: its
+# `actions` is `["delete"]`, identical to the bastion entry, and the script
+# never reads `.deposed` — so no mutation can fail this without also failing
+# that one. What is derived here is that a deposed entry is PRESENT and
+# handled, not that this assertion could catch something alone.
+has "$OUT" "module.identity.azurerm_user_assigned_identity.kubelet" \
+  && check "a DEPOSED destroy is listed (regression guard, not discriminating)" 0 \
+  || check "a DEPOSED destroy is listed (regression guard, not discriminating)" 1
+file_has "$WORK/calls.log" "apply" \
+  && check "a multi-change destroy plan does NOT apply" 1 \
+  || check "a multi-change destroy plan does NOT apply" 0
+
+# CASE 26 (continued) — an address containing a SPACE must be listed WHOLE.
+# Unquoted, the listing split it across two lines, misreporting what was about
+# to be destroyed and mangling the very string the operator is asked to
+# re-type in the elevated confirmation.
+# CASE 26 (continued) — destroys the gate can COUNT but cannot NAME must still
+# be refused. The count and the address text disagree only here, and the gate
+# has to follow the count.
+# confirmDestroy:TRUE, and that is the whole point of this loop. Run with
+# confirmDestroy:false — as an earlier version was — the U8 fail-fast refuses
+# every one of these regardless of the address, so ten of the fourteen
+# assertions could not discriminate the rule they exist to prove: narrowing the
+# rule back to "NUL and newline only" was INVISIBLE to the suite, because the
+# shapes were still refused, just for the wrong reason. On a real deployment
+# with confirmDestroy:true those CR/TAB/DEL addresses would have applied. (An
+# earlier version of this comment said they "APPLIED" in the suite; they did
+# not — they were refused by the fail-fast. The defect was the invisibility,
+# which is sufficient on its own and did not need overstating.)
+#
+# With confirmDestroy:true the destroy is permitted and the address rule is the
+# ONLY thing that can refuse. Seven of the nine shapes isolate a specific
+# clause; `noaddr` and `numaddr` are REGRESSION GUARDS, NOT DISCRIMINATING —
+# all three clauses cover them redundantly (`null|length` is 0 and
+# `42|explode` raises), so they fall only when the whole rule is removed.
+for shape in emptyaddr nladdr noaddr numaddr nuladdr nuladdr2 craddr tabaddr deladdr; do
+  P="$WORK/p26$shape"; scratch_project "$P" yes false true
+  make_stubs "$WORK/bin26$shape" terraform "$shape"
+  run_up "$P" "$WORK/bin26$shape"
+  check "an unusable address ($shape) is REFUSED even when destroys are permitted" \
+    "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+  file_has "$WORK/calls.log" "apply" \
+    && check "an unusable-address destroy ($shape) does NOT apply" 1 \
+    || check "an unusable-address destroy ($shape) does NOT apply" 0
+done
+
+# TWO CONTROLS for that loop, because one was not enough. A pure-ASCII address
+# catches only a rule that refuses EVERYTHING; the realistic over-correction is
+# one character (`. == 127` -> `. >= 127`), which refuses every NON-ASCII
+# address and passed the entire suite. The second control is what converts the
+# scope paragraph's claim "the rule provably cannot reject a legitimate
+# address" from asserted to derived.
+for ok_shape in delete utf8addr; do
+  P="$WORK/p26ok$ok_shape"; scratch_project "$P" yes false true
+  make_stubs "$WORK/bin26ok$ok_shape" terraform "$ok_shape"
+  run_up "$P" "$WORK/bin26ok$ok_shape"
+  check "a USABLE address ($ok_shape) with confirmDestroy:true still applies" \
+    "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
+  file_has "$WORK/calls.log" "apply" \
+    && check "the address rule does not refuse legitimate destroys ($ok_shape)" 0 \
+    || check "the address rule does not refuse legitimate destroys ($ok_shape)" 1
+done
+
+P="$WORK/p26ea"; scratch_project "$P" yes false false
+make_stubs "$WORK/bin26ea" terraform emptyaddr
+run_up "$P" "$WORK/bin26ea"
+check "deletes with EMPTY addresses are still gated (counted, not named)" \
+  "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+file_has "$WORK/calls.log" "apply" \
+  && check "empty-address deletes do NOT apply" 1 \
+  || check "empty-address deletes do NOT apply" 0
+
+# THE INTERACTIVE HALF. Round 6 closed the fail-open (the block being skipped)
+# but left this: with the addresses empty, FIRST_DESTROY is empty too, so
+# `[ "$TYPED" != "$FIRST_DESTROY" ]` is satisfied by a bare ENTER — turning the
+# confirmation this script documents as impossible-to-give-by-reflex into
+# exactly that. Measured before the fix: the header said "(2)", the listing
+# named none, ENTER confirmed, and apply ran.
+if [ -z "$SCRIPT_BIN" ]; then
+  skip_check "a bare ENTER cannot satisfy the elevated confirm (no pty)"
+  skip_check "an unnameable destroy does NOT apply interactively (no pty)"
+else
+  # BOTH interactive shapes: the empty address and the newline-prefixed one.
+  # The second is the round-8 bypass and is the sharper test — its listing
+  # looks entirely correct to the operator, so nothing on screen hints that
+  # the confirmation has become a reflex keystroke.
+  # The NUL shape interactively, with a REAL destroy alongside it. This is the
+  # sharpest of the family: the listing shows "(1)" and one correct-looking
+  # address while a second destroy has silently vanished from the count, and
+  # the re-type prompt is blank — so ENTER confirmed a destroy the operator was
+  # never shown. Measured before the control-character rule.
+  # FIRST_DESTROY is the FIRST line, and that is what the elevated confirm
+  # asks for. With one nameable destroy the distinction is invisible, so
+  # `FIRST_DESTROY="$DESTROYS"` (the whole list) survived every assertion.
+  # Two real destroys, typing the FIRST address, is the only shape that
+  # separates them — the same argument that put the `mixed` fixture in CASE 26
+  # for the non-interactive path.
+  P="$WORK/p26two"; scratch_project "$P" yes true false
+  make_stubs "$WORK/bin26two" terraform mixed
+  run_up_tty "$P" "$WORK/bin26two" "module.bastion.azurerm_bastion_host.this
+yes
+"
+  check "typing the FIRST of several destroy addresses confirms" \
+    "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
+  file_has "$WORK/calls.log" "apply" \
+    && check "the confirmed multi-destroy plan applies" 0 \
+    || check "the confirmed multi-destroy plan applies" 1
+
+  P="$WORK/p26nult"; scratch_project "$P" yes true false
+  make_stubs "$WORK/bin26nult" terraform nuladdr2
+  run_up_tty "$P" "$WORK/bin26nult" "
+yes
+"
+  check "a NUL-addressed destroy cannot be confirmed by ENTER" \
+    "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+  file_has "$WORK/calls.log" "apply" \
+    && check "a NUL-addressed destroy does NOT apply interactively" 1 \
+    || check "a NUL-addressed destroy does NOT apply interactively" 0
+
+  P="$WORK/p26nlt"; scratch_project "$P" yes true false
+  make_stubs "$WORK/bin26nlt" terraform nladdr
+  run_up_tty "$P" "$WORK/bin26nlt" "
+yes
+"
+  check "a NEWLINE-prefixed address cannot be confirmed by ENTER" \
+    "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+  file_has "$WORK/calls.log" "apply" \
+    && check "a newline-address destroy does NOT apply interactively" 1 \
+    || check "a newline-address destroy does NOT apply interactively" 0
+
+  P="$WORK/p26eat"; scratch_project "$P" yes true false
+  make_stubs "$WORK/bin26eat" terraform emptyaddr
+  # ENTER **then** `yes`: the second keystroke is what makes this
+  # discriminating. With only ENTER the run aborts at the NEXT prompt on EOF,
+  # so removing the guard changed no observable outcome and the mutation
+  # survived — the same masking that bit CASE 13 earlier in this item. Supply
+  # everything the bypass would need, then assert it still does not happen.
+  run_up_tty "$P" "$WORK/bin26eat" "
+yes
+"
+  check "a bare ENTER cannot satisfy the elevated confirm" \
+    "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+  file_has "$WORK/calls.log" "apply" \
+    && check "an unnameable destroy does NOT apply interactively" 1 \
+    || check "an unnameable destroy does NOT apply interactively" 0
+fi
+
+P="$WORK/p26sp"; scratch_project "$P" yes false false
+make_stubs "$WORK/bin26sp" terraform spaced
+run_up "$P" "$WORK/bin26sp"
+has "$OUT" 'module.access.azurerm_role_assignment.this["my key"]' \
+  && check "an address containing a space is listed WHOLE" 0 \
+  || check "an address containing a space is listed WHOLE" 1
+
+# CASE 27 — the destroy branch's OWN no-tty guard. An earlier version of this
+# comment said the downstream U1 guard also catches it "so removing it changes
+# nothing"; measurement contradicts that twice over. Removing it FAILS an
+# assertion (so it is not an equivalent mutant), and what stops the apply in
+# the mutant is not the U1 guard at all — this case creates scripts/approve.sh,
+# so the flow takes the delegation branch and never reaches that guard. What
+# stops it is `read -r TYPED` hitting EOF on /dev/null, which is an accident of
+# the fixture, not a gate. The guard is load-bearing on its own terms.
+# =============================================================================
+P="$WORK/p27"; scratch_project "$P" yes true false
+make_stubs "$WORK/bin27" terraform delete
+printf '#!/bin/bash\nexit 0\n' > "$P/scripts/approve.sh"
+chmod +x "$P/scripts/approve.sh"
+run_up "$P" "$WORK/bin27"
+check "destroy + humanInteraction:true + no tty => refuses even with approve.sh" \
+  "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+# Keyed on "nobody to ask (U8)", which only the DESTROY branch's message
+# carries. The earlier discriminator was the bare "nobody to ask", which
+# separated this from the U1 guard only because that message happens to
+# line-wrap between "nobody to" and "ask" — re-flowing an unrelated sentence
+# would have silently made this case non-discriminating.
+has "$OUT" "nobody to ask (U8)" \
+  && check "it is the DESTROY branch's no-tty guard that refuses" 0 \
+  || check "it is the DESTROY branch's no-tty guard that refuses" 1
+file_has "$WORK/calls.log" "apply" \
+  && check "that refusal does NOT apply" 1 \
+  || check "that refusal does NOT apply" 0
+
+# CASE 24 — THE TASK, not just the script. Every case above drives
+# scripts/up.sh directly, which is exactly how M-06 shipped a Taskfile that
+# silently ignored `INPUT=` and swallowed `-- -target=x`: go-task CLI arguments
+# set template VARIABLES, not environment variables, and `--` args are dropped
+# unless the body references {{.CLI_ARGS}}. Both halves are wiring the script
+# cannot test, and a review found them in M-06 rather than its suite.
+# =============================================================================
+TASK_BIN="$(command -v task 2>/dev/null)"
+if [ -z "$TASK_BIN" ]; then
+  skip_check "task up -- -target=x is refused (go-task not on PATH)"
+  skip_check "task up -- -target=x does not apply (go-task not on PATH)"
+  skip_check "task up with the DEFAULT input refuses the destroy (no go-task)"
+  skip_check "task up INPUT=<path> reads THAT file (no go-task)"
+  skip_check "task up INPUT=<path> reaches the apply (no go-task)"
+  skip_check "task up PLAN_OUT=<alt> succeeds (no go-task)"
+  skip_check "task up PLAN_OUT=<alt> reaches the apply (no go-task)"
+else
+  P="$WORK/p24"; scratch_project "$P" yes false false
+  cp "$SELF_DIR/Taskfile.yml" "$P/Taskfile.yml"
+  make_stubs "$WORK/bin24" terraform create
+  ln -sf "$TASK_BIN" "$WORK/bin24/task"
+  OUT="$(cd "$P" && env -i PATH="$WORK/bin24" HOME="$WORK" \
+        "$TASK_BIN" up -- -target=module.network </dev/null 2>&1)"
+  RC=$?
+  check "task up -- -target=x is REFUSED (not silently dropped)" \
+    "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+  file_has "$WORK/calls.log" "apply" \
+    && check "a refused task invocation does NOT apply" 1 \
+    || check "a refused task invocation does NOT apply" 0
+
+  # INPUT through the task, asserted by BEHAVIOUR rather than by inspecting
+  # the argv. For `up` this is a safety property, not a convenience one: the
+  # input file is where execution.confirmDestroy lives, so a task that
+  # silently read the DEFAULT input could permit a destroy the operator never
+  # authorised in the file they named. The two files differ only in
+  # confirmDestroy, and the plan destroys — so the default input must REFUSE
+  # and the named one must APPLY. Nothing weaker distinguishes them.
+  P="$WORK/p24c"; scratch_project "$P" yes false false
+  cp "$SELF_DIR/Taskfile.yml" "$P/Taskfile.yml"
+  # NO permissive.yaml here: this arm is the control showing the DEFAULT input
+  # refuses. Writing one made the pair read as though this arm chose between
+  # two files, when only p24d does.
+  make_stubs "$WORK/bin24c" terraform delete
+  ln -sf "$TASK_BIN" "$WORK/bin24c/task"
+  OUT="$(cd "$P" && env -i PATH="$WORK/bin24c" HOME="$WORK" \
+        "$TASK_BIN" up </dev/null 2>&1)"
+  RC=$?
+  check "task up with the DEFAULT input refuses the destroy (U8)" \
+    "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+
+  P="$WORK/p24d"; scratch_project "$P" yes false false
+  cp "$SELF_DIR/Taskfile.yml" "$P/Taskfile.yml"
+  printf 'execution:\n  humanInteraction: false\n  confirmDestroy: true\n' \
+    > "$P/inputs/permissive.yaml"
+  make_stubs "$WORK/bin24d" terraform delete
+  ln -sf "$TASK_BIN" "$WORK/bin24d/task"
+  OUT="$(cd "$P" && env -i PATH="$WORK/bin24d" HOME="$WORK" \
+        "$TASK_BIN" up INPUT=inputs/permissive.yaml </dev/null 2>&1)"
+  RC=$?
+  check "task up INPUT=<path> reads THAT file (destroy permitted)" \
+    "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
+  file_has "$WORK/calls.log" "| terraform | apply" \
+    && check "task up INPUT=<path> reaches the apply" 0 \
+    || check "task up INPUT=<path> reaches the apply" 1
+
+  # PLAN_OUT through the task: the script honours the env var (proved by the
+  # cases above), but the TASK passing it is separate wiring.
+  P="$WORK/p24b"; scratch_project "$P" yes false false no
+  cp "$SELF_DIR/Taskfile.yml" "$P/Taskfile.yml"
+  echo "SAVED PLAN BODY" > "$P/alt.tfplan"
+  make_stubs "$WORK/bin24b" terraform create
+  ln -sf "$TASK_BIN" "$WORK/bin24b/task"
+  OUT="$(cd "$P" && env -i PATH="$WORK/bin24b" HOME="$WORK" \
+        "$TASK_BIN" up PLAN_OUT=alt.tfplan </dev/null 2>&1)"
+  RC=$?
+  check "task up PLAN_OUT=<alt> succeeds" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
+  file_has "$WORK/calls.log" "| terraform | apply -input=false alt.tfplan" \
+    && check "task up PLAN_OUT=<alt> reaches the apply" 0 \
+    || check "task up PLAN_OUT=<alt> reaches the apply" 1
+fi
+
+# CASE 21 — `up` NEVER re-plans, in ANY arm. Placed last and read from the
+# never-truncated log, because an invariant over every run has to run after
+# every run — M-06 put its equivalent mid-file and left seven cases outside it.
+# =============================================================================
+EVERY_CALL=''
+[ -r "$WORK/all_calls.log" ] && IFS= read -r -d '' 2>/dev/null EVERY_CALL < "$WORK/all_calls.log"
+[ -n "$EVERY_CALL" ] || die "the accumulated call log is empty — nothing was verified"
+has "$EVERY_CALL" " plan" \
+  && check "up NEVER runs 'plan' itself, in ANY arm (it applies what was shown)" 1 \
+  || check "up NEVER runs 'plan' itself, in ANY arm (it applies what was shown)" 0
+has "$EVERY_CALL" "apply" \
+  && check "the accumulated log really holds apply invocations" 0 \
+  || check "the accumulated log really holds apply invocations" 1
+# The LAST case that actually applies, which depends on whether go-task is
+# present: CASE 24's p24d runs after CASE 20 when it does. Naming CASE 20
+# unconditionally was a false claim in the exact class CLAUDE.md calls out.
+# DERIVED FROM THE LOG, then cross-checked against the literal. Naming a case
+# by hand has now been wrong TWICE — first CASE 20 (CASE 24 applies later),
+# then CASE 24's p24d (p24b applies later still) — each time a false claim
+# inside the suite whose job is to stop false claims. The literal is kept
+# because it states the intent, but the derived line is what makes a stale
+# literal LOUD: add a case that applies after this point and the second
+# assertion fails instead of quietly meaning less.
+# FORK-FREE, like every other assertion input in this file. This was a
+# `grep ... | tail -1` pipeline — harmless in fact, because `tail` drains its
+# input so `grep` cannot take SIGPIPE — but the header claims NO assertion
+# uses a pipeline, and a false absolute in the file whose own rule is that
+# comments are claims is worth one loop to avoid.
+LAST_LOGGED_APPLY=''
+while IFS= read -r _line; do
+  case "$_line" in *" apply"*) LAST_LOGGED_APPLY="$_line" ;; esac
+done < "$WORK/all_calls.log"
+[ -n "$LAST_LOGGED_APPLY" ] \
+  && check "the accumulated log holds at least one apply" 0 \
+  || check "the accumulated log holds at least one apply" 1
+if [ -n "${TASK_BIN:-}" ]; then LAST_APPLY="/p24b |"; else LAST_APPLY="/p20b |"; fi
+has "$LAST_LOGGED_APPLY" "$LAST_APPLY" \
+  && check "the LAST apply in the log is the case this claims ($LAST_APPLY)" 0 \
+  || check "the LAST apply in the log is the case this claims ($LAST_APPLY)" 1
+
+# =============================================================================
+echo
+echo "test_m07_up: $pass passed, $fail failed, $skipped skipped"
+[ "$skipped" -eq 0 ] || echo "  NOTE: skipped assertions are NOT evidence — see the SKIP lines above."
+[ "$fail" -eq 0 ] || exit 1

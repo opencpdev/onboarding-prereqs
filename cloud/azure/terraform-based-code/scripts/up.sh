@@ -1,0 +1,504 @@
+#!/usr/bin/env bash
+# =============================================================================
+# scripts/up.sh — the `up` task (M-07, PRD §10 U1/U7/U8, PRD §13).
+#
+# THE ONLY TASK IN THIS REPO THAT CHANGES INFRASTRUCTURE. Everything below is
+# arranged around what must NOT happen.
+#
+# IT APPLIES THE SAVED PLAN AND NEVER RE-PLANS. `task plan` (M-06) writes
+# `tfplan`; this applies exactly that file, so what the operator reviewed is
+# what runs. Re-planning here would apply a plan nobody ever saw — the state or
+# the configuration may have moved since — and would silently defeat the review
+# step that U1 exists to provide.
+#
+# TERRAFORM PROVIDES NO APPROVAL STEP HERE. `terraform apply <planfile>` is
+# ALREADY non-interactive: it does not prompt, because the plan file is taken
+# as the decision. So every gate in this task is one this script implements.
+# That is the opposite of the bare `terraform apply` most people picture, and
+# it is why `-auto-approve` is not passed anywhere below — with a saved plan it
+# would be meaningless, and writing it would imply a prompt that does not exist.
+#
+# THE THREE GATES:
+#   U1 (PRD.md:248) apply requires interactive approval by default.
+#   U7 (PRD.md:250) `execution.humanInteraction: false` applies the saved plan
+#      non-interactively. Local default true, CI default false.
+#   U8 (PRD.md:251) any delete/replace needs `execution.confirmDestroy: true`
+#      OR an interactive elevated confirmation (re-type the address). With
+#      humanInteraction:false AND confirmDestroy:false a plan containing
+#      destroys FAILS FAST "instead of nuking silently".
+#
+# A REPLACE IS A DESTROY. terraform encodes it as `["delete","create"]` in
+# `resource_changes[].change.actions`, so a check that looked only for a lone
+# "delete" would let a cluster be destroyed and rebuilt with no gate. DL-6
+# makes exactly that the egress toggle's behaviour, so it is the common case,
+# not a corner one.
+#
+# U6 (per-item prompting) belongs to `scripts/approve.sh`, Tracker O-04, which
+# is not built yet. This script DELEGATES to it when present and otherwise
+# applies U1's coarse whole-plan approval, saying so. Refusing to run without
+# it would make `task up` unusable under the default config for the sake of a
+# finer gate that does not exist yet; applying without any approval would be
+# worse. The seam is asserted by CASE 14 in tests/test_m07_up.sh, which is
+# why that citation ends mid-sentence: a trailing period is absorbed into
+# the filename token (`.` is a legal path character), so the reference
+# stops ending in `.sh` and the gate reports it malformed. Third time.
+#
+# Usage: bash scripts/up.sh
+#        INPUT=inputs/mine.yaml bash scripts/up.sh
+#        PLAN_OUT=/tmp/p.tfplan bash scripts/up.sh
+# =============================================================================
+set -uo pipefail
+
+# Refused rather than silently dropped — M-06's review found this class reached
+# all the way through the Taskfile, where go-task ate `--` args entirely.
+if [ "$#" -gt 0 ]; then
+  echo "up: FAILED — this task takes no positional arguments, but got: $*" >&2
+  echo "  targeted applies (-target=...) are Tracker M-10/PRD U5, not yet built." >&2
+  exit 1
+fi
+
+_src_dir="${BASH_SOURCE[0]%/*}"
+[ "$_src_dir" = "${BASH_SOURCE[0]}" ] && _src_dir="."
+PROJECT_DIR="$(cd "$_src_dir/.." && pwd)" || {
+  echo "up: cannot resolve the project directory from '${BASH_SOURCE[0]}'" >&2
+  exit 2
+}
+cd "$PROJECT_DIR" || exit 2
+
+INPUT="${INPUT:-inputs/input.example.yaml}"
+PLAN_OUT="${PLAN_OUT:-tfplan}"
+
+# ---- the IaC binary ---------------------------------------------------------
+IAC=""
+if command -v terraform >/dev/null 2>&1; then IAC="terraform"
+elif command -v tofu >/dev/null 2>&1; then IAC="tofu"
+else
+  echo "up: FAILED — neither terraform nor tofu is on PATH." >&2
+  echo "  install terraform (https://developer.hashicorp.com/terraform/install)" >&2
+  echo "  or tofu (https://opentofu.org/docs/intro/install/), then re-run." >&2
+  exit 1
+fi
+echo "up: using $IAC ($(command -v "$IAC"))"
+
+# ---- preconditions ----------------------------------------------------------
+# Providers and backend are initialised by DIFFERENT tasks, so `.terraform/`
+# alone does not imply both: `task install` runs `init -backend=false` and
+# leaves no `.terraform/terraform.tfstate`. Checked here so the failure names
+# this repo's tasks instead of relaying terraform's, whose backend advice
+# contradicts this repo's `-backend-config`-from-YAML flow (C-03/DL-T1).
+if [ ! -d ".terraform" ]; then
+  echo "up: FAILED — providers are not initialised (no .terraform/)." >&2
+  echo "  run: task install   (providers from the committed lock)" >&2
+  exit 1
+fi
+if [ ! -f ".terraform/terraform.tfstate" ]; then
+  echo "up: FAILED — the backend is not initialised, so state cannot be read." >&2
+  echo "  run: task init      (backend settings from input.yaml)" >&2
+  exit 1
+fi
+if [ ! -f "$INPUT" ]; then
+  echo "up: FAILED — the input file \"$INPUT\" does not exist." >&2
+  echo "  pass another with: INPUT=inputs/your.yaml task up" >&2
+  exit 1
+fi
+
+# ---- the saved plan ---------------------------------------------------------
+if [ ! -f "$PLAN_OUT" ]; then
+  echo "up: FAILED — no saved plan at $PLAN_OUT, so there is nothing that was" >&2
+  echo "  reviewed to apply. This task never plans for itself, on purpose:" >&2
+  echo "  applying a freshly-made plan would apply something you never saw." >&2
+  echo "  run: task plan      (writes $PLAN_OUT)" >&2
+  exit 1
+fi
+
+# ---- execution.* ------------------------------------------------------------
+# Defaults MATCH THE PRD when the key is absent or null, rather than defaulting
+# to the permissive value: humanInteraction true (ask), confirmDestroy false
+# (refuse). A missing key must never be the one that lets a destroy through.
+# `yq` is a precondition for the same reason `jq` is, though the consequence is
+# milder: without it `read_flag` silently returns the DEFAULTS, so a CI box
+# whose input.yaml says humanInteraction:false is told to "set
+# execution.humanInteraction: false for CI" — advice it has already taken. That
+# is fail-CLOSED (the defaults are the safe values) but it sends the operator
+# after a setting that is already correct. task preflight checks for yq too.
+if ! command -v yq >/dev/null 2>&1; then
+  echo "up: FAILED — yq is not on PATH, so execution.* cannot be read from" >&2
+  echo "  $INPUT and this task would silently use its defaults." >&2
+  echo "  install yq, then re-run. (task preflight checks for it.)" >&2
+  exit 1
+fi
+
+read_flag() {  # read_flag <yq-path> <default>
+  local v
+  v="$(yq -r "$1" "$INPUT" 2>/dev/null)" || v=""
+  case "$v" in
+    true|false) printf '%s' "$v" ;;
+    *) printf '%s' "$2" ;;
+  esac
+}
+HUMAN="$(read_flag '.execution.humanInteraction' true)"
+CONFIRM_DESTROY="$(read_flag '.execution.confirmDestroy' false)"
+echo "up: execution.humanInteraction=$HUMAN execution.confirmDestroy=$CONFIRM_DESTROY"
+
+# ---- what the plan would destroy --------------------------------------------
+# Read from the plan JSON rather than from terraform's prose, so the gate is
+# data-driven and survives wording changes. NOT a pipeline: `show` writes a
+# large document and `jq` exits as soon as it is satisfied, which under
+# `pipefail` surfaces as SIGPIPE/141 — R-34's flake, which cost hours in M-05.
+#
+# EVERY FAILURE HERE IS FAIL-CLOSED, and the first version was fail-OPEN in
+# three separate ways — the worst defect in this item, because it is a route to
+# `apply` with NO gate at all. It captured `2>&1`, folding terraform's stderr
+# into the document so one warning line made it unparsable; it sent jq's own
+# errors to /dev/null and ignored jq's exit status; and it never checked that
+# jq was installed. Any of those yielded an EMPTY destroy list, which reads
+# exactly like "this plan destroys nothing" — so a plan REPLACING the AKS
+# cluster applied with confirmDestroy:false. Measured, all three.
+#
+# The rule this encodes: "I could not determine what this plan destroys" must
+# never be treated as "it destroys nothing". Stated as a rule rather than as a
+# claim of completeness — an earlier version of this comment said "every way
+# the read can go wrong", which was a quantified claim I had not derived, and
+# review then found one that still slipped through (a non-array
+# resource_changes). The checks below are the ones that have been MEASURED to
+# refuse; treat the list as evidence, not as a proof of exhaustiveness.
+if ! command -v jq >/dev/null 2>&1; then
+  echo "up: FAILED — jq is not on PATH, so this task cannot determine what the" >&2
+  echo "  plan destroys, and it will not apply a plan it has not inspected." >&2
+  echo "  install jq, then re-run. (task preflight checks for it.)" >&2
+  exit 1
+fi
+
+# stderr is NOT captured and NOT redirected: it flows straight to the
+# operator's terminal, which keeps it visible while keeping it out of the
+# document. Capturing `2>&1` was the original defect — one warning line from
+# terraform made the JSON unparsable, and the failure was silent. A temp file
+# would work too, but it needs `mktemp`, and every external binary this script
+# requires is one more thing that can be absent on the machine that matters.
+SHOW_JSON="$("$IAC" show -json "$PLAN_OUT")"
+SHOW_RC=$?
+if [ "$SHOW_RC" -ne 0 ]; then
+  echo "up: FAILED — '$IAC show -json $PLAN_OUT' exited $SHOW_RC (see above)." >&2
+  echo "  the plan may be from a different version; re-run: task plan" >&2
+  exit 1
+fi
+# The document must actually BE a plan. Junk stdout, or a resource_changes of
+# the wrong type, previously produced an empty list and a silent pass. A plan
+# that legitimately has NO resource changes is a different thing and is
+# accepted — see below.
+# TYPE-CHECKED, not just present. `has("resource_changes")` is true for ANY
+# value, and `.resource_changes[]?` swallows the error for null, a string, a
+# number and a bool — only an OBJECT errors, which is why the wrong-shape case
+# was caught downstream by accident rather than here by design. A string value
+# therefore produced an empty destroy list and applied UNGUARDED; measured.
+# ELEMENT-LEVEL, not just container-level. Type-checking only the array was
+# the SAME defect one layer in: `(.change.actions // [])` treats a null or
+# absent `actions` as "no actions", so an element the script could not read was
+# counted as harmless. Measured on the real script before this line existed —
+# a plan whose first change had `"actions": null` and whose second had no
+# `change` key at all APPLIED with confirmDestroy:false. `all()` over the
+# elements is what makes "I could not read this element" a REFUSAL rather than
+# a silent zero. It also subsumes the non-object-element case: `.change` on a
+# number raises, `all` propagates it, and `jq -e` exits non-zero.
+# The container clause is an EQUIVALENT MUTANT given the element clause —
+# `.resource_changes[]` already raises for a string, a number, an object or a
+# missing key, so `all()` alone refuses every shape the first half rejects.
+# Kept because it states the contract the reader needs and keeps the failure
+# message honest about which half failed; NOT counted among the caught
+# mutations (R-30), because removing it changes no outcome I can construct.
+# ABSENT is legal; PRESENT-BUT-WRONG is not. terraform marshals
+# `resource_changes` with `omitempty`, so a plan with no resource changes at
+# all OMITS THE KEY — measured on real terraform against a resource-free
+# config, which emits `applyable/complete/format_version/...` and no
+# `resource_changes`. An earlier version of this guard required the key, which
+# refused that plan and told the operator to "re-run: task plan" — advice that
+# reproduces the identical document and can never succeed. It also contradicted
+# scripts/plan.sh, which tells the operator an empty plan is applyable as a
+# no-op. Reachable here whenever config and state hold zero resources: every
+# level `lifecycle.create:false`, and the terminal state after `decommission`.
+#
+# That was over-correction, not caution: the fix for a fail-OPEN guard made it
+# refuse a legitimate plan.
+#
+# THE DOCUMENT MUST BE A PLAN BEFORE ANY KEY IS ASKED ABOUT. An earlier version
+# of this comment claimed "`has()` is false ONLY when the key is omitted" — that
+# is WRONG, and the correction is the whole reason for the first clause below:
+# `null | has("x")` returns FALSE rather than raising, so a bare `null` on
+# stdout took the ABSENT branch, produced an empty destroy list and reached
+# `apply` ungated. Measured. `{"hello":"world"}` did the same. That hole was
+# opened by the fix for the previous one, which is why the shape is checked
+# first and the key second.
+#
+# `format_version` is the marker: `terraform show -json` emits it on every
+# plan, including the zero-resource plan this guard exists to let through
+# (verified against real terraform). Requiring it refuses any document that is
+# not a plan at all, without re-refusing the empty one.
+if ! jq -e -s 'length == 1
+            and (.[0]
+                 | if (type != "object") or (has("format_version") | not) then false
+                   elif (has("resource_changes") | not) then true
+                   else (.resource_changes | type == "array")
+                        and all(.resource_changes[]; (.change.actions | type) == "array")
+                   end)' \
+     <<<"$SHOW_JSON" >/dev/null; then
+  echo "up: FAILED — this does not read as a terraform plan document, or its" >&2
+  echo "  resource_changes is not an array of changes each with an actions" >&2
+  echo "  array. What this plan destroys cannot be determined, so it will" >&2
+  echo "  not be applied (U8)." >&2
+  echo "  re-run: task plan" >&2
+  exit 1
+fi
+# No `// []` fallback here any more: the guard above has already established
+# that every element has an ARRAY `actions`, so a fallback could only mask a
+# case that is now impossible — and a fallback that can only hide things is
+# how the element-level fail-open got in.
+#
+# THE GUARD ABOVE IS THE PRIMARY ONE; the two protections here are DEFENCE IN
+# DEPTH behind it, and the R-30 disposition is recorded exactly rather than
+# loosely, because it took two passes to get right:
+#   * dropping the `all(...)` clause above is CAUGHT (4 assertions) — the
+#     fixtures put the potential destroy BEHIND the unreadable element, so the
+#     gate cannot fire on something it could read instead;
+#   * restoring a `// []` fallback here, or ignoring this jq's exit status,
+#     each SURVIVES ON ITS OWN — not because they are untested, but because the
+#     `all()` guard has already refused every input that would reach them.
+#     They are equivalent mutants GIVEN that guard, and must not be counted
+#     among the caught mutations;
+#   * removing all three TOGETHER is CAUGHT, which is what shows the set is
+#     load-bearing while no member is individually necessary.
+#
+# MULTI-DOCUMENT STDOUT is closed by `-s` plus `length == 1` in the guard
+# ABOVE — nothing else. An earlier version of this comment credited a numeric
+# check on the destroy count; that check was deleted when the count became
+# arithmetic, so the sentence described a mechanism the file no longer had,
+# and a maintainer trusting it could have removed the slurp guard believing
+# something backstopped it. `jq -e` takes its status from the LAST document,
+# so without `length == 1` a two-document stdout is validated on the first and
+# scanned on both. `terraform show -json` emits exactly one document anyway,
+# and trailing non-JSON is refused as a parse error.
+# A first draft of this note called the exit-status check equivalent outright.
+# That was true only while `all()` stood, and stating it unconditionally would
+# have licensed deleting whichever one someone looked at second.
+#
+# SCOPE DECISION, MADE ONCE FOR THE WHOLE FAMILY (M-07, after nine review
+# rounds each closing one more shape). Stated as a PROPERTY that matches the
+# rule, because an earlier version claimed the property "an address the
+# operator can SEE and RE-TYPE" while implementing only "no control
+# character" — and a property wider than its rule does not end the series, it
+# just classifies the next round.
+#
+# THE PROPERTY: a counted destroy's address must survive the jq -> bash
+# crossing intact and must not corrupt line-oriented output. `< 32 or == 127`
+# implements exactly that and nothing more.
+#
+# VISUAL SPOOFING IS OUT OF SCOPE, deliberately and permanently. A U+202E
+# override, a zero-width space or a non-breaking space all render misleadingly
+# while crossing the boundary byte-for-byte, and no charset rule can close the
+# class — printable homoglyphs (Cyrillic `а` in `module.аks`) defeat any such
+# rule while being indistinguishable on screen. Widening toward "printable
+# ASCII" would also be an over-correction: `café` is a legitimate `for_each`
+# key.
+#
+# MEASURED, not assumed: real terraform renders index keys through Go's `%q`,
+# so a newline in a key arrives as the two characters `\` `n`, U+202E/U+200B/
+# U+00A0 arrive as escaped TEXT, and `café` arrives raw. So (a) no raw control
+# character is producible by `terraform show -json`, making this rule
+# defence-in-depth against a forged or corrupt plan file, and (b) the rule
+# provably cannot reject a legitimate address.
+#
+# Any future shape in this family is either refused by the rule below, or is a
+# defect IN THE RULE, or is visual spoofing and therefore out of scope. It is
+# not a new patch site. A maintainer who wants to revisit that belongs here,
+# in this one place.
+#
+# ONE EXPRESSION PRODUCES THE NAMES, AND THE COUNT IS DERIVED FROM IT. This is
+# the invariant the previous four rounds kept missing one shape at a time: the
+# count and the names were computed separately, so any destroy whose address
+# was not the shape the gate assumed made them disagree, and each fix closed
+# only the shape its fixture encoded. Empty addresses (round 7), then an
+# address beginning with a NEWLINE (round 8) — which splits into lines the
+# old counter re-balanced, so the agreement check passed, the listing looked
+# entirely normal, and FIRST_DESTROY was empty, letting a bare ENTER satisfy
+# the elevated confirmation. Measured: apply ran with confirmDestroy:false.
+#
+# R-30 disposition for the three clauses, re-derived — the previous version of
+# this note got all three of its facts wrong, which is precisely why the rule
+# says comments are claims: dropping the NON-EMPTY clause is CAUGHT (4);
+# dropping the CONTROL-CHARACTER clause is CAUGHT (16) — the note called it
+# the "single-line" clause, a name left over from the round-8 rule, and put
+# its count at 2, which is the count for a different mutation (dropping DEL);
+# and dropping the STRING-TYPE clause SURVIVES, an equivalent mutant, because
+# `explode` raises on a non-string input and the surrounding `if !` already
+# refuses on a jq error — the note credited `test()`, which this file no
+# longer contains at all, so anyone auditing the equivalence would have been
+# reasoning from a function that is not here. The verdict was right and every
+# supporting fact was wrong. The clause is kept because it states the contract
+# explicitly and because the equivalence depends on clause ORDER, which a
+# later edit could change without noticing. Not counted among the caught
+# mutations.
+#
+# THE RULE: every counted destroy must have an `address` the operator can SEE
+# and RE-TYPE — a string, non-empty, and free of CONTROL CHARACTERS. Anything
+# else is an error, not a silently-shorter list, because a destroy this script
+# cannot name is one the operator cannot review or confirm.
+#
+# "No control characters" rather than "no newline", and that widening is the
+# whole point. A newline-only rule was an eighth patch: a NUL byte passes it
+# (type string, length 1, no newline) and then vanishes where jq's domain ends
+# — bash COMMAND SUBSTITUTION SILENTLY DROPS NUL BYTES, so the name arrived
+# empty, the counting loop's `[ -n ]` dropped the line, and the count
+# under-read by one. Measured: a single NUL-addressed REPLACE skipped the U8
+# block entirely and applied with confirmDestroy:false, in both the
+# interactive and humanInteraction:false directions. A carriage return did not
+# bypass the gate but overprinted the address on the terminal, so the operator
+# was shown a resource that was not the one in the plan.
+#
+# NOT "the count cannot diverge from the names" — an earlier version of this
+# comment said exactly that and was falsified by the NUL case. The honest
+# statement names the boundary: JQ guarantees the names it emits; the names
+# then cross into bash through command substitution and a `[ -n ]` filter, and
+# THAT crossing is lossy for control characters. The rule holds because
+# nothing survives jq that the crossing could lose — not because the crossing
+# is safe.
+#
+# `index("delete")` catches BOTH a lone delete and a replace's
+# ["delete","create"] / ["create","delete"] (create_before_destroy), and
+# deposed entries. It deliberately does NOT gate `forget`: `removed {}` with
+# destroy=false is this repo's RETAIN path (removed.tf), which drops a resource
+# from state without touching infrastructure — nothing is destroyed, so there
+# is nothing for U8 to guard. Do not "fix" that by adding it.
+if ! DESTROYS="$(jq -r '
+  [ .resource_changes[]? | select(.change.actions | index("delete")) ] as $d
+  | ($d | map(select((.address | type) != "string"      # equivalent-mutant: see note
+                     or (.address | length) == 0
+                     or (.address | explode
+                         | any(. < 32 or . == 127)))) | length) as $unusable
+  | if $unusable > 0 then
+      error("\($unusable) destroy(s) have an address that cannot be shown")
+    else $d[].address
+    end' <<<"$SHOW_JSON")"; then
+  echo "up: FAILED — this plan destroys resources whose addresses cannot be" >&2
+  echo "  shown (missing, empty, or spanning lines), so they cannot be" >&2
+  echo "  reviewed or confirmed. Refusing (U8)." >&2
+  exit 1
+fi
+
+# Counted FROM THE NAMES. The `[ -n ]` filter is what turns a name lost in
+# transit into a lost COUNT, so it is safe only because the rule above
+# guarantees nothing jq emits can arrive empty. That is a dependency between
+# two places, written down here because it is not visible from either alone.
+DESTROY_COUNT=0
+while IFS= read -r _addr; do
+  [ -n "$_addr" ] && DESTROY_COUNT=$((DESTROY_COUNT + 1))
+done <<<"$DESTROYS"
+
+# ---- U8: destroy safety ------------------------------------------------------
+if [ "$DESTROY_COUNT" -gt 0 ]; then
+  echo "up: this plan DESTROYS or REPLACES ($DESTROY_COUNT):"
+  # A read loop, not `printf '%s\n' $DESTROYS`: unquoted, an address with a
+  # space in it — `module.access.azurerm_role_assignment.this["my key"]` is
+  # legal — was split across lines, so the listing misreported what was about
+  # to be destroyed and the address the operator is asked to re-type was
+  # unreadable.
+  while IFS= read -r _addr; do
+    [ -n "$_addr" ] && echo "  $_addr"
+  done <<<"$DESTROYS"
+  if [ "$CONFIRM_DESTROY" = "true" ]; then
+    echo "up: execution.confirmDestroy=true — destroy permitted (U8)."
+  elif [ "$HUMAN" != "true" ]; then
+    # U8's headline: the non-interactive, unconfirmed case must not proceed.
+    echo "up: FAILED — this plan destroys or replaces resources, but" >&2
+    echo "  execution.humanInteraction=false and execution.confirmDestroy=false." >&2
+    echo "  Refusing to destroy without a confirmation nobody can give (U8)." >&2
+    echo "  set execution.confirmDestroy: true to allow it, or re-plan." >&2
+    exit 1
+  elif [ ! -t 0 ]; then
+    echo "up: FAILED — a destroy needs confirmation and stdin is not a" >&2
+    echo "  terminal, so there is nobody to ask (U8)." >&2
+    echo "  set execution.confirmDestroy: true for unattended runs." >&2
+    exit 1
+  else
+    # Elevated confirmation: re-type the address. Deliberately NOT y/n — the
+    # point is that it cannot be satisfied by a reflex keystroke.
+    # A here-string into `read`, not `| head -1`: both are builtins, so this
+    # forks nothing and cannot take SIGPIPE under `pipefail` (R-34). It also
+    # removes a dependency on `head` being present, which the suite only
+    # satisfied by accident through a second PATH entry.
+    IFS= read -r FIRST_DESTROY <<<"$DESTROYS"
+    echo "up: to confirm, re-type this address exactly:"
+    echo "      $FIRST_DESTROY"
+    printf 'up: address> '
+    IFS= read -r TYPED || TYPED=""
+    if [ "$TYPED" != "$FIRST_DESTROY" ]; then
+      echo "up: ABORTED — that does not match; nothing was applied." >&2
+      exit 1
+    fi
+    echo "up: destroy confirmed (U8)."
+  fi
+fi
+
+# ---- U1 / U6 / U7: approval --------------------------------------------------
+if [ "$HUMAN" != "true" ]; then
+  echo "up: execution.humanInteraction=false — applying the saved plan (U7)."
+elif [ -f "scripts/approve.sh" ]; then
+  # U6's per-item gate (O-04). It owns the prompting, including whether it can
+  # run without a terminal, so this delegates BEFORE the tty check below.
+  echo "up: per-item approval via scripts/approve.sh (U6)."
+  if ! bash scripts/approve.sh "$PLAN_OUT"; then
+    echo "up: ABORTED — approval was refused; nothing was applied." >&2
+    exit 1
+  fi
+elif [ ! -t 0 ]; then
+  echo "up: FAILED — execution.humanInteraction=true means this task asks" >&2
+  echo "  before applying, but stdin is not a terminal, so there is nobody to" >&2
+  echo "  ask and it will not guess." >&2
+  echo "  set execution.humanInteraction: false for CI (U7)." >&2
+  exit 1
+else
+  # U1's coarse whole-plan gate. Per-item (U6) arrives with O-04; until then
+  # this is the approval, and it says so rather than implying more.
+  echo "up: per-item approval (U6) needs scripts/approve.sh, which Tracker O-04"
+  echo "  will add. Falling back to whole-plan approval (U1)."
+  printf 'up: apply the saved plan? type yes> '
+  IFS= read -r ANSWER || ANSWER=""
+  if [ "$ANSWER" != "yes" ]; then
+    echo "up: ABORTED — not applied." >&2
+    exit 1
+  fi
+fi
+
+# ---- apply -------------------------------------------------------------------
+# `consume_plan` VERIFIES, the same discipline M-06 arrived at after printing an
+# unverified claim: the plan is removed whether the apply succeeds OR fails,
+# because a partial apply has moved state and that plan is now stale. Leaving
+# it would let a second `task up` apply a plan that no longer matches reality.
+consume_plan() {
+  [ -e "$PLAN_OUT" ] || return 0
+  rm -f "$PLAN_OUT" 2>/dev/null
+  if [ -e "$PLAN_OUT" ]; then
+    echo "up: WARNING — could not remove the applied plan ($PLAN_OUT)." >&2
+    echo "  delete it by hand: re-applying it would apply a stale plan." >&2
+    return 1
+  fi
+  return 0
+}
+
+echo "up: $IAC apply -input=false $PLAN_OUT"
+# NOT captured: a long apply must stream, and the operator watching it is the
+# point. No -auto-approve — see the header.
+# `-input=false` for the same reason scripts/plan.sh passes it: a saved plan
+# removes variable prompts but NOT backend or credential ones, and an
+# un-answerable prompt hangs a pipeline until it times out.
+"$IAC" apply -input=false "$PLAN_OUT"
+APPLY_RC=$?
+
+consume_plan || true
+
+if [ "$APPLY_RC" -ne 0 ]; then
+  echo "up: FAILED — $IAC apply exited $APPLY_RC (see the output above)." >&2
+  echo "  the saved plan was consumed; re-run 'task plan' before trying again." >&2
+  exit 1
+fi
+
+echo "up: apply complete. The saved plan was consumed."
+echo "  next: task output   (terraform output -json -> report)"

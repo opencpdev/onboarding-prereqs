@@ -9,8 +9,8 @@
 # it is NOT a source of truth and has never once been right for a whole commit.
 # DERIVE what exists:
 #   task --list
-# Still to land in Epic M as of M-06: lint, policy, approve, up, output,
-# refresh, destroy, decommission, up:<level>, and CI wiring (M-11).
+# Still to land in Epic M as of M-07: lint, policy, approve, output, refresh,
+# destroy, decommission, up:<level>, and CI wiring (M-11).
 # =============================================================================
 version: '3'
 
@@ -189,6 +189,43 @@ tasks:
       # fired only on direct `bash scripts/plan.sh -target=x` invocation, and
       # the comment claiming otherwise was false until this line existed.
       - bash scripts/plan.sh {{.CLI_ARGS}}
+
+  up:
+    desc: >
+      Apply the SAVED plan (M-07, PRD §10 U1/U7/U8). Delegates to
+      scripts/up.sh. This is the only task that changes infrastructure.
+
+      It applies `tfplan` from `task plan` and NEVER re-plans: what you
+      reviewed is what runs. Note `terraform apply <planfile>` is already
+      non-interactive — terraform provides no approval step here, so every
+      gate is one this task implements.
+
+      execution.humanInteraction (default true) asks before applying;
+      false applies non-interactively (U7, the CI setting). With true and no
+      terminal it FAILS rather than hanging a pipeline.
+
+      execution.confirmDestroy (default false) gates deletes and REPLACES —
+      terraform encodes a replace as ["delete","create"], and DL-6 makes the
+      egress toggle exactly that. With humanInteraction:false and
+      confirmDestroy:false a plan containing destroys FAILS FAST instead of
+      nuking silently (U8); interactively it demands the address be re-typed.
+
+      Per-item approval (U6) is scripts/approve.sh, Tracker O-04 — delegated
+      to when present, otherwise this falls back to whole-plan approval and
+      says so.
+
+      The plan is CONSUMED whether the apply succeeds or fails: a partial
+      apply has moved state, so that plan is stale.
+
+      Override the input with INPUT=inputs/your.yaml, the plan with
+      PLAN_OUT=<path>.
+    env:
+      INPUT: '{{.INPUT}}'
+      PLAN_OUT: '{{.PLAN_OUT}}'
+    cmds:
+      # `{{.CLI_ARGS}}` so the script's refusal of positional arguments is
+      # reachable through the task — without it go-task drops `--` args.
+      - bash scripts/up.sh {{.CLI_ARGS}}
 
   init:
     desc: >
