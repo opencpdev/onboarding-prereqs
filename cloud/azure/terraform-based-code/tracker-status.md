@@ -37,6 +37,18 @@ alongside the `claude-chat-memory.md` entry.
 **Epics A–I are complete (A-01 … I-13); Epic J is COMPLETE (J-01 … J-05); Epic K is COMPLETE (K-01 … K-05).** Epic L is untouched. Epics M, N, O are untouched except the incidental items noted below.
 
 
+## Spec clauses with no owning Tracker row
+
+The table above mirrors `Tracker.md`'s **104 task rows one-to-one**. This table is separate and **deliberately outside that count** — the totals above stay 104 — because it records clauses of the spec that no Tracker ID *implements*. It exists so such a gap is visible in the file we treat as authoritative, instead of living only in review transcripts.
+
+**No IDs are invented here.** The Tracker's ID space (`A-01`…`O-08`) belongs to the spec; minting an ID would put a fabricated identifier into records that other files cite by ID. Each row is keyed by its LOCATION in the spec instead. `Tracker.md` itself is READ-ONLY per `CLAUDE.md`, so the gap cannot be recorded at its source.
+
+| Spec location | Clause | Status | Owning row | Notes |
+|---|---|---|---|---|
+| `Tracker.md:249` (AC-1, project Definition of Done) | "…terratest runnable" — the Go/Terratest integration layer (PRD §14 **T3**, `PRD.md:331`) | Backlog | **None implements it.** `N-07` VERIFIES it | **No row writes Terratest code, and none is scheduled to.** Measured: `tests/terratest/` contains only `.gitkeep` — zero `*_test.go` files. What DOES exist: `M-02` installs the Go deps, and `M-05` shipped `scripts/test_integration.sh`, which is gated behind `RUN_INTEGRATION=1` and otherwise prints a loud skip citing PRD §14 T3. So PRD §18 AC-1's "documented/runnable" is arguably met by the task while `Tracker.md:249`'s "terratest runnable" is not met by any artifact. **Why this is not merely unstarted work:** verification needs a live Azure subscription and real credentials, so "runnable" cannot be PROVEN in a hermetic sandbox no matter how much code is written — this is why it keeps being deferred rather than done. **Consequence if left implicit:** `N-07` is the row that must tick AC-1, so it inherits this and cannot honestly pass until the layer is either implemented against a real subscription or AC-1 is amended by a written waiver. **That choice is the operator's and is still open.** Raised during M-05 and again after R-33; recorded here 2026-09-13 so it is not lost. |
+
+
+
 ## EPIC A — Scaffolding & foundation (S0)
 
 | ID | Task | Status | Commit | Notes |
@@ -199,7 +211,7 @@ alongside the `claude-chat-memory.md` entry.
 | N-04 | Kubelet identity + role-assignment ordering verification (R-5) | Partial | — | Substantively done in I-06: explicit `depends_on = [module.identity]`, proven via `terraform graph` that the role-assignment edge exists with it and vanishes without. Never formally signed off as an N-row. |
 | N-05 | Idempotency check: re-run `up` = no-change (AC-4) | Backlog | — |  |
 | N-06 | OpenTofu compatibility pass (DL-T6) | Backlog | — |  |
-| N-07 | Acceptance-criteria checklist pass (AC-1..AC-10) | Backlog | — |  |
+| N-07 | Acceptance-criteria checklist pass (AC-1..AC-10) | Backlog | — | **Blocked on an unowned spec clause: see "Spec clauses with no owning Tracker row" above.** AC-1 reads "…terratest runnable" and no row implements the Terratest layer (`tests/terratest/` holds only `.gitkeep`). This row cannot honestly tick AC-1 until that layer exists or AC-1 is amended by a written waiver — an operator decision that is still open. |
 | N-08 | Fill this track's column in the shared `../COMPARISON.md` (authoring, provider coverage, validation, testing, LOC) | Backlog | — |  |
 | N-09 | Author **`end-user-guide.md`** at the project root (operator guide, AC-10) | Backlog | — | `end-user-guide.md` does not exist — required deliverable per `CLAUDE.md` / AC-10. **MUST COVER (carried forward from Epic K, review finding 7):** PRD §8.6 states the `azuread` provider principal needs **Microsoft Graph permissions** (e.g. `Policy.ReadWrite.ConditionalAccess`) to create the Conditional Access policy. That is a hard operator prerequisite for the only `azuread` resource in the repo, and as of K-05 it appears nowhere in the code or operator docs (this row is the only mention repo-wide). Epic K had no Acceptance clause to hold it, so it is parked here rather than lost. |
 
