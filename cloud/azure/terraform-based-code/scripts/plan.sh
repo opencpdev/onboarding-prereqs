@@ -56,8 +56,9 @@ PROJECT_DIR="$(cd "$_src_dir/.." && pwd)" || {
 }
 cd "$PROJECT_DIR" || exit 2
 
-# Positional arguments were accepted and silently DROPPED. Targeted plans are
-# M-10/U5's job; until that row lands, refusing is the honest answer.
+# Positional arguments were accepted and silently DROPPED. Targeted work is
+# M-10/U5's job and now EXISTS as its own tasks, so refusing here and naming
+# them is the honest answer (it was "not yet built" until M-10 landed).
 #
 # REACHABLE THROUGH THE TASK ONLY BECAUSE Taskfile.yml PASSES `{{.CLI_ARGS}}`.
 # Without it go-task drops `--` arguments entirely, so `task plan --
@@ -68,7 +69,8 @@ cd "$PROJECT_DIR" || exit 2
 # CASE 23 in tests/test_m06_plan.sh drives the task and asserts the refusal.
 if [ "$#" -gt 0 ]; then
   echo "plan: FAILED — this task takes no positional arguments, but got: $*" >&2
-  echo "  targeted plans (-target=...) are Tracker M-10/PRD U5, not yet built." >&2
+  echo "  for a targeted plan, use the per-level tasks: task up:<level>" >&2
+  echo "  (or task up:incremental) — Tracker M-10/PRD U5." >&2
   echo "  set the input with: INPUT=inputs/your.yaml task plan" >&2
   exit 1
 fi

@@ -436,13 +436,22 @@ has "$OUT" "M-07" && check "the failure names the row that owns up.sh" 0 \
 
 # CASE 11 — positional arguments are refused rather than silently dropped, in
 # both tasks. `task destroy -- -target=x` must not quietly become a full
-# teardown; targeted work is M-10/U5 and does not exist yet.
+# teardown; targeted work is M-10/U5, which now exists as its own tasks.
 # =============================================================================
 P="$WORK/p11"; scratch_project "$P" yes true
 make_stubs "$WORK/bin11" terraform
 run_task destroy.sh "$P" "$WORK/bin11" -target=module.network
 check "destroy refuses a positional argument" \
   "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+# AND THE REFUSAL POINTS AT THE TASKS THAT NOW EXIST. This message said
+# targeted work was "not yet built" until M-10 built it; the rewording was
+# unfalsifiable because both versions contain "M-10".
+has "$OUT" "task up:" \
+  && check "the refusal points at the up:<level> tasks" 0 \
+  || check "the refusal points at the up:<level> tasks" 1
+has "$OUT" "not yet built" \
+  && check "and does NOT still say targeting is unbuilt" 1 \
+  || check "and does NOT still say targeting is unbuilt" 0
 file_has "$WORK/calls.log" "plan" \
   && check "a refused destroy does NOT even plan" 1 \
   || check "a refused destroy does NOT even plan" 0
@@ -452,6 +461,15 @@ make_stubs "$WORK/bin11b" terraform
 run_task refresh.sh "$P" "$WORK/bin11b" -target=module.network
 check "refresh refuses a positional argument" \
   "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+# AND IT POINTS AT THE TASKS THAT NOW EXIST — the refresh half of the same gap
+# the destroy case ABOVE covers. Reverting refresh.sh to "not yet built" left
+# every suite green until this existed.
+has "$OUT" "task up:" \
+  && check "the refresh refusal points at the up:<level> tasks" 0 \
+  || check "the refresh refusal points at the up:<level> tasks" 1
+has "$OUT" "not yet built" \
+  && check "and refresh does NOT still say targeting is unbuilt" 1 \
+  || check "and refresh does NOT still say targeting is unbuilt" 0
 
 # (The MISSING-INPUT fixtures that stood here — one per task, and asymmetric:
 # three assertions on destroy, two on refresh — moved into the CASE 15 sweep in

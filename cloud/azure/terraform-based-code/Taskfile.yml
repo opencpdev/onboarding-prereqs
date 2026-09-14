@@ -9,8 +9,8 @@
 # it is NOT a source of truth and has never once been right for a whole commit.
 # DERIVE what exists:
 #   task --list
-# Still to land as EPIC M *TASKS* as of M-09: up:<level> (M-10), CI wiring
-# (M-11), lint and policy (M-12). `approve` (O-04) and `decommission` (O-06)
+# Still to land as EPIC M *TASKS* as of M-10: CI wiring (M-11), lint and policy
+# (M-12). M-10's up:<level> tasks and up:incremental are now here. `approve` (O-04) and `decommission` (O-06)
 # are Epic O and were listed here in error. Epic M also has M-13 (pre-commit
 # slice) at Partial, which adds no task and so appears nowhere in this file.
 # This list has been wrong in every form it has taken, which is why the lines
@@ -343,6 +343,280 @@ tasks:
             ;;
         esac
 
+  up:network:
+    desc: >
+      Converge ONLY module.network (M-10, PRD §10 U5). Delegates to
+      scripts/up_level.sh, which plans with `-target=module.network` and hands
+      that plan to `task up`'s gate — it owns no gate of its own.
+
+      Creates: the RESOURCE GROUP, the VNet and its subnets — exactly the three
+      resource types in modules/network/main.tf.
+
+      This level is first because everything else lives in the resource group it
+      creates. Note what that does NOT mean: the graph does reach the RG from
+      the other levels, transitively — module "identity", for instance, takes
+      `vnet_id = module.network[0].vnet_id`, and the VNet depends on
+      `azurerm_resource_group.this` — so `-target=module.identity` plans the RG
+      and VNet too. A previous version of this description claimed there was no
+      graph edge to the RG at all and that a standalone `task up:identity` would
+      fail with a raw Azure error; both were wrong. What IS true is narrower:
+      SIX of the seven modules take `resource_group_name` as a STRING from
+      input — all but `access`, which is passed none — so a resource using only
+      that string is not itself ordered after the RG. That is a whole-graph
+      concern rather than a targeting artifact, and it is tracked as R-36.
+      ("Every module" was the first wording here and was wrong.)
+
+      TARGETED APPLIES PRUNE THE GRAPH DOWNSTREAM ONLY: terraform also plans
+      everything this level DEPENDS ON, so a targeted apply can create more
+      than the level named, while the resources that depend on this one are NOT
+      updated — so the state can still be incomplete. This is for incremental
+      bring-up and repair; steady state is the full graph via
+      `task plan && task up`. scripts/up_level.sh's header carries the
+      measurement and the history.
+
+      Uses its own plan file (up_network.tfplan), never the default `tfplan`, so a
+      partial-graph plan can never be picked up by a later whole-graph
+      `task up`. Override the input with INPUT=inputs/your.yaml.
+    env:
+      INPUT: '{{.INPUT}}'
+    cmds:
+      - bash scripts/up_level.sh network
+  up:identity:
+    desc: >
+      Converge ONLY module.identity (M-10, PRD §10 U5). Delegates to
+      scripts/up_level.sh, which plans with `-target=module.identity` and hands
+      that plan to `task up`'s gate — it owns no gate of its own.
+
+      Creates: the control-plane and kubelet UAMIs, and the Network Contributor
+      assignment on the VNet — the two resource types in
+      modules/identity/main.tf.
+
+      MUST precede aks: that assignment has to exist before the cluster is
+      created (a CLAUDE.md hard rule, enforced in main.tf by an explicit
+      whole-module depends_on on module.identity).
+
+      TARGETED APPLIES PRUNE THE GRAPH DOWNSTREAM ONLY: terraform also plans
+      everything this level DEPENDS ON, so a targeted apply can create more
+      than the level named, while the resources that depend on this one are NOT
+      updated — so the state can still be incomplete. This is for incremental
+      bring-up and repair; steady state is the full graph via
+      `task plan && task up`. scripts/up_level.sh's header carries the
+      measurement and the history.
+
+      Uses its own plan file (up_identity.tfplan), never the default `tfplan`, so a
+      partial-graph plan can never be picked up by a later whole-graph
+      `task up`. Override the input with INPUT=inputs/your.yaml.
+    env:
+      INPUT: '{{.INPUT}}'
+    cmds:
+      - bash scripts/up_level.sh identity
+  up:egress:
+    desc: >
+      Converge ONLY module.egress (M-10, PRD §10 U5). Delegates to
+      scripts/up_level.sh, which plans with `-target=module.egress` and hands
+      that plan to `task up`'s gate — it owns no gate of its own.
+
+      Creates: the Azure Firewall and its public IP, a route table, a default
+      route and the subnet association — the five resources in
+      modules/egress/main.tf.
+
+      Precedes aks, but NOTHING IN THE GRAPH ENFORCES THAT: locals.tf derives
+      outbound_type from `local.egress.enabled` — a value read from input.yaml,
+      not from module.egress — so it resolves identically whether or not this
+      level has been applied, and module "aks" holds no reference to and no
+      depends_on on module.egress. The real reason is Azure's: under
+      userDefinedRouting the route table must already be associated with the
+      node subnet when the cluster is created.
+
+      TARGETED APPLIES PRUNE THE GRAPH DOWNSTREAM ONLY: terraform also plans
+      everything this level DEPENDS ON, so a targeted apply can create more
+      than the level named, while the resources that depend on this one are NOT
+      updated — so the state can still be incomplete. This is for incremental
+      bring-up and repair; steady state is the full graph via
+      `task plan && task up`. scripts/up_level.sh's header carries the
+      measurement and the history.
+
+      Uses its own plan file (up_egress.tfplan), never the default `tfplan`, so a
+      partial-graph plan can never be picked up by a later whole-graph
+      `task up`. Override the input with INPUT=inputs/your.yaml.
+    env:
+      INPUT: '{{.INPUT}}'
+    cmds:
+      - bash scripts/up_level.sh egress
+  up:aks:
+    desc: >
+      Converge ONLY module.aks (M-10, PRD §10 U5). Delegates to
+      scripts/up_level.sh, which plans with `-target=module.aks` and hands
+      that plan to `task up`'s gate — it owns no gate of its own.
+
+      Creates: the private cluster — the single resource in
+      modules/aks/main.tf.
+
+      Depends on identity and network, both in the module graph (module "aks"
+      references both) and in Azure's own ordering.
+
+      TARGETED APPLIES PRUNE THE GRAPH DOWNSTREAM ONLY: terraform also plans
+      everything this level DEPENDS ON, so a targeted apply can create more
+      than the level named, while the resources that depend on this one are NOT
+      updated — so the state can still be incomplete. This is for incremental
+      bring-up and repair; steady state is the full graph via
+      `task plan && task up`. scripts/up_level.sh's header carries the
+      measurement and the history.
+
+      Uses its own plan file (up_aks.tfplan), never the default `tfplan`, so a
+      partial-graph plan can never be picked up by a later whole-graph
+      `task up`. Override the input with INPUT=inputs/your.yaml.
+    env:
+      INPUT: '{{.INPUT}}'
+    cmds:
+      - bash scripts/up_level.sh aks
+  up:bastion:
+    desc: >
+      Converge ONLY module.bastion (M-10, PRD §10 U5). Delegates to
+      scripts/up_level.sh, which plans with `-target=module.bastion` and hands
+      that plan to `task up`'s gate — it owns no gate of its own.
+
+      Creates: Azure Bastion and its public IP — the two resources in
+      modules/bastion/main.tf.
+
+      This is the DL-7 access path, and explicitly not a jumpbox VM: PRD NG5
+      rules one out precisely because Bastion makes it unnecessary. What this
+      level does NOT provision is the direct-to-API-server tunnel — PRD R-1
+      records `az aks bastion` direct-to-API tunneling as Preview and
+      operational rather than provisioned by this IaC, so the provisioned path
+      is node SSH over Bastion (PRD §8.4's required `linux_profile.ssh_key`,
+      and DL-7).
+
+      TARGETED APPLIES PRUNE THE GRAPH DOWNSTREAM ONLY: terraform also plans
+      everything this level DEPENDS ON, so a targeted apply can create more
+      than the level named, while the resources that depend on this one are NOT
+      updated — so the state can still be incomplete. This is for incremental
+      bring-up and repair; steady state is the full graph via
+      `task plan && task up`. scripts/up_level.sh's header carries the
+      measurement and the history.
+
+      Uses its own plan file (up_bastion.tfplan), never the default `tfplan`, so a
+      partial-graph plan can never be picked up by a later whole-graph
+      `task up`. Override the input with INPUT=inputs/your.yaml.
+    env:
+      INPUT: '{{.INPUT}}'
+    cmds:
+      - bash scripts/up_level.sh bastion
+  up:access:
+    desc: >
+      Converge ONLY module.access (M-10, PRD §10 U5). Delegates to
+      scripts/up_level.sh, which plans with `-target=module.access` and hands
+      that plan to `task up`'s gate — it owns no gate of its own.
+
+      Creates: the role assignment and the optional report-only Conditional
+      Access policy — the two resources in modules/access/main.tf.
+
+      Depends on aks: the assignment is scoped to the cluster id. This is also
+      the one level passed no resourceGroup at all.
+
+      TARGETED APPLIES PRUNE THE GRAPH DOWNSTREAM ONLY: terraform also plans
+      everything this level DEPENDS ON, so a targeted apply can create more
+      than the level named, while the resources that depend on this one are NOT
+      updated — so the state can still be incomplete. This is for incremental
+      bring-up and repair; steady state is the full graph via
+      `task plan && task up`. scripts/up_level.sh's header carries the
+      measurement and the history.
+
+      Uses its own plan file (up_access.tfplan), never the default `tfplan`, so a
+      partial-graph plan can never be picked up by a later whole-graph
+      `task up`. Override the input with INPUT=inputs/your.yaml.
+    env:
+      INPUT: '{{.INPUT}}'
+    cmds:
+      - bash scripts/up_level.sh access
+  up:remote-dns:
+    desc: >
+      Converge ONLY module.remote_dns (M-10, PRD §10 U5). Delegates to
+      scripts/up_level.sh, which plans with `-target=module.remote_dns` and hands
+      that plan to `task up`'s gate — it owns no gate of its own.
+
+      Creates: the DNS private resolver and its inbound endpoint — the two
+      resources in modules/remote_dns/main.tf.
+
+      Optional; input key dnsResolver. The inbound endpoint is what carries the
+      inbound_private_ip output.
+
+      TARGETED APPLIES PRUNE THE GRAPH DOWNSTREAM ONLY: terraform also plans
+      everything this level DEPENDS ON, so a targeted apply can create more
+      than the level named, while the resources that depend on this one are NOT
+      updated — so the state can still be incomplete. This is for incremental
+      bring-up and repair; steady state is the full graph via
+      `task plan && task up`. scripts/up_level.sh's header carries the
+      measurement and the history.
+
+      Uses its own plan file (up_remote_dns.tfplan), never the default `tfplan`, so a
+      partial-graph plan can never be picked up by a later whole-graph
+      `task up`. Override the input with INPUT=inputs/your.yaml.
+    env:
+      INPUT: '{{.INPUT}}'
+    cmds:
+      - bash scripts/up_level.sh remote_dns
+  up:incremental:
+    desc: >
+      Bring the deployment up one LEVEL at a time, in dependency order (M-10,
+      PRD §10 U5): network -> identity -> egress -> aks -> bastion -> access -> remote_dns.
+
+      Each level goes through `task up`'s gate separately, so every step is
+      approved (or, with execution.humanInteraction:false, applied) on its own.
+      A level that is switched off in input.yaml plans nothing and reports why
+      — and then still goes through the gate, so under the default
+      execution.humanInteraction:true the operator is asked to approve an EMPTY
+      plan straight after being told there is nothing to do. That is deliberate
+      rather than tidy: every path through up_level.sh hands its plan to up.sh,
+      which is what guarantees the plan file is always consumed and never left
+      on disk for a later whole-graph `task up` to pick up. Skipping the
+      delegation on rc 0 would add a second exit path whose only job is to
+      delete the artifact the first path consumes.
+      The run STOPS at the first failure rather than applying a later level
+      against a half-built earlier one.
+
+      SEQUENTIAL BY CONSTRUCTION, and `deps:` is deliberately NOT used. The
+      Tracker row for this work says "with `deps:` order", which cannot be taken
+      literally: MEASURED on go-task 3.52.0, `deps:` entries run in PARALLEL —
+      a fixture whose first dep sleeps logs the second one first, so listing
+      order is not execution order. Two things make that disqualifying here, and
+      either alone would: the levels have hard ordering requirements (Network
+      Contributor on the VNet before the cluster), and PRD §11 B5 is a
+      single-writer model in which two concurrent applies would contend for the
+      same state lease. `cmds: - task:` is measured to preserve order and is
+      what this task uses; tests/test_m10_up_level.sh asserts the order and the
+      interleaving from the call log rather than from this file's text.
+
+      THE ORDER IS ANCHORED TO main.tf, not to this comment. go-task cannot
+      expand a shell variable into a task list, so the sequence genuinely exists
+      twice — here and as scripts/up_level.sh's LEVEL_ORDER — and an earlier
+      version of this description wrongly called that script "the single
+      definition both read from". Two assertions in
+      tests/test_m10_up_level.sh keep it honest: the two texts must agree, and
+      every inter-module reference derived from main.tf must run forwards in the
+      list. Which reads what, precisely, because two earlier versions of this
+      sentence got it wrong in opposite directions: the consistency check reads
+      THIS file's text and the script's LEVEL_ORDER; the edge check reads
+      main.tf and that same LEVEL_ORDER, and neither reads the call log. The
+      call log is what the ORDER and INTERLEAVING assertions read. Before the first, reordering LEVEL_ORDER survived the whole mutation
+      battery; before the second, a reorder applied consistently to all three
+      texts did too, even one putting aks ahead of identity against main.tf's
+      own depends_on. One constraint is NOT DERIVABLE from the graph and is pinned
+      only by that cross-text consistency: egress before aks, for the
+      userDefinedRouting reason given on that task. "Not derivable" rather than
+      "unasserted" — the hand-typed order does pin it, just not against
+      anything independent.
+
+      This is bring-up, not steady state: once the deployment exists, converge
+      it with `task plan && task up` over the whole graph.
+    cmds:
+      - task: up:network
+      - task: up:identity
+      - task: up:egress
+      - task: up:aks
+      - task: up:bastion
+      - task: up:access
+      - task: up:remote-dns
   backend:bootstrap:
     desc: >
       Create the azurerm state storage account + container (C-05, R-6 —

@@ -432,6 +432,7 @@ if [ -z "$TASK_BIN" ]; then
   skip_check "task output succeeds (go-task not on PATH)"
   skip_check "task output renders the report (go-task not on PATH)"
   skip_check "task output -- -json is refused (go-task not on PATH)"
+  skip_check "the task-level refusal is the POSITIONAL-ARG guard (no go-task)"
   skip_check "a refused task invocation does not reach terraform (no go-task)"
 else
   P="$WORK/p17"; scratch_project "$P" yes

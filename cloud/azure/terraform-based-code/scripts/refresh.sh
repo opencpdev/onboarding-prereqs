@@ -37,7 +37,7 @@ set -uo pipefail
 
 if [ "$#" -gt 0 ]; then
   echo "refresh: FAILED — this task takes no positional arguments, but got: $*" >&2
-  echo "  targeted work (-target=...) is Tracker M-10/PRD U5, not yet built." >&2
+  echo "  targeted work is the per-level tasks: task up:<level> (M-10/U5)." >&2
   exit 1
 fi
 

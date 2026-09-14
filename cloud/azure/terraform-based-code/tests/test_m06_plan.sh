@@ -576,7 +576,7 @@ has "$OUT" "CHANGES PENDING" \
 
 # CASE 22 — positional arguments are REFUSED rather than silently dropped.
 # `task plan -- -target=module.network` did nothing and said nothing; targeted
-# plans are M-10/U5 and do not exist yet, so saying so is the honest answer.
+# plans are M-10/U5, which now exists, so the refusal points at it.
 # =============================================================================
 P="$WORK/p22"; scratch_project "$P" yes
 make_stubs "$WORK/bin22" terraform 2
@@ -588,8 +588,20 @@ has "$OUT" "-target=module.network" \
   && check "the refusal echoes back what was passed" 0 \
   || check "the refusal echoes back what was passed" 1
 has "$OUT" "M-10" \
-  && check "the refusal names the row that will add targeting" 0 \
-  || check "the refusal names the row that will add targeting" 1
+  && check "the refusal names the row that owns targeting" 0 \
+  || check "the refusal names the row that owns targeting" 1
+# AND IT POINTS AT THE TASKS THAT NOW EXIST. Until M-10 landed this message
+# said targeted plans were "not yet built"; M-10 made that false and reworded
+# it. Nothing pinned the wording — both the old and the new text contain
+# "M-10", so reverting all four scripts to the false version left this suite
+# and test_m09_tasks green. Asserted here because a refusal that names a
+# non-existent capability is worse than no guidance at all.
+has "$OUT" "task up:" \
+  && check "and points at the up:<level> tasks, which now exist" 0 \
+  || check "and points at the up:<level> tasks, which now exist" 1
+has "$OUT" "not yet built" \
+  && check "and does NOT still say targeting is unbuilt" 1 \
+  || check "and does NOT still say targeting is unbuilt" 0
 file_has "$WORK/calls.log" "plan" \
   && check "a refused invocation does NOT reach terraform" 1 \
   || check "a refused invocation does NOT reach terraform" 0

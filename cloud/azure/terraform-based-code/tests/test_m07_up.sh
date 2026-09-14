@@ -689,6 +689,18 @@ OUT="$(cd "$P" && env -i PATH="$WORK/bin19" HOME="$WORK" \
       /bin/bash scripts/up.sh -target=module.network </dev/null 2>&1)"
 RC=$?
 check "a positional argument is refused" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+# AND THE REFUSAL POINTS AT THE TASKS THAT NOW EXIST. Until M-10 this message
+# said targeted applies were "not yet built"; M-10 built them and reworded it.
+# The rewording was unfalsifiable — both versions contain "M-10" — and M-10's
+# own review caught the same gap on plan.sh and destroy.sh while leaving this
+# one and refresh.sh unpinned: reverting those two to the false wording left
+# every suite green.
+has "$OUT" "task up:" \
+  && check "the refusal points at the up:<level> tasks" 0 \
+  || check "the refusal points at the up:<level> tasks" 1
+has "$OUT" "not yet built" \
+  && check "and does NOT still say targeting is unbuilt" 1 \
+  || check "and does NOT still say targeting is unbuilt" 0
 file_has "$WORK/calls.log" "apply" \
   && check "a refused invocation does NOT apply" 1 \
   || check "a refused invocation does NOT apply" 0
@@ -1152,16 +1164,20 @@ has "$EVERY_CALL" " plan" \
 has "$EVERY_CALL" "apply" \
   && check "the accumulated log really holds apply invocations" 0 \
   || check "the accumulated log really holds apply invocations" 1
-# The LAST case that actually applies, which depends on whether go-task is
-# present: CASE 24's p24d runs after CASE 20 when it does. Naming CASE 20
-# unconditionally was a false claim in the exact class CLAUDE.md calls out.
-# DERIVED FROM THE LOG, then cross-checked against the literal. Naming a case
-# by hand has now been wrong TWICE — first CASE 20 (CASE 24 applies later),
-# then CASE 24's p24d (p24b applies later still) — each time a false claim
-# inside the suite whose job is to stop false claims. The literal is kept
-# because it states the intent, but the derived line is what makes a stale
-# literal LOUD: add a case that applies after this point and the second
-# assertion fails instead of quietly meaning less.
+# WHICH CASE APPLIED LAST IS NOT ASSERTED, and the reason is worth more than
+# the assertion was. A literal naming that case stood here and was wrong four
+# times: CASE 20 (CASE 24 applies later), then CASE 24's p24d (p24b later
+# still), then the go-task-less branch's /p20b — which made this suite RED on
+# any machine without go-task — and then the value measured to replace it,
+# which was right only for the environment it was measured in. Measured on one
+# tree, three environments:
+#   full PATH with go-task         -> /p24b
+#   full PATH minus go-task        -> /p26two
+#   restricted PATH (no pty tools) -> /p26okutf8addr
+# The value is a property of which FIXTURES the harness reached, not of
+# anything up.sh does, so no literal can be right and no environment-
+# independent replacement would test up.sh either. What remains below is the
+# part that guards the log itself.
 # FORK-FREE, like every other assertion input in this file. This was a
 # `grep ... | tail -1` pipeline — harmless in fact, because `tail` drains its
 # input so `grep` cannot take SIGPIPE — but the header claims NO assertion
@@ -1174,10 +1190,22 @@ done < "$WORK/all_calls.log"
 [ -n "$LAST_LOGGED_APPLY" ] \
   && check "the accumulated log holds at least one apply" 0 \
   || check "the accumulated log holds at least one apply" 1
-if [ -n "${TASK_BIN:-}" ]; then LAST_APPLY="/p24b |"; else LAST_APPLY="/p20b |"; fi
-has "$LAST_LOGGED_APPLY" "$LAST_APPLY" \
-  && check "the LAST apply in the log is the case this claims ($LAST_APPLY)" 0 \
-  || check "the LAST apply in the log is the case this claims ($LAST_APPLY)" 1
+# THE "WHICH CASE APPLIED LAST" ASSERTION WAS DELETED HERE, and the reason is
+# the more useful artefact. The comment above records it being wrong twice from
+# naming a case by hand. M-10 found it wrong a THIRD time — the go-task-less
+# branch still said `/p20b` — and the attempted fix was wrong a FOURTH time,
+# because the value is not a property of up.sh at all. Measured, same tree,
+# three environments:
+#   full PATH with go-task        -> /p24b
+#   full PATH minus go-task       -> /p26two
+#   restricted PATH (no pty tools)-> /p26okutf8addr
+# Whichever literal is written, two of those three fail. The assertion was
+# testing which FIXTURES the harness happened to reach, not anything up.sh
+# does, so no literal can be right and the "derived line makes a stale literal
+# LOUD" argument above defends a claim about the suite rather than the code.
+# What it protected — that the log's last apply is the case the surrounding
+# comment reasons about — is a narrative property, and the assertion below
+# ("at least one apply") is the part that guards the log itself.
 
 # =============================================================================
 echo

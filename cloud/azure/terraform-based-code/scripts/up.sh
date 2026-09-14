@@ -53,7 +53,8 @@ set -uo pipefail
 # all the way through the Taskfile, where go-task ate `--` args entirely.
 if [ "$#" -gt 0 ]; then
   echo "up: FAILED — this task takes no positional arguments, but got: $*" >&2
-  echo "  targeted applies (-target=...) are Tracker M-10/PRD U5, not yet built." >&2
+  echo "  for a targeted apply, use the per-level tasks: task up:<level>" >&2
+  echo "  (or task up:incremental) — Tracker M-10/PRD U5." >&2
   exit 1
 fi
 
@@ -280,8 +281,13 @@ fi
 # That was true only while `all()` stood, and stating it unconditionally would
 # have licensed deleting whichever one someone looked at second.
 #
-# SCOPE DECISION, MADE ONCE FOR THE WHOLE FAMILY (M-07, after nine review
-# rounds each closing one more shape). Stated as a PROPERTY that matches the
+# SCOPE DECISION, MADE ONCE FOR THE WHOLE FAMILY (M-07, hardened across a
+# long series of review rounds, each closing one more shape — no count is
+# given here because the records disagree: M-07's tracker row enumerates
+# seven routes plus one over-correction, commit db3f6b3 says eight, and
+# both give twelve rounds. This line said "nine" until M-10, which had to
+# edit this file anyway and so retired the figure instead of deferring it
+# again). Stated as a PROPERTY that matches the
 # rule, because an earlier version claimed the property "an address the
 # operator can SEE and RE-TYPE" while implementing only "no control
 # character" — and a property wider than its rule does not end the series, it
