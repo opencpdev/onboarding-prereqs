@@ -9,8 +9,12 @@
 # it is NOT a source of truth and has never once been right for a whole commit.
 # DERIVE what exists:
 #   task --list
-# Still to land in Epic M as of M-08: lint, policy, approve, refresh, destroy,
-# decommission, up:<level>, and CI wiring (M-11).
+# Still to land as EPIC M *TASKS* as of M-09: up:<level> (M-10), CI wiring
+# (M-11), lint and policy (M-12). `approve` (O-04) and `decommission` (O-06)
+# are Epic O and were listed here in error. Epic M also has M-13 (pre-commit
+# slice) at Partial, which adds no task and so appears nowhere in this file.
+# This list has been wrong in every form it has taken, which is why the lines
+# above tell you to derive it from `task --list` instead of trusting it.
 # =============================================================================
 version: '3'
 
@@ -251,6 +255,57 @@ tasks:
       # `{{.CLI_ARGS}}` so the script's refusal of positional arguments is
       # reachable through the task — without it go-task drops `--` args.
       - bash scripts/output.sh {{.CLI_ARGS}}
+
+  refresh:
+    desc: >
+      Drift refresh (M-09): reconcile STATE with what actually exists, via
+      `plan -refresh-only` handed to `task up`'s gate. Delegates to
+      scripts/refresh.sh.
+
+      It does not modify infrastructure, but it DOES write state, so it goes
+      through the same approval path as any other apply rather than rewriting
+      state silently. Exit 0 with "no drift" means state already matched.
+
+      Uses its own plan file (refresh.tfplan) and leaves a pending `tfplan`
+      untouched.
+    env:
+      # PASSED EXPLICITLY. `task refresh INPUT=x` sets a go-task VARIABLE, not
+      # an environment variable, so without this the script read the DEFAULT
+      # input while the operator had named another — and for `destroy` that
+      # meant U8 deciding from a file nobody chose. Verbatim the defect M-06's
+      # review found; these two were added as the only input-consuming tasks
+      # that lacked it, while the comment above claimed every sibling had it.
+      INPUT: '{{.INPUT}}'
+    cmds:
+      # `{{.CLI_ARGS}}` so the script's refusal of positional arguments is
+      # reachable through the task — without it go-task drops `--` args.
+      - bash scripts/refresh.sh {{.CLI_ARGS}}
+
+  destroy:
+    desc: >
+      Tear down the WHOLE state (M-09, PRD §13). Delegates to
+      scripts/destroy.sh. This is the most destructive command in the repo.
+
+      It owns NONE of its own safety: it builds a `plan -destroy` and hands it
+      to scripts/up.sh, so U8 decides — execution.confirmDestroy must be true,
+      or an interactive run must re-type the address; with
+      humanInteraction:false and confirmDestroy:false it FAILS FAST rather
+      than tearing down silently. One gate, in one place.
+
+      Uses its own plan file (destroy.tfplan), because up.sh applies whatever
+      PLAN_OUT names: a destroy plan left at the default `tfplan` would be
+      applied by the next `task up`.
+
+      Destroying only the `lifecycle.delete:true` set is `decommission`, a
+      different task (Tracker O-06), not this one.
+    env:
+      # See the note on `refresh`. For THIS task the consequence was a silent
+      # unattended teardown: `task destroy INPUT=prod.yaml` planned the default
+      # file, and up.sh read execution.confirmDestroy from it too — so U8
+      # permitted a destroy the operator's own input forbade.
+      INPUT: '{{.INPUT}}'
+    cmds:
+      - bash scripts/destroy.sh {{.CLI_ARGS}}
 
   init:
     desc: >
