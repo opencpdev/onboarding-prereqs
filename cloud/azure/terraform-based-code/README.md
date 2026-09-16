@@ -148,3 +148,121 @@ to run without must appear in Prerequisites with an install command, every task
 its "Needed by" column names must be real, and the steps above must stay in
 PRD §13's order with `policy` after `plan`. It exists because this README
 repeatedly went stale without anything noticing.
+
+## Secrets and state
+
+**Decision (O-1): credentials reach Terraform through the environment, never
+through a Key Vault data source.** PRD §20 left this open as "env vars vs Key
+Vault data sources", and it blocked CI `up` (M-11). It is now closed, in favour
+of the environment, for three reasons:
+
+1. **A Key Vault data source copies the secret into state.** `data
+   "azurerm_key_vault_secret"` resolves at plan time and its value is persisted
+   in the state file — in plaintext, on every plan. Reaching for a vault to
+   *avoid* plaintext secrets would therefore create the exact exposure it was
+   meant to prevent, in a file that is harder to rotate than the secret.
+2. **It cannot bootstrap itself.** Reading a vault requires a credential
+   Terraform already has, so the first credential can never come from the
+   vault. Something has to come from the environment regardless.
+3. **There is almost nothing to hold.** This repo is secretless by
+   architecture: DL-4 mandates user-assigned managed identities for both the
+   control plane and the kubelet, so nothing it creates *mints* a password.
+   The one exception worth naming is `azurerm_kubernetes_cluster`, which
+   exports `kube_config` — provider-marked sensitive, and written into state
+   whenever it exists. It is not a credential here only because
+   `main.tf`'s `local_account_disabled = try(local.aks.disableLocalAccounts,
+   true)` disables local accounts by default; flip that and this reason
+   weakens, which is exactly why it is written down rather than assumed.
+   Otherwise the only credential in the picture is the one Terraform
+   authenticates *with*.
+
+**Reconciling PRD §11.** Its last bullet reads "Reference Key Vault via `data`
+sources rather than hardcoding secret values", which looks like the opposite of
+this decision and is not. That advice is relative to **hardcoding** — between a
+literal in a `.tf` file and a Key Vault data source, the data source is better.
+The environment is a third option §11 does not weigh, and it beats both: the
+value reaches the provider without being written to disk *or* to state. So §11's
+ranking stands where it applies; this decision simply picks an option outside
+it. `tests/test_n02_secrets.sh` hard-fails any `data "azurerm_key_vault_secret"`
+accordingly — which means a future requirement that genuinely needs one must
+amend **PRD §11 and this section and that test**, not just delete the
+assertion.
+
+**How that credential is supplied.** Locally, `az login` — the default path,
+and what `task preflight` checks. In CI, **OIDC / workload identity
+federation**, so the pipeline holds no long-lived secret at all: the provider
+accepts a short-lived federated token via `ARM_USE_OIDC` with `ARM_CLIENT_ID`,
+`ARM_TENANT_ID` and `ARM_SUBSCRIPTION_ID`. Those names are not quoted from
+memory — they were read out of the pinned provider binary itself
+(`azurerm 4.81.0`, resolved by `versions.tf`'s `~> 4.0` and the committed
+lock), which also carries `ARM_OIDC_TOKEN`, `ARM_OIDC_TOKEN_FILE_PATH`,
+`ARM_OIDC_REQUEST_URL` and `ARM_OIDC_REQUEST_TOKEN` for the token plumbing,
+plus `ARM_USE_CLI` and `ARM_USE_MSI` for the other two paths. Re-derive by
+grepping the plugin for the specific names, NOT with an open-ended
+`ARM_[A-Z_]+` — string literals sit adjacent in the binary with no separator,
+so an unbounded pattern returns run-together garbage like
+`ARM_CLIENT_IDARM_TENANT_ID` (measured, which is why this recipe is written
+the long way):
+
+```bash
+grep -aoE 'ARM_(USE_OIDC|USE_CLI|USE_MSI|CLIENT_ID|CLIENT_SECRET|TENANT_ID|SUBSCRIPTION_ID|OIDC_TOKEN|OIDC_TOKEN_FILE_PATH|OIDC_REQUEST_URL|OIDC_REQUEST_TOKEN)' \
+  .terraform/providers/*/hashicorp/azurerm/*/*/terraform-provider-azurerm* | sort -u
+```
+A service principal with
+`ARM_CLIENT_SECRET` is supported by the provider but is *not* the path this
+repo recommends; if it is ever used, the secret belongs in the CI platform's
+own secret store and nowhere else. `task preflight` emits
+`export ARM_SUBSCRIPTION_ID=` from `input.yaml` (PRD §16) so the subscription
+is never hard-coded in `providers.tf`.
+
+**What is never committed.** State first: it records every attribute of every
+resource in plaintext, including anything a provider marked sensitive, which is
+why PRD §11 keeps it in the Blob backend (the *primary* option — §11/DL-T2 also
+permits a `local` backend, whose state sits on disk and is gitignored the same
+way) and `.gitignore` refuses it here, via `**/.terraform/*`, `*.tfstate` and
+`*.tfstate.*`. Alongside it: **saved plans** (`tfplan`, `*.tfplan`) — a plan
+holds the resolved attribute values, which is why `.gitignore`'s own comment
+calls them possibly sensitive — plus `*.tfvars`, `inputs/backend.hcl`, and
+`inputs/input.yaml`, your own config, which carries your subscription id and
+storage account names.
+
+`.gitignore` also keeps an un-ignore exception for `*.example.tfvars`. No such
+file is committed today, and that is an **outstanding deliverable, not a
+decision**: PRD §19.1 lists `inputs/input.example.tfvars` ("documented
+alternative input path") and G2/DL-T1 require the `*.tfvars` route to be
+documented as an alternative to `input.yaml`. The exception is pre-placed so
+that adding the example later does not also require amending the ignore rule.
+The committed examples and `.terraform.lock.hcl` stay tracked deliberately.
+
+**Sensitive outputs.** NFR-5 requires `sensitive` on secret-bearing variables
+and outputs. No declaration in this repo needs it today — the only key-named
+one is `ssh_public_key`, which is public by definition — so the requirement is
+currently satisfied by there being nothing to mark. That is a fact about today's
+tree, not a guarantee, so it is enforced by a derived scan rather than trusted.
+
+**`OUTPUT_JSON` — the CI log control.** `scripts/report.sh` masks sensitive
+values in the table but passes the JSON section through verbatim, because
+`terraform output -json` does too and the pass-through is what makes it
+scriptable (D-03). In PRD §13's protected-branch `up → output` job that JSON
+lands in a retained log where no human reads the warning. So `task output`
+takes `OUTPUT_JSON`:
+
+```bash
+task output                      # OUTPUT_JSON=raw (default): D-03's pass-through
+OUTPUT_JSON=masked task output   # sensitive values become <sensitive> in the JSON too
+```
+
+The default is deliberately unchanged, so existing `task output | jq` pipelines
+keep working; masking automatically on a non-terminal stdout was rejected
+because it would make the document depend on whether a pipe is attached. An
+unrecognised value is refused rather than treated as `raw` — a security control
+must not fail open. **M-11's CI job must set `OUTPUT_JSON=masked`.**
+
+`tests/test_n02_secrets.sh` enforces all of the above: that no state file is
+tracked and that git really ignores the paths above (checked with
+`git check-ignore`, not by reading `.gitignore`), that no tracked file contains
+a secret-shaped *value*, that no `azurerm_key_vault_secret` data source exists,
+that secret-shaped declarations are marked `sensitive`, and that `OUTPUT_JSON`
+masks, leaves ordinary values alone, and fails closed on both an
+unrecognised value and an empty one — the empty case being the realistic
+CI shape, where a workflow interpolates a variable that was never defined.

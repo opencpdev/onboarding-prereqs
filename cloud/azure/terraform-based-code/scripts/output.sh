@@ -22,19 +22,26 @@
 # operator copies into a ticket, so this task names the sensitive outputs
 # up-front rather than letting them find out afterwards.
 #
-# WHAT THE NOTICE DOES NOT DO, stated plainly so nobody reads it as a control:
-# it warns a HUMAN AT A TERMINAL. It does nothing about PRD §13's
-# protected-branch `up -> output` job, where the warning is read by no one and
-# the value lands in a retained CI log — which is the one place this actually
-# matters. Two facts bound the exposure today: NO output in this repo is
-# marked `sensitive = true` (derived from outputs.tf and every
-# modules/*/outputs.tf), so the notice is currently unreachable against the
-# real tree; and changing the JSON to mask would change D-03's contract and
-# the scriptability the pass-through exists for, which is not M-08's call to
-# make unilaterally. The CONTROL belongs to N-02 ("no plaintext secrets"),
-# and M-08's tracker row records it as a known limit rather than as solved.
-# If this is picked up: a masked mode (`OUTPUT_JSON=masked`, or masking when
-# stdout is not a terminal) is the cheap shape, and it needs D-03's agreement.
+# THE NOTICE IS A WARNING, NOT A CONTROL: it warns a HUMAN AT A TERMINAL, and
+# does nothing about PRD §13's protected-branch `up -> output` job, where no
+# one reads it and the value lands in a retained CI log. M-08 recorded that
+# gap and deferred the control to N-02 ("no plaintext secrets"); N-02
+# implements it below as `OUTPUT_JSON`.
+#
+# WHY OPT-IN RATHER THAN DEFAULT. Masking the JSON by default would change
+# D-03's contract and break the scriptability the pass-through exists for
+# (`task output | jq ...`). Masking automatically when stdout is not a
+# terminal was the other candidate and is WORSE: it makes the document depend
+# on whether a pipe is attached, so the same command yields different data in
+# a script than at a prompt — silently. So the mode is explicit, and PRD §13's
+# CI job is the caller that must set it (recorded in the README's
+# "Secrets and state" section, which M-11 has to honour when it writes the
+# workflow).
+#
+# An unknown OUTPUT_JSON value is a FAILURE, not a fallback to raw. A typo
+# (`OUTPUT_JSON=mask`) that silently degraded to the unmasked pass-through
+# would be a security control that fails open, which is the one direction a
+# control must never fail in.
 #
 # AN EMPTY OUTPUT SET IS A SUCCESS. A zero-resource deployment — every level
 # `lifecycle.create:false`, or the terminal state after `decommission` — has no
@@ -134,6 +141,35 @@ if ! jq -e 'type == "object"' <<<"$OUT_JSON" >/dev/null 2>&1; then
   exit 1
 fi
 
+# ---- the JSON masking mode (N-02, O-1) --------------------------------------
+# `${VAR-default}`, NOT `${VAR:-default}`. The colon form treats a SET-BUT-EMPTY
+# value as unset and substitutes `raw` — so `OUTPUT_JSON= task output` printed
+# the unmasked document while the header claimed an unknown value is refused.
+# That is the realistic CI shape, not a contrived one: a workflow writing
+# `OUTPUT_JSON: ${{ vars.OUTPUT_JSON }}` with the variable unset sets it to the
+# empty string. Measured (`OUTPUT_JSON= ` against the test fixture printed the
+# sensitive value), and it is the one direction this control must never fail
+# in. The empty case is now named explicitly rather than folded into `*`, so
+# the message can say which mistake was made.
+OUTPUT_JSON="${OUTPUT_JSON-raw}"
+case "$OUTPUT_JSON" in
+  raw|masked) : ;;
+  "")
+    echo "output: FAILED — OUTPUT_JSON is set but EMPTY." >&2
+    echo "  Refusing rather than defaulting to the unmasked pass-through: an" >&2
+    echo "  empty value usually means a CI variable that was never defined." >&2
+    echo "  set OUTPUT_JSON=raw explicitly, or OUTPUT_JSON=masked for CI logs." >&2
+    exit 1
+    ;;
+  *)
+    echo "output: FAILED — OUTPUT_JSON must be 'raw' or 'masked', got '$OUTPUT_JSON'." >&2
+    echo "  raw (the default) passes the JSON through verbatim, as D-03 specifies." >&2
+    echo "  masked replaces every sensitive value with <sensitive>, for CI logs." >&2
+    echo "  Refusing rather than assuming: a typo must not silently unmask." >&2
+    exit 1
+    ;;
+esac
+
 # ---- the sensitive-output notice -------------------------------------------
 # Named BEFORE the report, so the operator reads it before scrolling past the
 # JSON rather than after pasting it somewhere. Only when there is something to
@@ -141,18 +177,54 @@ fi
 SENSITIVE="$(jq -r 'to_entries[] | select(.value.sensitive == true) | .key' \
              <<<"$OUT_JSON" 2>/dev/null)"
 if [ -n "$SENSITIVE" ]; then
-  echo "output: NOTE — the JSON section below is UNMASKED, and these outputs"
-  echo "  are sensitive:"
+  # BRANCHED ON THE MODE. Unbranched, this notice asserted "the JSON section
+  # below is UNMASKED" and "Treat the JSON section as secret material"
+  # immediately before the masking ran — a false statement printed into the
+  # very CI log the masking exists to protect, and the more dangerous
+  # direction of wrong: it tells a reader the log is contaminated when it is
+  # not, so a real leak elsewhere gets dismissed as this known one.
+  if [ "$OUTPUT_JSON" = "masked" ]; then
+    echo "output: NOTE — these outputs are sensitive, and OUTPUT_JSON=masked"
+    echo "  so their values are replaced with <sensitive> in BOTH sections:"
+  else
+    echo "output: NOTE — the JSON section below is UNMASKED, and these outputs"
+    echo "  are sensitive:"
+  fi
   while IFS= read -r _name; do
     [ -n "$_name" ] && echo "    $_name"
   done <<<"$SENSITIVE"
-  echo "  The TABLE masks them; the JSON does not, because 'terraform output"
-  echo "  -json' does not either and the JSON is a faithful pass-through (D-03)."
-  echo "  Treat the JSON section as secret material."
+  if [ "$OUTPUT_JSON" = "masked" ]; then
+    echo "  Re-run without OUTPUT_JSON=masked if you need the real values."
+  else
+    echo "  The TABLE masks them; the JSON does not, because 'terraform output"
+    echo "  -json' does not either and the JSON is a faithful pass-through (D-03)."
+    echo "  Treat the JSON section as secret material."
+    echo "  OUTPUT_JSON=masked replaces them in the JSON too (N-02)."
+  fi
+fi
+
+# ---- mask, if asked ---------------------------------------------------------
+# Applied to the document HANDED TO THE FORMATTER, because report.sh is what
+# prints the JSON section. The table is already masked by report.sh itself, so
+# this closes the JSON half and nothing else changes.
+REPORT_JSON="$OUT_JSON"
+if [ "$OUTPUT_JSON" = "masked" ]; then
+  REPORT_JSON="$(jq '
+    with_entries(if .value.sensitive == true
+                 then .value.value = "<sensitive>"
+                 else . end)' <<<"$OUT_JSON")"
+  MASK_RC=$?
+  if [ "$MASK_RC" -ne 0 ] || [ -z "$REPORT_JSON" ]; then
+    echo "output: FAILED — could not mask the JSON (jq exited $MASK_RC)." >&2
+    echo "  refusing to print the UNMASKED document after being asked to mask." >&2
+    exit 1
+  fi
+  echo "output: OUTPUT_JSON=masked — sensitive values in the JSON section are"
+  echo "  replaced with <sensitive>. The table masks them either way."
 fi
 
 # ---- report -----------------------------------------------------------------
-bash scripts/report.sh <<<"$OUT_JSON"
+bash scripts/report.sh <<<"$REPORT_JSON"
 REPORT_RC=$?
 if [ "$REPORT_RC" -ne 0 ]; then
   echo "output: FAILED — scripts/report.sh exited $REPORT_RC (see above)." >&2

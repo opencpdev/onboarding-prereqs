@@ -411,6 +411,7 @@ DECLARING_SUITES = frozenset({
     "tests/test_m10_up_level.sh",
     "tests/test_m12_lint_policy.sh",
     "tests/test_n01_readme.sh",
+    "tests/test_n02_secrets.sh",
     "tests/test_preflight.sh",
     "tests/test_validate.sh",
 })

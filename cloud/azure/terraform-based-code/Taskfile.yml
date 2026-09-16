@@ -250,10 +250,21 @@ tasks:
       run separately and both statuses are checked, and the JSON is validated
       before the formatter sees it.
 
-      The TABLE masks sensitive values; the JSON section does NOT, because
-      `terraform output -json` does not either and the JSON is a faithful
-      pass-through. When any output is sensitive this task says so BEFORE
-      printing it — treat the JSON section as secret material.
+      The TABLE always masks sensitive values. The JSON section does not by
+      DEFAULT, because `terraform output -json` does not either and the
+      pass-through is what makes it scriptable (D-03) — when any output is
+      sensitive this task says so BEFORE printing it.
+
+      OUTPUT_JSON=masked (N-02, O-1) replaces sensitive values with
+      <sensitive> in the JSON section too. Use it wherever the output is
+      RETAINED rather than read once — PRD §13's protected-branch
+      `up -> output` job above all, where the warning above is read by nobody
+      and the value lands in a kept log. `OUTPUT_JSON=raw` is the default; an
+      unrecognised or EMPTY value is refused rather than treated as raw, so
+      the control cannot fail open on an undefined CI variable.
+
+        task output                      # raw: D-03's pass-through
+        OUTPUT_JSON=masked task output   # for CI logs
 
       An empty output set is a SUCCESS, not an error: a zero-resource
       deployment has no outputs and PRD §13's `task up output` job runs in
