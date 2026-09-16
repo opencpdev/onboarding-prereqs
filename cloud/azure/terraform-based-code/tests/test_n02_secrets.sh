@@ -326,9 +326,24 @@ _probe_one "storage account key" "$_AK_RE" \
 # it.) The `AccountKey=` and `sig=` probes were already safe by accident: in
 # source they are followed by `$(`,
 # which is outside their character classes.
+# THE PHRASE IS SPLIT TOO, not just the dashes. `detect-private-key` in
+# `.pre-commit-config.yaml` blocklists the PEM header phrases WITHOUT their
+# leading dashes, so assembling only the dashes at runtime still left a
+# blocklisted phrase in this file — and the hook flagged this suite as
+# containing a private key, which would block every commit in the repo. Found
+# the first time `pre-commit run --all-files` was actually executed here.
+# (This note describes the phrases rather than quoting one, because the first
+# draft of this very comment reintroduced the match it was explaining.)
+#
+# The earlier self-match check missed it because it tested this file against
+# THIS suite's four patterns and not against the OTHER tool's blocklist. The
+# lesson generalises: "never write an instantiated match whole" has to be
+# measured against every detector that reads the file, not just the one the
+# file implements.
 _pem_dashes="$(printf -- '-%.0s' $(seq 1 5))"
+_pem_kw="PRIVATE"" KEY"        # split so no blocklisted phrase is contiguous here
 _probe_one "private key block" "$_PEM_RE" \
-  "${_pem_dashes}BEGIN RSA PRIVATE KEY${_pem_dashes}"
+  "${_pem_dashes}BEGIN RSA ${_pem_kw}${_pem_dashes}"
 _probe_one "SAS signature" "$_SAS_RE" \
   "https://x.blob.core.windows.net/c/b?sv=2021-01-01&sig=$(printf 'Z%.0s' $(seq 1 44))"
 _cs_key="client""_secret"          # split, so the joined form is never in source
@@ -402,6 +417,48 @@ rm -rf "$_probe_dir"
 [ -n "$_raw_matches_ref" ] \
   && check "and the raw pattern DOES match a reference (so the exclusion is load-bearing)" 0 \
   || check "and the raw pattern DOES match a reference (so the exclusion is load-bearing)" 1
+
+# ---- the OTHER detector's blocklist, which this suite once tripped --------
+# `detect-private-key` (pre-commit) blocklists the PEM header phrases WITHOUT
+# leading dashes, so `$_PEM_RE` above does not cover them, and a tracked file
+# can carry one while this suite stays green — which is exactly what happened
+# to THIS file. That hook runs only at commit time and only where pre-commit
+# is installed (it was NOT installed on the machine this row was built on and
+# had to be added before it could be run at all), so the rule is enforced here
+# too, where `task test` always runs it.
+#
+# The patterns are ASSEMBLED from parts, for the reason the probe note above
+# gives: written whole, this assertion would flag its own source.
+_pk_kw="PRIVATE"" KEY"
+_pk_res="BEGIN $_pk_kw"
+for _k in RSA DSA EC OPENSSH ENCRYPTED; do
+  _pk_res="$_pk_res|BEGIN $_k $_pk_kw"
+done
+# This entry has no "PRIVATE KEY" to split, so it is split on its own tail —
+# written whole, it flagged this file, which is the FOURTH time in this
+# project that writing a detector's literal made the writing file match it.
+# The general rule, now stated once: any phrase a scanner looks for must be
+# assembled at runtime in the file that names it.
+_pk_res="$_pk_res|PuTTY-User-Key-File""-2|BEGIN PGP $_pk_kw BLOCK"
+_saved_hits="$_scan_hits"; _scan_hits=""
+_scan "pre-commit private-key blocklist" "$_pk_res"
+_pk_hits="$_scan_hits"; _scan_hits="$_saved_hits"
+[ -z "$_pk_hits" ] \
+  && check "and no tracked file trips pre-commit's private-key blocklist" 0 \
+  || { echo "   hits:$_pk_hits"; \
+       check "and no tracked file trips pre-commit's private-key blocklist" 1; }
+# Probed, like every other scan in this file.
+_probe_dir="$(mktemp -d)" || die "mktemp -d failed"
+printf '%sBEGIN RSA %s%s\n' "$_pem_dashes" "$_pk_kw" "$_pem_dashes" > "$_probe_dir/planted"
+_saved_tracked="$TRACKED"; _saved_hits="$_scan_hits"
+TRACKED="$_probe_dir/planted"; _scan_hits=""
+_scan "pre-commit private-key blocklist" "$_pk_res"
+_pk_probe="$_scan_hits"
+TRACKED="$_saved_tracked"; _scan_hits="$_saved_hits"
+rm -rf "$_probe_dir"
+[ -n "$_pk_probe" ] \
+  && check "and that blocklist scan detects a planted header (not dead)" 0 \
+  || check "and that blocklist scan detects a planted header (not dead)" 1
 
 # =============================================================================
 # CASE 3 — THE O-1 DECISION IS DOCUMENTED (the row's first clause).
