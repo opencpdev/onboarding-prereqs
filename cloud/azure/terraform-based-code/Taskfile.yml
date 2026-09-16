@@ -635,6 +635,45 @@ tasks:
       - task: up:bastion
       - task: up:access
       - task: up:remote-dns
+  hooks:
+    desc: >
+      Run the pre-commit OFFLINE slice the git hook runs (M-13): hygiene,
+      yamllint, terraform fmt, tflint, cue vet, opa check, check_refs.
+
+      THIS TASK EXISTS SO CI AND THE OPERATOR RUN THE SAME COMMAND. DL-12 is
+      "identical local & CI", and ci/github-actions.yml's own header states
+      that every pipeline step is a `task` invocation because the moment CI
+      calls a tool directly the two paths can drift. The first version of
+      M-13's CI enforcement called `pre-commit` directly and falsified that
+      header — review caught it. Wrapping it here keeps the header true and
+      means the README, the CI step and an operator's terminal all name one
+      command.
+
+      pre-commit must run from the GIT ROOT (it matches repo-root-relative
+      paths), and the `-c` is REQUIRED because this config is not at the root:
+      a plain `pre-commit run` dies with "InvalidConfigError:
+      .pre-commit-config.yaml is not a file", and a plain `pre-commit install`
+      bakes that same missing path and then blocks EVERY commit. Both
+      reproduced, not theoretical. The root is resolved with `git rev-parse`
+      rather than a relative `cd ..`, so the task works from anywhere.
+
+      Requires pre-commit on PATH; `tflint` too, or the terraform_tflint hook
+      exits 127 and blocks every commit. Install the hook itself once per
+      clone — see the README's "Pre-commit hooks" section.
+    cmds:
+      - |
+        set -euo pipefail
+        if ! command -v pre-commit >/dev/null 2>&1; then
+          echo "hooks: FAILED — pre-commit is not on PATH." >&2
+          echo "  install it (e.g. 'uv tool install pre-commit' or 'pipx install pre-commit')," >&2
+          echo "  then re-run. The README's Pre-commit hooks section has the details." >&2
+          exit 1
+        fi
+        _root="$(git rev-parse --show-toplevel)"
+        _cfg="$(git rev-parse --show-prefix | sed 's|/$||')/.pre-commit-config.yaml"
+        echo "hooks: pre-commit run --all-files -c $_cfg   (from $_root)"
+        cd "$_root" && pre-commit run --all-files -c "$_cfg"
+
   lint:
     desc: >
       Lint the input AND this repo's own text (M-12, PRD §14 T6). Delegates to

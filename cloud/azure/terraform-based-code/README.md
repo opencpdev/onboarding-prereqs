@@ -382,3 +382,72 @@ cannot be reached from a pull request, and that the credential path is the one
 the secrets decision settled. GitHub-side semantics — auto-created environments
 having no protection rules, the fork token downgrade — are stated from
 documentation, not measured here.
+
+## Pre-commit hooks (M-13)
+
+The fast, **offline** half of the gate runs on every `git commit`: hygiene
+(trailing whitespace, end-of-file, YAML syntax, merge conflicts,
+large files, `detect-private-key`), `yamllint`, `terraform fmt`, `tflint`, `cue vet` over
+`input.yaml` and the positive fixtures, `opa check` over the Rego pack, and
+`check_refs`. The heavy gates — `terraform test`, Terratest, `policy` over a
+saved plan — stay in `task test` / `task policy` and CI.
+
+### Enabling it
+
+```bash
+# once per clone, from the REPOSITORY ROOT, and the -c is REQUIRED
+pre-commit install -c cloud/azure/terraform-based-code/.pre-commit-config.yaml
+
+# run the whole slice by hand at any time — from anywhere in the repo
+task hooks
+```
+
+`task hooks` is the same command CI runs, which is the point: it resolves the
+git root itself and supplies the `-c`, so there is one spelling of this gate
+rather than three that can drift (DL-12). The long form it wraps is
+`pre-commit run --all-files -c cloud/azure/terraform-based-code/.pre-commit-config.yaml`,
+run from the repository root.
+
+**Why `-c` is not optional.** This config is not at the repository root, so a
+plain `pre-commit install` bakes `--config=.pre-commit-config.yaml` into the
+hook and then **blocks every commit** with "No .pre-commit-config.yaml file was
+found". The same applies to running it: a bare `pre-commit run` fails with
+`InvalidConfigError: .pre-commit-config.yaml is not a file`. Both are
+reproducible, not theoretical.
+
+**`tflint` must be on PATH**, or the `terraform_tflint` hook exits 127 and
+likewise blocks every commit. Install it with
+`GOBIN=~/.local/bin go install github.com/terraform-linters/tflint@latest` —
+not the GitHub release zip, which fails TLS on a machine whose clock is behind
+the certificate's `notBefore`.
+
+**This is machine state, not repo content.** `.git/hooks/` is never committed,
+so the hook must be installed once per clone, and the tool itself is a
+per-machine install. `tests/test_m13_precommit.sh` therefore tests what *is*
+durable: that every hook repo is pinned, that the config's scope covers this
+track and nothing outside it, and that no hook can be silently inert — which
+it checks by resolving each hook's `files` ∩ `¬exclude` and its effective
+`stages` (its own, or the config's `default_stages`). It reports the hook's
+absence rather than failing on it; a hook that exists with the *wrong* config
+does fail, since that is the commit-blocking case above.
+
+**An inert hook is the failure mode to watch for**, and it has five shapes,
+each found by measurement rather than reading. A hook can select nothing via
+its own `files:`, via an `exclude:`, via the top-level scope being *narrowed*
+rather than emptied, via a top-level `exclude:`, or it can be removed from the
+commit stage entirely by its own `stages:` or by the config's
+`default_stages`. The first four make pre-commit print
+`(no files to check) Skipped` and exit 0 — an inert hook that looks exactly
+like a passing one. The last two are worse: the hook vanishes from the output
+with no line to notice. Setting `default_stages: [manual]` took a real run
+from twelve hooks to three, at exit 0. The suite resolves all six and
+additionally requires each local hook to still select a file of every class
+its own comments claim it covers.
+
+One bound, stated because it is real: a *remote* hook's `types:` filter is
+declared in that hook's own repository, so a remote hook could still select
+nothing through a type mismatch the suite cannot see. Everything expressed in
+this config is checked.
+
+**CI runs the full slice** on every PR, which is what keeps
+`pre-commit run --all-files` green rather than merely having been green once.

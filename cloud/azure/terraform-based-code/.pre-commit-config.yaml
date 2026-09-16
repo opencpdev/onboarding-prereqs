@@ -38,7 +38,12 @@ repos:
       - id: detect-private-key
 
   - repo: https://github.com/adrienverge/yamllint
-    rev: v1.35.1
+    # M-13: kept in step with the yamllint the `lint` gate and CI install
+    # (ci/github-actions.yml's YAMLLINT_VERSION). They had drifted to v1.35.1
+    # vs 1.38.0, which meant one PR job ran TWO yamllint versions over
+    # overlapping YAML — harmless while both passed, and exactly how an
+    # "identical local & CI" claim decays at the edges. Bump both together.
+    rev: v1.38.0
     hooks:
       - id: yamllint
         args: ["-c", "cloud/azure/terraform-based-code/.yamllint"]

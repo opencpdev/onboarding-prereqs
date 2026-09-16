@@ -72,6 +72,7 @@ env:
   CUE_VERSION: v0.17.1
   TFLINT_VERSION: v0.64.0
   YAMLLINT_VERSION: 1.38.0
+  PRE_COMMIT_VERSION: 4.6.2
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -110,6 +111,7 @@ jobs:
             "https://github.com/open-policy-agent/opa/releases/download/${OPA_VERSION}/opa_linux_amd64_static"
           sudo chmod 0755 /usr/local/bin/opa
           pipx install "yamllint==${YAMLLINT_VERSION}"
+          pipx install "pre-commit==${PRE_COMMIT_VERSION}"
           go install "cuelang.org/go/cmd/cue@${CUE_VERSION}"
           go install "github.com/terraform-linters/tflint@${TFLINT_VERSION}"
           echo "$HOME/go/bin" >> "$GITHUB_PATH"
@@ -166,6 +168,23 @@ jobs:
         run: task plan
       - name: policy
         run: task policy
+
+      # M-13: the offline slice, enforced rather than observed. Its Acceptance
+      # is "`pre-commit run --all-files` green", and a claim that holds only on
+      # the machine where someone last ran it decays silently — `.git/hooks/`
+      # is never committed, so a contributor without the hook installed can
+      # push anything the heavier gates happen not to catch.
+      #
+      # INVOKED AS A TASK, like every other stage. The first version called
+      # `pre-commit` directly and thereby falsified this file's own header
+      # ("every pipeline step is a `task` invocation ... the moment it does,
+      # the two paths can drift") — review caught it. `task hooks` wraps the
+      # exact command, resolves the git root itself and supplies the required
+      # `-c`, so CI, the README and an operator's terminal are one command.
+      # Run LAST, after the task gates: it is the cheapest to diagnose from a
+      # log and the most likely to be a formatting nit.
+      - name: hooks
+        run: task hooks
 
       # NO ARTIFACT UPLOAD. The first draft published `tfplan` with 5-day
       # retention: a saved plan holds resolved attribute values — which is why

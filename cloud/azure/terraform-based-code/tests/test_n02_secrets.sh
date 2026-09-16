@@ -65,7 +65,16 @@ command -v git >/dev/null 2>&1 || die "git is not on PATH; this suite reads the 
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "not inside a git work tree"
 
 # The tracked files under THIS project, paths relative to the project root.
+# GIT'S OWN STATUS IS CHECKED SEPARATELY from the list's contents, so the two
+# failures cannot be confused. Seen once under `task test` and not reproduced
+# (3/3 standalone runs and a later `task test` were clean): this suite aborted
+# with "the tracked list is missing README.md", which blamed the file list for
+# what was far more likely a transient `git ls-files` failure — the same
+# misattribution N-02's scanner had when grep's rc 2 was reported as a broken
+# scanner. If it recurs, the message now says which of the two it was.
 TRACKED="$(git ls-files)"
+_gls_rc=$?
+[ "$_gls_rc" -eq 0 ] || die "git ls-files exited $_gls_rc — git failed, not the tree (transient? re-run)"
 [ -n "$TRACKED" ] || die "git ls-files returned nothing — a vacuous scan would pass everything"
 # THE LIST ITSELF IS CHECKED, not just its non-emptiness. The planted-positive
 # probe below proves no PATTERN is dead, but it substitutes its own file list,
@@ -73,7 +82,8 @@ TRACKED="$(git ls-files)"
 # exactly that point by repointing the scan at a single file and planting a
 # key elsewhere. These are files that must be in any correct tracked set.
 printf '%s\n' "$TRACKED" | grep -qx "README.md" \
-  || die "the tracked list is missing README.md — the file list is wrong, not the tree"
+  || die "the tracked list is missing README.md — either the list is wrong or git\
+ returned a partial answer; re-run, and if it persists the scan scope is broken"
 printf '%s\n' "$TRACKED" | grep -qx "versions.tf" \
   || die "the tracked list is missing versions.tf — the file list is wrong, not the tree"
 printf '%s\n' "$TRACKED" | grep -qE '^modules/.*\.tf$' \
