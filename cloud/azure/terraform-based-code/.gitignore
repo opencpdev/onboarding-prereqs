@@ -36,6 +36,13 @@ tfplan
 inputs/backend.hcl
 !inputs/backend.hcl.example
 
+# The operator's own input, which the README's quickstart tells them to create
+# as `inputs/input.yaml`. Same rationale as backend.hcl above: it carries
+# backend.azurerm.storageAccount, container and config.subscriptionId — the
+# operator-specific content, at a path every operator is now told to create.
+# The committed examples (input.example.yaml, input.minimal.yaml) stay tracked.
+inputs/input.yaml
+
 # Do NOT ignore the committed provider lock file
 !.terraform.lock.hcl
 
