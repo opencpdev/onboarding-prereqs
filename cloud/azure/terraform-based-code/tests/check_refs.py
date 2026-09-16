@@ -80,8 +80,186 @@ understated two of them (R-30 review findings 7 and 5):
   - A reference split across two comment lines.
   - A fixture cited without its `.yaml` suffix.
   - A `check.x_y` with only one underscore.
-  - References living in `.rego`, `.cue`, `.md` or the tracker files, which this
-    script does not read at all.
+  - RUN references living in `.rego`, `.cue`, `.md` or the tracker files.
+    This was worded "which this script does not read at all", which became
+    OVER-BROAD once markdown table-arity checking landed: tracked `.md` IS
+    read, for table arity. It is only RUN/fixture references in those files
+    that go unread.
+
+ENFORCEMENT MECHANICS — which citation forms this gate actually matches.
+Relocated here from modules/remote_dns/outputs.tf (M-12, parked at L-04):
+the mechanics belong where the pattern lives, and that file was 89%
+comment for three outputs and one map (176 comment / 197 total = 89.34%;
+this said 88%, which no denominator produces — comment+blank is 90.9%.
+DERIVE it: `git show HEAD:./modules/remote_dns/outputs.tf | wc -l`).
+A bare pipe is correct HERE: the table-arity check reads tracked markdown,
+not .py, and a backslash-pipe in a Python string is an invalid escape
+sequence. Both the escape AND the first attempt to EXPLAIN the escape
+raised SyntaxWarning from this file on import, which is why the sequence is
+named in words rather than written out.
+
+It is only GATE-ENFORCED in one exact form, and that distinction is not
+cosmetic: a round-5 version of this comment claimed check_refs.py "fails
+the commit if a named run stops existing", and review DISPROVED it by
+renaming both runs while the citations stood — the scan exited 0. Only the
+form `run` + the name in DOUBLE QUOTES, on ONE comment line, matches its
+RUN_REF pattern in this file. The same-line part is load-bearing:
+RUN_REF matches per line, so a citation wrapped across two lines is
+invisible (check_refs.py's own KNOWN GAPS) — which is what happened to
+the citation in tests/remote_dns_root.tftest.hcl on the first attempt.
+Spelling the pattern out literally here would itself register as a citation
+of a run called "name", which also happened on the first attempt; a bare
+name is
+validated only when it ends `_fails`/`_passes`/`_clean_for_now`
+(RUN_REF_BARE), which neither of these does, and `.md` is not scanned
+for run references AT ALL (see the KNOWN GAPS list above). Hence the quoted
+form used AT THE ENFORCED SITES — verified there to make the gate actually
+fire: renaming both runs turns a clean scan into DANGLING errors naming the
+citation sites. DERIVE the sites; do not trust a tally.
+
+"BELOW" is what this sentence said before the block was relocated into this
+docstring, and it was then pointing at citations in a .tf file that ARE
+scanned. Here it pointed at the copies in this very docstring, which the NOTE
+immediately following says are NOT scanned — the sentence and its own
+correction contradicted each other two paragraphs apart. Raised by review;
+a referent that survives a move has to name what it refers to, not where it
+used to sit.
+WHAT CAME ALONG WITH THE PARAGRAPH, recorded because it exceeded the parked
+instruction. M-12's row parked "relocate the comment-policy commentary ...
+the paragraph explaining check_refs.py's ENFORCEMENT MECHANICS ... and leave a
+one-line pointer behind". What moved also includes the `wiring.resolver_arm_id`
+six-mutation COVERAGE LEDGER, with its sole-detector and DO-NOT-DELETE warnings
+about specific asserts in tests/remote_dns.tftest.hcl and
+tests/remote_dns_root.tftest.hcl. Review flagged that those warnings now sit
+away from both the output they describe and the tests they warn against
+deleting. They stay here rather than being moved a second time — the ledger and
+the enforcement-mechanics paragraph are one argument, and splitting them is how
+the antecedent broke the first time — but the warnings' real protection is the
+citations IN those .tftest.hcl files, which this checker does scan and which
+are what fails if a run is renamed. The pointer left behind in modules/remote_dns/outputs.tf names this
+docstring. It is EIGHT comment lines, not the "one-line pointer" the
+park asked for and an earlier version of this sentence claimed — the
+relocation needs to say what moved and where, and that does not fit in
+one line. DERIVED with `git diff --numstat modules/remote_dns/outputs.tf` = 8 added, all comment lines. An earlier version said SEVEN and claimed to be derived, which is the defect this sentence is about.
+
+NOTE, true since this block was relocated: THESE COPIES are not the
+enforced ones. sources() globs *.tf, modules/*/*.tf and
+tests/*.tftest.hcl — not *.py — so run references inside this
+docstring are never scanned. The two run names remain enforced
+where they are cited in tests/remote_dns.tftest.hcl and
+tests/remote_dns_root.tftest.hcl, so nothing is lost
+operationally — but the sentence above describes their ORIGINAL
+site, not this one.
+Three successive tallies here were wrong, each invalidated by the same
+round's own fix, so the recipe replaces the number permanently. It globs
+`*.tf` (not just main.tf) because check_refs.py scans every root `.tf`,
+every `modules/*/*.tf` and every `tests/*.tftest.hcl` — a citation added to
+validation.tf or locals.tf would be enforced, and a main.tf-only recipe
+would not see it. One line it returns is this recipe echoing itself:
+  grep -n '#.*run "' *.tf modules/*/*.tf tests/*.tftest.hcl
+
+ENFORCEMENT SCOPE of this checker's own run-reference matching — which is what
+the next paragraph is about. The heading here used to read "COVERAGE LEDGER for
+modules/remote_dns/outputs.tf's `wiring.resolver_arm_id`", captioning the wrong
+text: that ledger is the bullet list below, which opens "re-point at a sibling
+(`virtual_network_id`)" and is now labelled where it actually begins. The first
+correction of this said the ledger "begins further down, at SOLE DETECTOR" —
+also wrong, since SOLE DETECTOR sits inside the LAST of its bullets, so the
+fix for a mislabelled heading mislabelled it again. Cited by anchor rather
+than line number, per this docstring's own warning two paragraphs up.
+
+Scope, stated because BOTH obvious summaries are false — a universal
+negative ("citations elsewhere are not enforced") and an enumeration ("and
+the one at :207") each failed review in the same wrong-action direction, by
+implying a site is unenforced and thereby inviting the re-wrap that would
+actually un-enforce it. ENFORCED, stated as a RULE because every attempt to
+state it as a file list has been invalidated by its own round's fix — three
+rounds running, most recently when finding 1's mirror added two more quoted
+citations to tests/remote_dns.tftest.hcl and the list said that file had
+none: **any citation using the quoted form (the `run` keyword plus a
+double-quoted name) on a single comment line, in any root
+`*.tf`, any `modules/*/*.tf`, or any `tests/*.tftest.hcl`, is enforced.**
+That is check_refs.py's scan set; derive the current sites with the grep
+above rather than trusting any list, including this one. NOT enforced for
+RUN REFERENCES: `.md` (the tracker rows) and `.py` (tests/mutation_sweep.py).
+Note the qualifier — tracked `.md` IS scanned, for markdown table arity;
+it is only run references it never reads, and a shortened version of this
+sentence lost that distinction and implied the tracker rows are ungated
+entirely; and the BARE, backticked citation of
+`inbound_endpoint_sits_in_the_reserved_inbound_subnet` in the
+`inbound_endpoint_location` note in modules/remote_dns/outputs.tf, which has neither the quotes nor a
+RUN_REF_BARE suffix. (Cited by anchor, not by line number: an earlier
+version said ":127", which was prose — check_refs.py's own docstring warns
+about exactly this, having had its line cites moved by later edits.)
+COVERAGE LEDGER for modules/remote_dns/outputs.tf's `wiring.resolver_arm_id`
+— six mutations, and "this key" in the bullets below means that key. (Named
+here because the ledger MOVED: in its original home the antecedent was the
+block it sat in.)
+  - re-point at a sibling (`virtual_network_id`)            -> CAUGHT, in
+    BOTH run "exports_are_real_resource_attributes_not_placeholders" and
+    run "dnsresolver_root_resolves_the_inbound_subnet_name"
+  - hardcode to ".../mock-rg/.../dnsResolvers/mock-resolver" (the literal
+    the deleted `mock_resource` default used to supply — quoted, not named,
+    because that block no longer exists) -> CAUGHT, in those same two runs
+    (GREEN until tests/remote_dns_root.tftest.hcl gained an
+    `override_resource` on the resolver — historically how it was closed,
+    though round 5's module-run pin now catches it too, so closure no
+    longer rests on that override alone. That was a real gap, NOT an
+    equivalent mutant: under a real provider the id is not the mock
+    literal, so the exported value does change — both sides of the
+    comparison merely collapsed to the same default.)
+  - PAIRED re-point of this key AND `resolver_id` together  -> CAUGHT,
+    by tests/remote_dns.tftest.hcl's exact pin, which PREDATES L-04's
+    round 3. An earlier version of this note claimed the mutation was
+    "structurally invisible" until the root exact pin was added; review
+    measured that false (delete the root pin and it is still caught; the
+    module file run in isolation fails on its own). The root pin is
+    defence in depth FOR THIS MUTATION — accurate here, and do NOT
+    generalise the phrase: for `inbound_private_ip` the same wording was
+    measured FALSE (neither of its two pins is redundant; each catches the
+    other's literal and nothing else does). What the equality clause ALONE
+    cannot see is any change applied to BOTH of its sides — that much is
+    true.
+  - hardcode to the ROOT run's own override literal         -> CAUGHT, in
+    run "exports_are_real_resource_attributes_not_placeholders"
+  - hardcode to the MODULE run's own override literal       -> CAUGHT, in
+    run "dnsresolver_root_resolves_the_inbound_subnet_name"
+  - PAIRED HARDCODE of this key AND `resolver_id` to the MODULE run's own
+    literal -> CAUGHT only in
+    run "dnsresolver_root_resolves_the_inbound_subnet_name", whose exact
+    pin is its SOLE DETECTOR: delete that pin and the suite goes fully
+    green. See the DO-NOT-DELETE note at that pin.
+
+THREE of these six have a single detecting assert, not one — measured, and
+an earlier version of this note claimed the sixth was "the only one with a
+single point of failure", which is false and self-contradicted by bullets 4
+and 5 two lines above, each of which names one run:
+  mutation 4 -> only tests/remote_dns.tftest.hcl's exact
+                `wiring.resolver_arm_id` pin. NOT its `resolver_id` pin —
+                measured both ways: delete the `resolver_id` pin and
+                mutation 4 is STILL caught; delete the
+                `wiring.resolver_arm_id` pin and the suite goes fully
+                green. An earlier version of this very line named the
+                `resolver_id` pin, crediting an assert that is the sole
+                detector of NOTHING in this set while leaving the real
+                sole detector off a list whose entire purpose is to stop
+                someone deleting one. The identical phrase IS correct on
+                the next line, for the root file — which is why this read
+                as shorthand rather than as the misattribution it was.
+  mutation 5 -> only tests/remote_dns_root.tftest.hcl's equality clause
+  mutation 6 -> only tests/remote_dns_root.tftest.hcl's exact `resolver_id` pin
+Do NOT read "the sixth is the load-bearing one" out of this ledger: delete
+any ONE of those three asserts and a whole mutation class stops being
+detected. What is distinctive about the sixth is not uniqueness — it is
+that its sole detector is the pin an earlier comment explicitly authorised
+deleting.
+    These last two were the disclosed residue, and the disclosure was
+    WRONG: I recorded them as a forced equivalent mutant needing "a second
+    positive root fixture". Review measured that one extra assert clause in
+    the EXISTING module run closes it, because that run already overrides
+    the resolver with a different id. Two oracles pinned to different
+    values leave no literal that satisfies both. NO residue remains on this
+    key — do not re-add the deferral.
 
 Exit 0 = clean, 1 = at least one dangling reference.
 Usage: python3 tests/check_refs.py [--verbose | --selftest]
@@ -231,6 +409,7 @@ DECLARING_SUITES = frozenset({
     "tests/test_m08_output.sh",
     "tests/test_m09_tasks.sh",
     "tests/test_m10_up_level.sh",
+    "tests/test_m12_lint_policy.sh",
     "tests/test_preflight.sh",
     "tests/test_validate.sh",
 })
@@ -1404,8 +1583,12 @@ def main():
     shell_dangling, case_count = case_refs(shell, count=True)
     dangling.extend(shell_dangling)
     # The allowlist audited against the tree it governs (round 12). Cheap — one
-    # pass over 4 named files — and it is what makes adding a name to
-    # DECLARING_SUITES a loud act rather than a silent grant of permission.
+    # pass over the DECLARING_SUITES set, whose size is NOT written here — the
+    # sentence that used to be here named a size, went stale as the set grew,
+    # and then its own correction named the new size and the size before it,
+    # which is the same rot one edit later. `len(DECLARING_SUITES)` if you need
+    # it. The audit is what makes adding a name to that set a loud act rather
+    # than a silent grant of permission.
     dangling.extend(declaring_hygiene(shell))
     # Files present but ZERO citations resolved means the reference regexes
     # stopped matching — a vacuous scan. An earlier version only PRINTED the
@@ -1421,8 +1604,12 @@ def main():
     # The MESSAGE hedges on purpose. A zero here has two causes and this gate
     # cannot tell them apart: the pattern stopped matching, or the tree
     # genuinely stopped containing that shape of citation. The second is
-    # reachable — all four qualified citations live in scripts/test.sh, so
-    # rewriting those four comment lines, a legitimate edit, drives qual_n to
+    # reachable — SIX qualified citations live across THREE files (DERIVED:
+    # scripts/plan.sh 1, scripts/test.sh 4, scripts/up.sh 1). This said "all
+    # four qualified citations live in scripts/test.sh", which was false at
+    # HEAD as well as here: the docstring above was rewritten without grepping
+    # the claim below it, which is R-30's own rule. So
+    # rewriting those comment lines, a legitimate edit, drives qual_n to
     # zero honestly. Failing in that case is the SAFE direction and is kept;
     # asserting a cause the gate has not established is not, and the earlier
     # wording did exactly that.

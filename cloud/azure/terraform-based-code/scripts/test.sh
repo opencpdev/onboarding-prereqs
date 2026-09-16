@@ -292,7 +292,116 @@ else
   fi
 fi
 
-# ---- layer 2: the shell suites ---------------------------------------------
+# ---- layer 2: the Rego pack's own unit tests (PRD §14 T8) -------------------
+# IT GETS A ROW AND IS COUNTED, like the native layer. Review found it gated on
+# but unreported: it can independently fail the whole run, yet `test: summary`
+# read "13 suite(s), 13 passed" with no line for it — an operator reading the
+# table would not know it had run, or that it was what failed. The verdict line
+# named it (CASE 13b) and the table did not. "suite(s)" already covers the
+# native layer, which is not a shell suite either.
+OPA_LABEL="policy/*_test.rego (opa test)"
+# RUNNING THE PACK'S UNIT TESTS HERE IS A LOCAL DECISION, labelled as one — the
+# same way `check_refs` in `lint` is. PRD §14 T5 says the Rego pack is "Run in
+# the `policy` task; unit-tested with `opa test`", and T8 is a Coverage/DoD
+# bullet ("Rego policies have `opa test` cases") that assigns the work to no
+# task at all. An earlier version of this comment said "T8 puts unit tests in
+# the TEST layer", which the PRD does not say. The DECISION stands on its own
+# reasons (below); it just is not the PRD's.
+#
+# Until M-12 nothing in this repo ran
+# `opa test` at all: `.pre-commit-config.yaml` runs `opa check`, which only
+# COMPILES. The gap that exposed was concrete — rename a rule `deny` -> `denyy`
+# and `opa check` still exits 0 while the guardrail silently stops applying.
+#
+# `scripts/policy.sh` also runs these, deliberately: T5 says "Run in the
+# `policy` task; unit-tested with `opa test`". But `policy` needs a saved plan
+# and Azure-shaped inputs, so on a fresh clone or in a pre-plan CI stage it
+# never gets there. Here they are credential-free, which is where a unit test
+# belongs. Two homes, one cheap and always reachable.
+#
+# "UNCONDITIONAL" is what an earlier version of this comment claimed, and it was
+# not true of the code beneath it: both the missing-opa and the missing-policy/
+# arms left OPA_TEST_RC=0, so `task test` said "all suites passed" with the T8
+# layer never run. Both are failures now, so the word is earned rather than
+# asserted. (`scripts/policy.sh` still SKIPS with a warning when the pack has no
+# *_test.rego at all — deliberately different: that is a pack with nothing to
+# run, not a layer that failed to run, and the Taskfile said "unconditionally"
+# about that one too. Corrected there.)
+OPA_TEST_RC=0
+if [ ! -d policy ]; then
+  # A MISSING PACK IS A FAILED LAYER, not an absent one. `[ -d policy ]` guarding
+  # the whole block meant pointing it at a directory that does not exist scored
+  # a clean 122/0 — the gate certifying itself green for the one reason it
+  # could never detect. policy/ is D-05's deliverable and is committed; if it is
+  # gone, T8 checked nothing.
+  echo "test: FAILED — there is no policy/ directory, so the Rego unit-test" >&2
+  echo "  layer (PRD §14 T8) ran nothing. It is Tracker D-05's deliverable and" >&2
+  echo "  is committed; restore it." >&2
+  OPA_TEST_RC=1
+elif command -v opa >/dev/null 2>&1; then
+  echo "test: opa test policy/   (the Rego pack's own unit tests, PRD §14 T8)"
+  if OPA_OUT="$(opa test policy 2>&1)"; then
+    # PASS: N/N WITH N > 0. `opa test` exits 0 printing NOTHING when no rule is
+    # named test_* — measured — so "it exited 0" is the same empty assurance
+    # `terraform test` gives on a tree with no test files, which this very
+    # script already guards against for the native layer.
+    # BUILTIN, matching :252's `[[ =~ ]]` on the native summary. It was one
+    # `sed` — the file's only external in this region, and the region whose own
+    # comment justifies a whole process-substitution construction with
+    # "Builtins only ... these were the last four". M-12 briefly falsified that
+    # claim in the same file that makes it, by adding a `sed` here; removing it
+    # again made the claim TRUE, not retired. DERIVED: zero word-boundary
+    # matches for sed/awk/cut/tr/wc outside comments in this file. The row's
+    # wording ("retiring that file's own falsified claim") was wrong about
+    # which way it went, and review caught the two comments disagreeing. Its absence made `_opa_pass` empty, which
+    # this script reads as "ran ZERO cases" — a false diagnosis failing the
+    # whole gate, and the reason tests/test_m05_tasks.sh had to add `sed` to
+    # link_utils (a symptom, not a cure).
+    _opa_pass=""
+    while IFS= read -r _oline || [ -n "$_oline" ]; do
+      if [[ "$_oline" =~ ^PASS:[[:space:]]*([0-9]+)/ ]]; then
+        _opa_pass="${BASH_REMATCH[1]}"
+      fi
+    done <<< "$OPA_OUT"
+    if [ -z "$_opa_pass" ] || [ "$_opa_pass" -eq 0 ] 2>/dev/null; then
+      printf '%s\n' "$OPA_OUT"
+      echo "test: FAILED — opa test ran ZERO cases in policy/." >&2
+      OPA_TEST_RC=1
+    else
+      echo "test: opa test OK ($_opa_pass case(s) passed)"
+    fi
+  else
+    printf '%s\n' "$OPA_OUT"
+    echo "test: FAILED — the Rego policy pack does not pass its own unit tests." >&2
+    OPA_TEST_RC=1
+  fi
+else
+  # ABSENT opa IS A FAILURE, not a skip. Leaving OPA_TEST_RC=0 here made
+  # `task test` exit 0 with the T8 layer never run — the opposite of what
+  # scripts/policy.sh does with the same missing tool, and the opposite of the
+  # principle scripts/lint.sh states — that no gate silently PASSES when its
+  # tool is absent, an absent tool being a failure and never a skip. The
+  # earlier version QUOTED that as "None of the three is skipped when its tool
+  # is absent", a sentence `grep -rn` finds nowhere in the tree except inside
+  # the quotation: it was reworded in the Taskfile without grepping for the
+  # copy — R-30's own rule, missed — and it was substantively wrong of lint.sh
+  # too, where `.yamllint`, `check_refs.py` and `python3` each disable their
+  # own gate rather than being unskippable.
+  echo "test: FAILED — opa is not on PATH, so policy/*_test.rego did not run." >&2
+  echo "  That is a coverage gap, not a pass (PRD §14 T8). Install opa." >&2
+  OPA_TEST_RC=1
+fi
+
+counted=$((counted + 1))
+if [ "$OPA_TEST_RC" -eq 0 ]; then
+  row "$OPA_LABEL" "PASS"
+  passed=$((passed + 1))
+else
+  row "$OPA_LABEL" "FAIL"
+  failed=$((failed + 1))
+fi
+
+# ---- layer 3: the shell suites ---------------------------------------------
 SHELL_SUITES=(tests/test_*.sh)
 [ -e "${SHELL_SUITES[0]}" ] || SHELL_SUITES=()
 
@@ -351,8 +460,40 @@ if [ "$SCOPE" = "hermetic" ]; then
   echo "  TEST_SCOPE=hermetic: this is NOT the full gate (see EXCLUDED rows)."
 fi
 
-if [ "$failed" -ne 0 ]; then
-  echo "test: FAILED — $failed suite(s) did not pass." >&2
+# THE `|| [ "$OPA_TEST_RC" -ne 0 ]` IS NOW REDUNDANT, AND IS RECORDED AS AN
+# EQUIVALENT MUTANT RATHER THAN DELETED OR CLAIMED AS TESTED. It stopped being
+# load-bearing the moment the T8 layer became a COUNTED row above: a failing
+# layer now increments `failed`, so the block is entered either way and
+# dropping this clause leaves the suite green. It was NOT redundant one commit
+# ago — review measured it as one of four surviving mutations then, and the
+# fixture that caught it (CASE 13b) still passes for the naming line below.
+# Kept as defence in depth: if the counting above is ever removed, this clause
+# is what still fails the run. The counting's own removal is caught by
+# tests/test_m05_tasks.sh, which owns the exact summary arithmetic.
+if [ "$failed" -ne 0 ] || [ "$OPA_TEST_RC" -ne 0 ]; then
+  # NAMES WHAT FAILED. With failed=0 and the opa gate red this printed
+  # "FAILED — 0 suite(s) did not pass" directly under "13 passed, 0 failed" —
+  # the same false-diagnosis class fixed in scripts/lint.sh.
+  #
+  # THREE CONSTRUCTS HERE WERE RETRO-KILLED BY ONE CHANGE, and only one of the
+  # three was recorded — SHAPE TWENTY-TWO. Making the T8 layer a COUNTED row
+  # means a failing Rego layer now increments `failed`, so inside this block
+  # `failed` can never be 0. That kills, all at once:
+  #   1. the outer `|| [ "$OPA_TEST_RC" -ne 0 ]` — recorded above;
+  #   2. this inner `if [ "$failed" -ne 0 ]` — MEASURED: removing it leaves
+  #      232/0 and 124/0. Dead for the SAME reason, and unrecorded until now;
+  #   3. `tests/test_m12_lint_policy.sh`'s absence assertion on the string
+  #      "0 suite(s) did not pass" — no mutation of this script can make that
+  #      string appear, so the assertion is unfalsifiable. Recorded there.
+  # All three are KEPT for the same reason the first is: if the counting is ever
+  # removed, each becomes load-bearing again. One change killing three guards is
+  # why "grep for it" has to mean grepping for the CAUSE, not the sentence.
+  if [ "$failed" -ne 0 ]; then
+    echo "test: FAILED — $failed suite(s) did not pass." >&2
+  fi
+  if [ "$OPA_TEST_RC" -ne 0 ]; then
+    echo "test: FAILED — the Rego unit-test layer (opa test policy/) did not pass." >&2
+  fi
   exit 1
 fi
 echo "test: all suites passed."

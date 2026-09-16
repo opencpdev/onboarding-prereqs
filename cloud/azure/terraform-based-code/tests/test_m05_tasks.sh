@@ -343,9 +343,43 @@ check() {
 TIMEOUT_LOG="$WORK/timeout.log"
 link_utils() {
   local d="$1"; mkdir -p "$d"
+  # A stubbed `opa` is here for the Rego unit-test layer M-12 added to this
+  # runner (PRD §14 T8): without `opa` on PATH the layer FAILS rather than
+  # skipping — which is deliberate there and would otherwise redden every
+  # fixture in this file.
+  #
+  # `sed` IS GONE, and its removal is the third correction of the same claim.
+  # It was linked because the T8 layer read opa's PASS count with `sed -n`;
+  # that became a builtin `[[ =~ ]]`, and the justification survived in four
+  # places. Round 11 corrected the wording here to "the link stays because
+  # other fixtures invoke it directly" — which review then DERIVED to be false
+  # too: at that point `sed` appeared exactly ONCE outside comments in this
+  # file, in the link list itself, and removing it left the suite at 124/0. So
+  # it was dead weight defended by a second wrong reason, and it was deleted
+  # rather than re-justified. DERIVED NOW, past tense on purpose: `sed` appears
+  # ZERO times outside comments here and is no longer in the link list — the
+  # present-tense version of this sentence described the pre-removal state in
+  # the same breath as saying it had been removed.
+  # EVERY fixture: link_utils_no_timeout now derives from this function rather
+  # than keeping its own list, because for one round it did not and CASE 30 ran
+  # with the T8 layer permanently red.
   for u in bash basename sleep; do
     [ -e "$d/$u" ] || ln -s "$(command -v "$u")" "$d/$u" 2>/dev/null || true
   done
+  if [ ! -e "$d/opa" ]; then
+    # Answers only `opa test <dir>`, which is all this runner asks of it, and
+    # honours the directory the way real opa does so the argument stays
+    # falsifiable. The PASS line is what the runner parses; `opa test` exiting
+    # 0 while printing nothing is a FAILURE there (it means zero cases ran),
+    # so the summary line is not optional decoration.
+    { printf '#!/bin/bash\n'
+      printf 'if [ "$1" = "test" ]; then\n'
+      printf '  [ -d "$2" ] || { echo "error: $2: no such file or directory" >&2; exit 1; }\n'
+      printf '  echo "PASS: 4/4"; exit 0\n'
+      printf 'fi\n'
+      printf 'exit 0\n'; } > "$d/opa"
+    chmod +x "$d/opa" || die "cannot chmod $d/opa"
+  fi
   if [ ! -e "$d/timeout" ]; then
     { printf '#!/bin/bash\n'
       printf 'printf "timeout %%s\\n" "$*" >> %s\n' "$TIMEOUT_LOG"
@@ -356,11 +390,19 @@ link_utils() {
 # Same, but WITHOUT `timeout`, so the runner's no-timeout fallback executes.
 # Every other case gets `timeout` from link_utils, which left that whole
 # fallback — the WARNING and both unbounded branches — dead in tests.
+# DERIVED FROM link_utils, not a parallel copy of its list. Review found the
+# copy had drifted: `link_utils` gained an `opa` stub (and, then unnecessarily,
+# `sed`) when M-12 added the Rego unit-test layer to this runner, and this one
+# did not — so CASE 30
+# drove the new test.sh with a permanently-red T8 layer ("opa is not on PATH"),
+# and its `rc -ne 0` assertion became OVER-DETERMINED: non-zero whatever the
+# UNKNOWN-status handling it exists to test did. Two lists that must agree are
+# one list; the only difference this function wants is the missing `timeout`,
+# so it takes it away rather than rebuilding everything else.
 link_utils_no_timeout() {
-  local d="$1"; mkdir -p "$d"
-  for u in bash basename sleep; do
-    [ -e "$d/$u" ] || ln -s "$(command -v "$u")" "$d/$u" 2>/dev/null || true
-  done
+  local d="$1"
+  link_utils "$d"
+  rm -f "$d/timeout" || die "cannot remove $d/timeout"
 }
 
 # ---------------------------------------------------------------------------
@@ -399,6 +441,18 @@ scratch() {
   # run re-enter THIS file with the guard cleared, which is the fork bomb
   # described at the top. If you need a suite in a scratch tree, WRITE a fake
   # one with add_suite.
+  # A POLICY PACK, because M-12 made the Rego unit-test layer (PRD §14 T8) part
+  # of this runner and a MISSING policy/ is a failed layer there, not an absent
+  # one — policy/ is Tracker D-05's committed deliverable, so a tree without it
+  # has a T8 layer that checked nothing. Before this, every fixture in this file
+  # was such a tree and seven assertions went red the moment the gate was
+  # closed. The fixture models the repo; the gate does not bend to the fixture.
+  mkdir -p "$d/policy" || die "cannot create $d/policy"
+  printf 'package opencp.policy\n\ndeny contains msg if { false; msg := "x" }\n' \
+    > "$d/policy/stub.rego" || die "cannot write $d/policy/stub.rego"
+  printf 'package opencp.policy\n\ntest_stub if { true }\n' \
+    > "$d/policy/stub_test.rego" || die "cannot write $d/policy/stub_test.rego"
+  [ -s "$d/policy/stub_test.rego" ] || die "$d/policy/stub_test.rego is empty"
   [ -s "$d/scripts/test.sh" ] || die "$d/scripts/test.sh is empty or missing"
   [ -s "$d/scripts/test_integration.sh" ] || die "$d/scripts/test_integration.sh is empty or missing"
   local i=1
@@ -477,9 +531,19 @@ has_line "$OUT" '^  tests/test_alpha\.sh +PASS$' \
 # EXACT numbers, not a shape. `[0-9]+ suite\(s\), [0-9]+ passed` is satisfied by
 # any arithmetic at all — review measured a mutation that decremented the suite
 # counter surviving it. Three suites here: the native one, alpha, beta.
-has_line "$OUT" '^  3 suite\(s\), 3 passed, 0 failed$' \
-  && check "the summary totals are arithmetically right (3/3/0)" 0 \
-  || check "the summary totals are arithmetically right (3/3/0)" 1
+has_line "$OUT" '^  4 suite\(s\), 4 passed, 0 failed$' \
+  && check "the summary totals are arithmetically right (4/4/0)" 0 \
+  || check "the summary totals are arithmetically right (4/4/0)" 1
+# AND THE ROW ITSELF, PINNED THE WAY EVERY OTHER ROW IS. Review found the T8
+# row — the entire deliverable of round-7 finding 9 — asserted by NOTHING:
+# deleting both `row "$OPA_LABEL" …` calls while keeping the counting left both
+# suites fully green, and so did renaming the label to "zzz". The counting was
+# covered and the reporting was not, which reproduces the defect the row was
+# added to fix: a table reading "4 suite(s)" over three rows, with a layer that
+# can independently fail the run absent from it.
+has_line "$OUT" '^  policy/\*_test\.rego \(opa test\) +PASS$' \
+  && check "the Rego unit-test layer gets its own summary ROW" 0 \
+  || check "the Rego unit-test layer gets its own summary ROW" 1
 # The SHIPPED DEFAULT bound, asserted here because this case sets no override.
 # Both layers must be bounded: `Taskfile.yml` and the script header both justify
 # themselves with "one hang cannot hang CI", and that claim rests entirely on
@@ -752,11 +816,14 @@ has "$OUT" 'install ran' \
 has_line "$OUT" '^  tests/test_install\.sh +EXCLUDED$' \
   && check "test_install appears in the summary as EXCLUDED, not omitted" 0 \
   || check "test_install appears in the summary as EXCLUDED, not omitted" 1
-# Honest arithmetic: 4 considered (native + 3 shell), 2 ran and passed, 2
-# excluded. `passed + failed` must not silently disagree with the suite count —
+# Honest arithmetic: 5 considered (native + the Rego unit-test layer + 3
+# shell), 3 ran and passed, 2 excluded. The Rego layer is COUNTED and never
+# excluded — it is credential-free, which is the whole reason PRD §14 T8 puts
+# it here rather than only in `task policy`. It joined the table when review
+# found it could fail the run while being absent from the summary. `passed + failed` must not silently disagree with the suite count —
 # review measured "4 suite(s), 2 passed, 0 failed", which reads as two suites
 # having vanished.
-has_line "$OUT" '^  4 suite\(s\), 2 passed, 0 failed, 2 excluded$' \
+has_line "$OUT" '^  5 suite\(s\), 3 passed, 0 failed, 2 excluded$' \
   && check "the hermetic totals account for the excluded suites explicitly" 0 \
   || check "the hermetic totals account for the excluded suites explicitly" 1
 
@@ -1235,6 +1302,17 @@ D30="$WORK/bin30"; link_utils_no_timeout "$D30"
 chmod +x "$D30/terraform"
 OUT="$(cd "$P30" && env -i PATH="$D30" HOME="$WORK" /bin/bash scripts/test.sh 2>&1)"; RC=$?
 check "a native run whose status is UNRECOVERABLE fails the gate" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+# AND THAT rc IS ATTRIBUTABLE TO THE UNKNOWN STATUS. The assertion above is
+# `rc -ne 0`, which any OTHER red layer satisfies just as well. For one round
+# it was satisfied by the wrong one: link_utils_no_timeout had drifted from
+# link_utils and this fixture ran with no `opa`, so the T8 layer was
+# permanently red and the UNKNOWN handling could have been deleted outright
+# without the assertion noticing. Pinning the other layer GREEN is what makes
+# the rc mean what this case says it means — and it is what fails if the two
+# stub-PATH builders ever diverge again.
+has "$OUT" 'opa test OK' \
+  && check "and the Rego layer is GREEN, so that rc is attributable" 0 \
+  || check "and the Rego layer is GREEN, so that rc is attributable" 1
 has_line "$OUT" '^  tests/\*\.tftest\.hcl \(native\) +UNKNOWN$' \
   && check "the native row reports UNKNOWN, not PASS" 0 \
   || check "the native row reports UNKNOWN, not PASS" 1
@@ -1244,7 +1322,7 @@ has_i "$OUT" 'could not determine' \
 has "$OUT" 'Failure! 100 passed, 24 failed' \
   && check "the unterminated final line is surfaced even with no status line" 0 \
   || check "the unterminated final line is surfaced even with no status line" 1
-has_line "$OUT" '^  2 suite\(s\), 1 passed, 1 failed$' \
+has_line "$OUT" '^  3 suite\(s\), 2 passed, 1 failed$' \
   && check "an UNKNOWN native run counts as FAILED in the totals" 0 \
   || check "an UNKNOWN native run counts as FAILED in the totals" 1
 # The no-timeout fallback, reachable only here.

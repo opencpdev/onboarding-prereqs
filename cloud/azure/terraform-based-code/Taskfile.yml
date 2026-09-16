@@ -9,8 +9,9 @@
 # it is NOT a source of truth and has never once been right for a whole commit.
 # DERIVE what exists:
 #   task --list
-# Still to land as EPIC M *TASKS* as of M-10: CI wiring (M-11), lint and policy
-# (M-12). M-10's up:<level> tasks and up:incremental are now here. `approve` (O-04) and `decommission` (O-06)
+# Still to land as EPIC M *TASKS* as of M-12: CI wiring (M-11) only — and M-11
+# is BLOCKED on N-02 (secrets handling), not just on this row. M-13 (pre-commit)
+# adds no task and is Partial. `approve` (O-04) and `decommission` (O-06)
 # are Epic O and were listed here in error. Epic M also has M-13 (pre-commit
 # slice) at Partial, which adds no task and so appears nowhere in this file.
 # This list has been wrong in every form it has taken, which is why the lines
@@ -91,9 +92,15 @@ tasks:
 
   test:
     desc: >
-      The gated test layers (M-05, PRD §14 T1/T2/T9): the native
-      `terraform test` suite (tests/*.tftest.hcl, mock_provider) plus every
-      shell suite in tests/test_*.sh, reported as ONE aggregate verdict.
+      The gated test layers (M-05 and M-12; PRD §14 T1/T2/T9, plus the Rego
+      unit-test layer as a LOCAL decision — T5 assigns the pack to `policy` and
+      T8 is a Coverage/DoD bullet naming no task): the native
+      `terraform test` suite (tests/*.tftest.hcl, mock_provider), every shell
+      suite in tests/test_*.sh, AND the Rego pack's own unit tests
+      (`opa test policy`, T8, added by M-12) — reported as ONE aggregate
+      verdict. The Rego layer is a COUNTED row in that verdict and can fail the
+      run on its own, which makes `opa` a hard dependency of this task; this
+      description mentioned none of it until review derived the omission.
       Delegates to scripts/test.sh. Needs NO Azure credentials.
 
       T3/Terratest is deliberately NOT here — it needs real credentials and a
@@ -617,6 +624,86 @@ tasks:
       - task: up:bastion
       - task: up:access
       - task: up:remote-dns
+  lint:
+    desc: >
+      Lint the input AND this repo's own text (M-12, PRD §14 T6). Delegates to
+      scripts/lint.sh. THREE gates:
+
+      [1/3] yamllint — STYLE of the input file. [2/3] `cue vet` — its STRUCTURE
+      and TYPES against inputs/schema.cue. Two independent views of the same
+      file: it can pass either and fail the other, so a GATE that fails never
+      suppresses the others, and an operator fixing one message at a time does
+      not round-trip through CI for each.
+
+      PRECONDITIONS are a different matter from gates, and this description
+      deliberately neither lists nor counts them: scripts/lint.sh's header is
+      the ONE authoritative copy, with the grep recipes to derive both lists.
+      Every attempt to restate the rule here has been wrong — an unqualified
+      "all three run even when an earlier one fails" (which conflates gates
+      with preconditions), then "a missing tool or input still aborts"
+      (falsified by python3, which disables gate [3/3] only and lets the other
+      two report), then a partial list of the aborting preconditions that
+      omitted three of them while the next paragraph claimed no list was
+      carried. Read the header.
+
+      [3/3] check_refs — this REPO's own comments and markdown tables, not the
+      input file: comments citing a check/run/fixture that does not exist, and
+      table rows whose cell count disagrees with their header. Wired here
+      because tracker-status.md's M-12 row says to; `new_surface` and
+      `mutation_sweep` deliberately are not (see scripts/lint.sh's header).
+
+      No gate silently PASSES when its tool is absent — an absent tool is a
+      failure, never a skip: a lint task that goes green because the linter is
+      not installed reports a guarantee nobody checked. That is NOT the same as
+      "nothing is skipped" — the suite deliberately pins that yamllint and cue
+      are not RUN after a missing-tool refusal. The failure names which gate
+      rejected the tree.
+
+      Needs no Azure credentials, no state and no plan, which is what makes it
+      the cheap gate that runs first. Business rules (CIDR overlaps,
+      cross-level coherence) are validation.tf's preconditions, not lint's;
+      guardrails on the PLAN are `task policy`.
+
+      Override the input with INPUT=inputs/your.yaml.
+    env:
+      INPUT: '{{.INPUT}}'
+    cmds:
+      - bash scripts/lint.sh
+
+  policy:
+    desc: >
+      Evaluate the OPA/Rego guardrails against the SAVED PLAN (M-12, PRD §14
+      T5/T9, Tracker D-05). Delegates to scripts/policy.sh.
+
+      Runs the pack's OWN unit tests (`opa test`, PRD §14 T5/T8) and then
+      `terraform show -json <plan>` into `opa eval` over policy/ — recursively,
+      the way opa loads — FAILING on any violation and printing each deny
+      message. The unit tests run FIRST, before the plan is read: a pack that
+      fails them should not be evaluated against anything, and gating them
+      behind the plan would make them unreachable on a fresh clone. They are
+      SKIPPED WITH A WARNING when policy/ holds no *_test.rego — an earlier
+      version of this text said "unconditionally", which that branch has always
+      contradicted. `task test` runs them
+      too, where they are credential-free (T8's layer). It reads the PLAN
+      rather than the config or the state, so the guardrails are checked on
+      exactly the change about to be applied — which is why PRD §13's CI job
+      runs it directly after `plan`.
+
+      WHY THIS TASK IS NOT A ONE-LINER: `opa eval` exits 0 when the policy
+      directory is empty, when the query names a package that does not exist,
+      and when the rule is undefined for the input. All three return a clean
+      result document, so a gate built on opa's exit status passes loudest
+      exactly when it is checking nothing. This task requires the policies to
+      EXIST, requires opa to succeed, and reads the returned VALUE rather than
+      the exit status — the same defence `task test` needed when
+      `terraform test` on zero files printed "Success!".
+
+      Override the plan with PLAN_OUT=<path>.
+    env:
+      PLAN_OUT: '{{.PLAN_OUT}}'
+    cmds:
+      - bash scripts/policy.sh
+
   backend:bootstrap:
     desc: >
       Create the azurerm state storage account + container (C-05, R-6 —
