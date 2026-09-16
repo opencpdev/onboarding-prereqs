@@ -1,0 +1,267 @@
+# =============================================================================
+# ci/github-actions.yml — the CI pipeline example (M-11, DL-12, PRD §13).
+#
+# ACTIVATION IS FOUR STEPS, NOT ONE. GitHub executes workflows only from
+# `.github/workflows/` at the REPOSITORY ROOT, and this file is not there; it
+# also needs an environment with reviewers, a protected branch, and a CI input
+# that differs from the local one. All four are in the README's `## CI`
+# section. The first draft documented only the copy and asserted the other
+# three as if they were automatic, which is what review caught.
+#
+# It lives here rather than at the root on purpose: PRD §19.1 puts all
+# generated code under this folder, the root is shared with the parallel
+# Pulumi track, and `.pre-commit-config.yaml` set the precedent of a config
+# that lives here and is installed from the root with `-c`. `ci/` is a new
+# top-level directory not among §19.1's buckets; the README says so.
+#
+# WHAT MAKES THIS "IDENTICAL LOCAL/CI" (M-11's Acceptance, DL-12). Every
+# pipeline step is a `task` invocation — the SAME command an operator runs.
+# CI never calls the underlying tools directly, because the moment it does,
+# the two paths can drift and a green pipeline stops being evidence about what
+# the operator will experience. `tests/test_m11_ci.sh` derives the stage list
+# and order from PRD §13's own `CI job = ...` sentence and fails on the raw
+# tool subcommands it enumerates (not on every conceivable bypass — the suite
+# says which, rather than claiming to catch all).
+#
+# CREDENTIALS (O-1, N-02): OIDC / workload identity federation. No long-lived
+# secret exists; the suite asserts the absence of `ARM_CLIENT_SECRET` as a
+# negative, and that `permissions.contents` stays `read`.
+#
+# VERSIONS ARE PINNED, because "identical local & CI" cannot survive a silent
+# upstream bump, and M-02 made reproducible installs a rule for providers. The
+# pins below are the versions this repo is actually verified against on the
+# machine where its gates are run — not aspirational latest. The `actions/*`
+# and vendor actions are pinned to major tags rather than commit SHAs;
+# SHA-pinning is stricter and is the right next step, but a SHA has to be
+# looked up, never guessed, so it is left to whoever activates this.
+# =============================================================================
+name: terraform-aks-prereqs
+
+# Quoted because yamllint's `truthy` rule reads a bare `on` as a boolean and
+# emits a warning. It is only a warning — the pre-commit hook passes no
+# `--strict`, so an unquoted `on` would not have blocked a commit; the quoting
+# just keeps the lint output clean.
+"on":
+  pull_request:
+    paths:
+      - cloud/azure/terraform-based-code/**
+  push:
+    branches:
+      - main
+    paths:
+      - cloud/azure/terraform-based-code/**
+
+permissions:
+  contents: read # least privilege: the token may read the checkout, nothing more
+  id-token: write # REQUIRED for OIDC; without it the federated login fails
+
+defaults:
+  run:
+    working-directory: cloud/azure/terraform-based-code
+
+env:
+  ARM_USE_OIDC: "true"
+  ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+  ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  # Pins, in one place so both jobs agree.
+  TF_VERSION: 1.15.8
+  TASK_VERSION: v3.52.0
+  YQ_VERSION: v4.53.3
+  OPA_VERSION: v1.19.1
+  CUE_VERSION: v0.17.1
+  TFLINT_VERSION: v0.64.0
+  YAMLLINT_VERSION: 1.38.0
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # PR: the read-only gate. PRD §13 —
+  #   "CI job = task preflight init lint validate test plan policy on PR"
+  # Nothing here applies or destroys, and the suite asserts that directly
+  # rather than trusting the job's name.
+  #
+  # FORK PRs CANNOT PASS THIS, by design of the platform rather than by
+  # choice: a `pull_request` from a fork gets a read-only token, so
+  # `id-token: write` is not granted and the federated login cannot succeed.
+  # Treat this gate as covering branch PRs; fork contributions need a
+  # maintainer to re-run it from a branch. Documented in the README.
+  # ---------------------------------------------------------------------------
+  pr:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the toolchain
+        run: |
+          # Pipeline stages are `task` invocations; this step only INSTALLS
+          # what those tasks need. The README's Prerequisites table is the
+          # source of truth for the list, and tests/test_n01_readme.sh keeps
+          # that table honest against the gates' own failure messages.
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq jq bsdmainutils
+          sudo sh -c "$(curl -fsSL https://taskfile.dev/install.sh)" -- \
+            -d -b /usr/local/bin "${TASK_VERSION}"
+          sudo curl -fsSL -o /usr/local/bin/yq \
+            "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64"
+          sudo chmod 0755 /usr/local/bin/yq
+          sudo curl -fsSL -o /usr/local/bin/opa \
+            "https://github.com/open-policy-agent/opa/releases/download/${OPA_VERSION}/opa_linux_amd64_static"
+          sudo chmod 0755 /usr/local/bin/opa
+          pipx install "yamllint==${YAMLLINT_VERSION}"
+          go install "cuelang.org/go/cmd/cue@${CUE_VERSION}"
+          go install "github.com/terraform-linters/tflint@${TFLINT_VERSION}"
+          echo "$HOME/go/bin" >> "$GITHUB_PATH"
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false # the wrapper rewrites exit codes, and plan reads rc 2
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      # THE VARIABLE GOES THROUGH `env:`, NOT THROUGH THE TEMPLATE. A
+      # `${{ vars.X }}` inside a `run:` block is expanded BEFORE the shell
+      # sees the script, so the variable's content becomes shell SOURCE.
+      # Measured with this repo's own inputs/input.example.yaml as the value:
+      # it holds 6 backticks and 6 double quotes, so the expansion executed
+      # command substitutions, terminated the string early, and never created
+      # the file — every later stage then failed. On a runner holding
+      # `id-token: write`, whoever can set that variable would have had
+      # command execution. Passing it via `env:` makes the shell treat it as
+      # data. The suite asserts no `run:` block contains a template
+      # expansion at all.
+      - name: Materialise the input
+        env:
+          INPUT_YAML: ${{ vars.INPUT_YAML }}
+        run: |
+          set -euo pipefail
+          if [ -z "${INPUT_YAML:-}" ]; then
+            echo "vars.INPUT_YAML is unset — CI has no input to plan against." >&2
+            echo "  inputs/input.yaml is gitignored (N-02) and the committed" >&2
+            echo "  example's placeholder subscription id is refused by preflight." >&2
+            echo "  See the README's CI section." >&2
+            exit 1
+          fi
+          printf '%s\n' "$INPUT_YAML" > inputs/input.yaml
+          echo "INPUT=inputs/input.yaml" >> "$GITHUB_ENV"
+
+      # Each stage is the operator's own command, in PRD §13's order.
+      - name: preflight
+        run: task preflight
+      - name: init
+        run: task init
+      - name: lint
+        run: task lint
+      - name: validate
+        run: task validate
+      - name: test
+        run: task test
+      - name: plan
+        run: task plan
+      - name: policy
+        run: task policy
+
+      # NO ARTIFACT UPLOAD. The first draft published `tfplan` with 5-day
+      # retention: a saved plan holds resolved attribute values — which is why
+      # `.gitignore` refuses it and the README's secrets section calls it
+      # possibly sensitive — and it would have been downloadable by anyone
+      # with repo read access. Nothing consumed it either, since `deploy`
+      # plans afresh against the state it is about to change.
+
+  # ---------------------------------------------------------------------------
+  # DEPLOY: PRD §13 — "task up output on protected branch behind approval".
+  #
+  # THE APPROVAL COMES FROM THE ENVIRONMENT'S PROTECTION RULES, NOT FROM THE
+  # LINE BELOW. `environment: production` on an environment with no rules —
+  # including one auto-created on first use — does NOT pause anything. The
+  # first draft's comment claimed this line was the mechanism, which was
+  # false. The README instructs creating `production` with required reviewers
+  # and protecting `main`; without those two settings this job applies
+  # unattended.
+  #
+  # THE CI INPUT MUST SET `execution.humanInteraction: false` (U6/U7). Both
+  # committed examples set it TRUE, and `scripts/up.sh` FAILS when it is true
+  # with no TTY — correctly, since there is no one to answer the prompt. So
+  # `vars.INPUT_YAML` is not simply a copy of a local input; the README says
+  # what has to differ, including the `confirmDestroy` consequence.
+  #
+  # THE GATES RUN HERE TOO. The `pr` job is skipped on push, so without this
+  # the plan being applied would be one no gate had ever seen — and
+  # `task policy`'s whole point is checking exactly the change about to be
+  # applied, not a similar change from another job.
+  # ---------------------------------------------------------------------------
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production # gating comes from ITS protection rules — see above
+    env:
+      # N-02's obligation on this row: the `output` task's JSON section is an
+      # unmasked pass-through by default (D-03), and this job's log is
+      # RETAINED where no human reads the warning.
+      OUTPUT_JSON: masked
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the toolchain
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq jq bsdmainutils
+          sudo sh -c "$(curl -fsSL https://taskfile.dev/install.sh)" -- \
+            -d -b /usr/local/bin "${TASK_VERSION}"
+          sudo curl -fsSL -o /usr/local/bin/yq \
+            "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64"
+          sudo chmod 0755 /usr/local/bin/yq
+          sudo curl -fsSL -o /usr/local/bin/opa \
+            "https://github.com/open-policy-agent/opa/releases/download/${OPA_VERSION}/opa_linux_amd64_static"
+          sudo chmod 0755 /usr/local/bin/opa
+          pipx install "yamllint==${YAMLLINT_VERSION}"
+          go install "cuelang.org/go/cmd/cue@${CUE_VERSION}"
+          go install "github.com/terraform-linters/tflint@${TFLINT_VERSION}"
+          echo "$HOME/go/bin" >> "$GITHUB_PATH"
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Materialise the input
+        env:
+          INPUT_YAML: ${{ vars.INPUT_YAML }}
+        run: |
+          set -euo pipefail
+          if [ -z "${INPUT_YAML:-}" ]; then
+            echo "vars.INPUT_YAML is unset — refusing to apply." >&2
+            exit 1
+          fi
+          printf '%s\n' "$INPUT_YAML" > inputs/input.yaml
+          echo "INPUT=inputs/input.yaml" >> "$GITHUB_ENV"
+
+      - name: init
+        run: task init
+      - name: lint
+        run: task lint
+      - name: validate
+        run: task validate
+      - name: test
+        run: task test
+      - name: plan
+        run: task plan
+      - name: policy
+        run: task policy
+      - name: up
+        run: task up
+      - name: output
+        run: task output

@@ -12,7 +12,7 @@ _(R-08, Epic-A-I-fixes: refreshed 2026-08-26 — was stale, still said "scaffold
 
 **Epics A through L are Done, and Epic M is in progress.** All seven level modules carry real resources — DERIVED from `modules/*/main.tf`: network 3, identity 3, egress 5, aks 1, bastion 2, access 2, remote_dns 2 resource blocks. Everything is exercised by `terraform test` with `mock_provider`; nothing here has been applied against a real subscription.
 
-DERIVE per-item status from `tracker-status.md`, never from this file: of its 104 rows, the ones not `Done` today are **M-11, M-12 and M-13**, plus Epics N and O — M-12 is `Partial` for M-11's own reason (no CI), and an earlier version of this sentence omitted the very item that wrote it. `Tracker.md`'s own Status column is stale by design (every row reads `Backlog`) — do not read status from it.
+DERIVE per-item status from `tracker-status.md`, never from this file — and this sentence no longer lists which rows are outstanding, because every version of that list has gone stale inside the commit that wrote it. The previous one omitted the very item writing it; its replacement named M-11 as open and "blocked on N-02" in the same change that delivered M-11's CI pipeline and closed N-02. Run `grep -E '\| (Backlog|Partial) \|' tracker-status.md` instead. `Tracker.md`'s own Status column is stale by design (every row reads `Backlog`) — do not read status from it.
 
 The retrospective adversarial-audit remediation backlog, `Epic-A-I-fixes` (see this folder's `CLAUDE.md` and `reviewer-agent-first-synthesis-items-tracker.md`), is **Done** — it no longer gates anything. This paragraph previously said it "is currently in progress and gates resuming Epic I at I-03", and the paragraph above it called bastion/access/remote-dns "Epic J/K/L placeholders — no resources yet"; both were false for several epics before anyone re-read them, which is why this section now tells you to derive rather than trust it.
 
@@ -123,9 +123,10 @@ task refresh            # refresh-only plan (M-09)
 task destroy            # guarded destroy (M-09)
 ```
 
-All of the above exist as of M-12. **Still open in Epic M: M-11 (the CI
-pipeline example, blocked on N-02), M-12 (`Partial` — its own CI clause is
-M-11's) and M-13 (`Partial`).** DERIVE the real list with `task --list` rather
+All of the above exist as of M-12. For what is still outstanding, read
+`tracker-status.md` — this paragraph used to enumerate it and was wrong again
+within one commit, so it now points rather than lists. DERIVE the real task
+list with `task --list` rather
 than trusting this one: no total is quoted here on purpose, because every count
 this README has carried went stale. Before M-12 it advertised shipped tasks as
 "not yet implemented" and omitted most of the set, and the first rewrite then
@@ -266,3 +267,118 @@ that secret-shaped declarations are marked `sensitive`, and that `OUTPUT_JSON`
 masks, leaves ordinary values alone, and fails closed on both an
 unrecognised value and an empty one — the empty case being the realistic
 CI shape, where a workflow interpolates a variable that was never defined.
+
+## CI (M-11, DL-12)
+
+`ci/github-actions.yml` is the pipeline example: a **pr** job running PRD §13's
+read-only gate, and a **deploy** job running the gates, then `plan`, then
+`task up output` on the protected branch behind an approval.
+
+### Activation is four steps, not one
+
+The first draft of this section documented only the copy and left the other
+three implicit, which made the workflow read as ready when it was not.
+
+**1. Put it where GitHub looks.** Workflows run only from `.github/workflows/`
+at the *repository root*, and this file deliberately is not there: PRD §19.1
+puts all generated code under this folder, the root is shared with the parallel
+Pulumi track, and `.pre-commit-config.yaml` set the precedent of a config that
+lives here and is installed from the root with `-c`. (`ci/` is itself a new
+top-level directory, not one of §19.1's named buckets — noted rather than
+hidden.)
+
+```bash
+# from the repository root
+mkdir -p .github/workflows
+cp cloud/azure/terraform-based-code/ci/github-actions.yml    .github/workflows/terraform-aks-prereqs.yml
+```
+
+**2. Create the `production` environment WITH required reviewers.** This is
+the approval PRD §13 asks for, and it does not come from the workflow. An
+`environment:` key on an environment that has no protection rules — including
+one GitHub auto-creates on first use — does **not** pause the job; it would
+apply unattended. In *Settings → Environments*, create `production` and add
+required reviewers.
+
+**3. Protect `main`.** The deploy job triggers on a push to `main`. Without a
+branch protection rule, anything that reaches `main` applies, which is not
+what "protected branch" means.
+
+**4. Give CI its own input, which is not a copy of your local one.** Set four
+repository *variables*: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`,
+`AZURE_SUBSCRIPTION_ID`, and `INPUT_YAML`. The last must set
+**`execution.humanInteraction: false`** — both committed examples set it
+`true`, and `scripts/up.sh` correctly *fails* when it is true with no TTY,
+since there is no one to answer the per-item prompt. Note the consequence: with
+`humanInteraction: false`, a plan containing destroys also needs
+`execution.confirmDestroy: true` to proceed, so leaving `confirmDestroy` false
+is the safe default for a create-only pipeline.
+
+No *secret* is required: authentication is OIDC / workload identity federation
+per the decision above, so no `ARM_CLIENT_SECRET` appears anywhere and
+`tests/test_m11_ci.sh` asserts its absence. `INPUT_YAML` is a variable rather
+than a secret because an input carries ids and names; if yours ever holds
+something genuinely secret, move it to `secrets.*`. The input is *materialised*
+at run time because `inputs/input.yaml` is gitignored and the committed
+example's placeholder subscription id is refused by `task preflight` — by
+design. It is passed through the step's `env:` rather than interpolated into
+the `run:` script, because `${{ … }}` expands *before* the shell runs and would
+turn the variable's contents into shell source; the suite asserts that no
+`run:` block contains a template expansion.
+
+### What the suite enforces
+
+**Identical local and CI commands** is the point, not an accident (DL-12).
+Every pipeline step is a `task` invocation — the same command you run by hand.
+CI never calls `terraform`, `opa`, `cue` or `yamllint` directly, because once
+it does, the two paths can drift and a green pipeline stops being evidence
+about what you will experience. `tests/test_m11_ci.sh` derives the stage list
+and its order from PRD §13's own `CI job = …` sentence, requires every task
+named to exist in `Taskfile.yml`, and fails on the raw tool subcommands it
+enumerates — it names which ones rather than claiming to catch every possible
+bypass. It also asserts that the PR job can neither apply nor destroy, that
+the deploy job is reachable only from a push to a named branch, that
+`permissions.contents` stays `read`, and that the deploy job sets
+`OUTPUT_JSON: masked` — checking the *value*, after an earlier version checked
+only that the key was present and let `raw` through.
+
+**The deploy job re-runs the gates** before it plans and applies. The PR job is
+skipped on a push, so without that the plan being applied would be one no gate
+had ever seen — and `task policy` exists precisely to check the change about to
+be applied, not a similar change from another job.
+
+**Versions are pinned** in the workflow's `env:` block, because "identical
+local and CI" cannot survive a silent upstream bump. Precisely what is
+guaranteed: `tests/test_m11_ci.sh` asserts that every task-running job installs
+terraform at the shared `${{ env.TF_VERSION }}` pin — `latest` and a per-step
+literal both fail — and that `TF_VERSION` equals the terraform these gates
+actually run on. The other six values (`task`, `yq`, `opa`, `cue`, `tflint`,
+`yamllint`) were verified by hand against this machine's toolchain and are
+**not** gated, so treat them as a record of what was known good rather than a
+checked invariant. No install line may use a floating `latest`, which *is*
+asserted. The `actions/*` and vendor actions are pinned to major tags; pinning
+them to commit SHAs is stricter and worth doing, but a SHA must be looked up
+rather than guessed, so that is left to whoever activates this.
+
+### Known limits
+
+**Fork pull requests cannot pass the PR gate.** A `pull_request` from a fork
+receives a read-only token, so `id-token: write` is not granted and the
+federated login cannot succeed. This is platform behaviour, not a choice: treat
+the gate as covering branch PRs, and have a maintainer re-run fork
+contributions from a branch.
+
+**No saved plan is published.** An earlier draft uploaded `tfplan` as an
+artifact; a saved plan holds resolved attribute values — which is why
+`.gitignore` refuses it and the secrets section above calls it possibly
+sensitive — and it would have been downloadable by anyone with repo read
+access. Nothing consumed it either.
+
+**No CI run has executed this file.** There is no runner, no credentials and no
+network in the environment it was written in. What is verified is the
+*definition*: the stages, their order, that they are the operator's own
+commands, that the PR job can neither apply nor destroy, that the deploy job
+cannot be reached from a pull request, and that the credential path is the one
+the secrets decision settled. GitHub-side semantics — auto-created environments
+having no protection rules, the fork token downgrade — are stated from
+documentation, not measured here.
