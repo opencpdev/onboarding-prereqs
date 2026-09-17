@@ -45,6 +45,75 @@ resource "terraform_data" "validation" {
       error_message = "identity.enabled requires controlPlaneUami, kubeletUami, and a non-empty roleAssignments list."
     }
 
+    # ---- identity: the R-5 GRANT ITSELF (N-04) -------------------------------
+    # The clause above requires roleAssignments to be NON-EMPTY, which is all
+    # that was ever checked: `roleAssignments: [{role: "Reader", assignee:
+    # "kubeletUami", scope: "vnet"}]` passed validate, test, policy and cue vet
+    # and produced a cluster with NO Network Contributor on the VNet — the
+    # literal R-5 failure the whole item exists to prevent. Nothing else in the
+    # repo covered it either: `inputs/schema.cue` types role/assignee/scope as
+    # free strings, and `policy/` contains no rule mentioning role assignments
+    # (grepped). The only assertion on the role DRIVEN BY THE INPUT FILE was
+    # `root_dispatch.tftest.hcl`'s run `all_levels_enabled_produces_real_outputs`, which reads it back for the one
+    # valid fixture — a fixture observation, not a guard. (`identity.tftest.hcl`'s runs
+    # `network_contributor_role_assignment_on_vnet` and
+    # `role_assignments_reads_full_list_not_hardcoded` also assert the role, but
+    # they hand it to the module directly, so
+    # they test the module and say nothing about what an operator may write. An
+    # unqualified "only" here was wrong; review caught it.)
+    #
+    # DELIBERATELY GATED ON aks.enabled TOO, and this is the narrower claim on
+    # purpose. The grant is required because the CLUSTER cannot be created
+    # before it is effective (PRD.md:150, R-5); with no cluster in this
+    # configuration there is nothing whose creation it orders, and demanding
+    # the entry anyway would refuse a legitimate identity-only run. The cost is
+    # stated rather than hidden: a wrong role with `aks.enabled: false` passes
+    # here and is caught by the first run that enables the cluster.
+    # THE SCOPE CLAUSE ACCEPTS A LITERAL VNET ID, NOT ONLY THE KEYWORD, because
+    # `modules/identity/main.tf:46` deliberately passes any non-"vnet" scope
+    # through as a literal resource id — so a grant written with the VNet's own
+    # id is a CORRECT R-5 grant, and refusing it would have been a real
+    # over-refusal introduced by this guard. Found by review. The pattern is
+    # anchored at the end so a SUBNET id (".../virtualNetworks/x/subnets/y")
+    # does not satisfy it: PRD R-5/DL-4 specify the VNet, and a narrower grant
+    # is a different configuration this precondition does not bless.
+    #
+    # IT ALSO REFUSES BROADER SCOPES, and that is deliberate rather than an
+    # oversight — Azure RBAC inherits downward, so Network Contributor at the
+    # resource-group or subscription level IS an effective grant on the VNet
+    # and this clause rejects it anyway. Three reasons, stated so the cost is
+    # visible: PRD R-5/DL-4 name the VNet specifically; least privilege argues
+    # against blessing a subscription-wide Network Contributor in a file whose
+    # job is to catch mistakes; and the operator AUTHORS this grant here rather
+    # than discovering an inherited one, so "write it at the VNet" is a
+    # requirement this repo can actually make. An operator who genuinely holds
+    # the role by inheritance must still write the VNet entry.
+    precondition {
+      # NO `!identity.enabled` CLAUSE, and its absence is the derived result of
+      # review finding it untested. Deleting it left the suite 128/0 green, and
+      # the R-30 three-answer rule says to classify before recording: it is an
+      # EQUIVALENT MUTANT, not a coverage gap. The precondition whose message is
+      # "aks.enabled requires network.enabled and identity.enabled" — cited by
+      # that message and by its run `bad_aks_without_identity_fails` rather than
+      # by a line number, because the line number I first used pointed at the
+      # WRONG precondition (prose in the R-24 block, not the rule) and this is
+      # the load-bearing justification for a deletion — already
+      # requires `aks.enabled` to imply `identity.enabled`, so the only states
+      # that clause could have decided are identity-off/aks-off (where the aks
+      # clause below fires anyway) and identity-off/aks-on (refused by that rule
+      # regardless, asserted by `bad_aks_without_identity_fails`). A clause that
+      # cannot decide any reachable case is not a guard, so it is gone rather
+      # than kept with a fixture that could not distinguish it.
+      condition = !try(local.aks.enabled, false) || anytrue([
+        for ra in try(local.identity.roleAssignments, []) :
+        try(ra.role, "") == "Network Contributor" &&
+        (try(ra.scope, "") == "vnet" ||
+        can(regex("/virtualNetworks/[^/]+$", try(ra.scope, "")))) &&
+        try(ra.assignee, "") == "controlPlaneUami"
+      ])
+      error_message = "identity.roleAssignments must include an entry with role \"Network Contributor\", scope \"vnet\" and assignee \"controlPlaneUami\" when aks is enabled: AKS cannot create a private cluster in a BYO VNet until its control-plane identity holds that role on the VNet (PRD R-5/DL-4). A non-empty list is not sufficient — the role, the scope and the assignee each have to be right."
+    }
+
     # ---- egress (optional) -----------------------------------------------------
     precondition {
       condition = !try(local.egress.enabled, false) || (

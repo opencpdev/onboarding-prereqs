@@ -117,3 +117,97 @@ locals {
 
   aks_configured_minor = try(tonumber(split(".", local.aks.kubernetesVersion)[1]), null)
 }
+
+# R-36 (owned by N-04) — THE RG NAME AS A REFERENCE, NOT A STRING.
+#
+# `azurerm_resource_group.this` is created inside modules/network, while every
+# other module receives `resource_group_name`. Passing
+# `local.config.resourceGroup` — a plain string out of the YAML — gave those
+# modules' resources NO dependency on the RG, so terraform could create them
+# first and the apply would fail with `ResourceGroupNotFound`.
+#
+# MEASURED on the dependency graph before this local existed, and wider than
+# R-36's row recorded (it named the two identity UAMIs as "the clearest
+# case"): FIVE resources had no path to the RG — module.identity's two UAMIs,
+# module.bastion.azurerm_public_ip.this,
+# module.egress.azurerm_public_ip.firewall and
+# module.egress.azurerm_route_table.this. Every other RG-scoped resource OUTSIDE `modules/network` was ordered only INCIDENTALLY, through an unrelated reference such as a subnet
+# id, which is an edge that disappears the moment that argument changes.
+# `tests/test_n04_ordering.sh` CASE 6 now asserts the property for every
+# resource whose own body sets `resource_group_name`, derived from source.
+#
+# Reading the name out of module.network's OUTPUT creates the edge the type
+# system was hiding — R-36's Acceptance names this as the alternative to a
+# whole-module `depends_on`, and it is preferred because it is a data-flow
+# reference rather than a hand-maintained ordering declaration. Reverting THIS
+# LOCAL to the plain string is caught by CASE 7.
+#
+# Two claims stood here and both were false; they are named rather than quietly
+# deleted, because each was retracted later in this same file
+# while the original sentence went on shipping — the R-30 grep rule missed
+# inside the file that documents the correction. (1) "it orders each RESOURCE
+# rather than the whole module": wrong in both directions, the edge runs to
+# `module.network (close)`. (2) "it cannot be silently dropped ... which CASE 6
+# measures": the wrong case (CASE 6 reads the pre-plant baseline), and not true
+# of the passthroughs either — R-36's row records `aks` and `remote_dns` as
+# measured ordering-EQUIVALENT mutants, so REVERTING those two to the literal
+# leaves CASE 6 green.
+#
+# (3) And this very paragraph then said "DROPPING those two leaves CASE 6
+# green", which is also false: `resource_group_name` has NO default in any of
+# the five consumer modules (derived), so deleting the line is
+# `Error: Missing required argument`, `terraform graph` exits 1, and CASE 1
+# fails — loudly, not green. Reverting to the literal and dropping the line are
+# different mutations with opposite verdicts, and conflating them put a third
+# false statement inside a paragraph whose subject is two earlier false
+# statements. Review caught each one; that is three rewrites of the same note,
+# and the reason it now distinguishes the two mutations explicitly.
+#
+# WHAT THE CONDITIONAL ACTUALLY PREVENTS, which is not what this comment first
+# said. It claimed the fallback exists so that a `network.enabled: false`
+# deployment can point at a pre-existing RG. Unsupported: `validation.tf`
+# preconditions make `network.enabled` a hard requirement for every one of the
+# five modules that consume `local.rg_name`, so no resource can ever actually
+# receive the literal. The operative reason is narrower and measurable — with
+# every level disabled, `module.network[0]` on its own is an `Invalid index`
+# against an empty tuple, and the guard is what keeps the LOCAL evaluable.
+# That is already falsifiable today: removing `length(module.network) > 0 ?`
+# makes `root_dispatch`'s `all_levels_disabled_produces_null_outputs_everywhere`
+# fail with exactly that error (measured).
+#
+# modules/network KEEPS THE LITERAL: it creates the RG from that name, so
+# feeding it this local would be a dependency cycle.
+locals {
+  # NO `try()` HERE, AND THAT IS THE POINT. The first version of this line was
+  # `try(module.network[0].resource_group_name, local.config.resourceGroup)` —
+  # and `resource_group_name` IS NOT AN OUTPUT of modules/network (it declares
+  # `rg_name`, `vnet_id`, `subnet_ids`, `wiring`). `try()` swallowed the
+  # Unsupported-attribute error, the fallback branch became the ONLY branch
+  # ever taken, every module went on receiving the plain string, and the fix
+  # was inert while four places claimed it worked. Review caught it; the
+  # ordering the tests observed came from an edge terraform happens to emit for
+  # a DANGLING module-output reference — and OpenTofu emits no such edge, so on
+  # the OpenTofu path this track must support (CLAUDE.md hard rule, N-06) the
+  # `ResourceGroupNotFound` hazard was still fully open.
+  #
+  # `length(module.network) > 0 ? … : …` fails LOUDLY instead — but WHERE it
+  # fails is not where I first claimed, and the difference is the whole lesson.
+  # Measured on both binaries: `terraform validate` and `tofu validate` accept
+  # a nonexistent output here and report "Success", and `graph -type=plan`
+  # emits a BYTE-IDENTICAL edge for the right name and a bogus one (both
+  # `local.rg_name (expand) -> module.network (close)`). So neither the
+  # validate gate nor the graph oracle can tell a live reference from a
+  # dangling one. What catches it is EVALUATION: under `terraform test` a bogus
+  # name is "Unsupported attribute ... This object does not have an attribute",
+  # measured `0 passed, 1 failed, 48 skipped` — the SKIP count being the
+  # informative half, since it is the R-26 masking signal. That is why `task test` is the gate protecting this
+  # line, and why `tests/test_n04_ordering.sh` CASE 8 plants a bogus output
+  # name and requires the native suite to fail: if a `try()` ever comes back,
+  # that plant goes quiet and CASE 8 is what notices.
+  #
+  # The edge runs to module.network's CLOSE node, so this orders each consumer
+  # after the WHOLE network module rather than after the RG resource alone. An
+  # earlier version of this comment claimed it "orders each RESOURCE rather
+  # than the whole module" — wrong in both directions, corrected here.
+  rg_name = length(module.network) > 0 ? module.network[0].rg_name : local.config.resourceGroup
+}

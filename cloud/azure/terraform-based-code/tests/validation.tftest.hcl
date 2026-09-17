@@ -255,6 +255,133 @@ run "bad_ca_enabled_without_targetappid_fails" {
   expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
 }
 
+# N-04 / R-5 — THE GRANT ITSELF, one fixture per clause of the precondition.
+# The pre-existing identity precondition required only a NON-EMPTY
+# roleAssignments list, so a list granting the wrong role, on the wrong scope,
+# or to the wrong identity passed every gate in the repo and produced a cluster
+# with no Network Contributor on the VNet. One fixture per clause follows this
+# repo's R-22/K-03 precedent: a single fixture would leave the others deletable
+# with the suite still green, which is the one-copy-of-N residue that keeps
+# recurring here.
+#
+# THE FOUR CLAUSES AND THE RUN THAT GUARDS EACH — this list is the map, and it
+# is written out because an earlier version of this header claimed "three
+# clauses, three fixtures" while the condition had five, two of them untested:
+#   * role == "Network Contributor"      -> bad_roleassignment_wrong_role_fails
+#   * scope is the VNet                  -> bad_roleassignment_wrong_scope_fails
+#   * assignee == "controlPlaneUami"     -> bad_roleassignment_wrong_assignee_fails
+#   * !aks.enabled (the deliberate gate) -> wrong_role_is_permitted_when_aks_is_disabled
+# Each was measured as the SOLE detector of its own run (clause stubbed to
+# `true`, or the gate deleted; 4 for 4). A fifth clause, `!identity.enabled`,
+# was deleted rather than tested: the precondition whose message is
+# "aks.enabled requires network.enabled and identity.enabled" (asserted by
+# `bad_aks_without_identity_fails`) already makes
+# `aks.enabled` imply `identity.enabled`, so it could not decide any reachable
+# case — an equivalent mutant under R-30's three-answer rule, not a gap.
+#
+# TWO SEPARATE OVER-REFUSAL CONTROLS, which an editing artifact had previously
+# run together into one paragraph with two competing definitions:
+#   1. BROADLY — every other run in this file and in root_dispatch uses an
+#      input whose grant IS correct, so a precondition that refused too much
+#      would turn the suite red rather than green.
+#   2. SPECIFICALLY for the scope clause — `roleassignment_literal_vnet_scope_is_accepted`
+#      below. `modules/identity/main.tf:46` passes any non-"vnet" scope through
+#      as a literal resource id, so a grant written with the VNet's own id is a
+#      correct R-5 grant, and the first version of the clause refused it.
+#      Without that run, widening the clause would have been a claim with no
+#      test, since none of the negative fixtures uses a VNet id.
+# THE aks GATE ITSELF, which had NO test until review measured it: deleting
+# `!try(local.aks.enabled, false) ||` from the precondition left the whole
+# native suite 128/0 green. The reason I first gave for that — "every fixture
+# in the tree enables aks" — is FALSE and was itself the kind of claim this
+# item keeps catching: derived, SEVEN fixtures disable aks (`aks-off`,
+# `all-levels-disabled`, `bad-access-without-aks`,
+# `bad-{bastion,egress,identity}-without-network`, and the new one below).
+# The true reason is narrower: every aks-disabled fixture that existed also
+# carried a CORRECT grant, so the gate could decide nothing either way.
+# Re-derive with:
+#   for f in tests/data/*.yaml; do awk '/^aks:/{g=1;next} /^[a-zA-Z]/{g=0}
+#     g && /^  enabled:/{print FILENAME, $2; exit}' "$f"; done | grep false
+# The
+# gate is the deliberate narrowing argued in `validation.tf` — the R-5 grant
+# orders CLUSTER creation, so an identity-only run must not be refused for
+# lacking it — and an untested deliberate narrowing is just an assertion about
+# intent. This fixture is identity-ON, aks-OFF, with a WRONG role: it must PASS,
+# and deleting the gate turns it red.
+#
+# No `expect_failures` here, unlike its siblings: with aks disabled,
+# `check.aks_apiserver_subnet_size` is vacuously true, so nothing is expected to
+# fail at all.
+run "wrong_role_is_permitted_when_aks_is_disabled" {
+  command = plan
+
+  variables {
+    input_file = "tests/data/roleassignment-wrong-role-but-aks-disabled.yaml"
+  }
+}
+
+run "roleassignment_literal_vnet_scope_is_accepted" {
+  command = plan
+
+  variables {
+    input_file = "tests/data/roleassignment-literal-vnet-scope.yaml"
+  }
+
+  # ONLY the pre-existing, unrelated check may fail: every fixture in this
+  # family derives from input.example.yaml, whose apiserver subnet is a /28,
+  # so `check.aks_apiserver_subnet_size` fails for all of them (which is why
+  # the other THREE fixtures in this four-fixture family list it too — the
+  # family being this run plus bad-roleassignment-wrong-{role,scope,assignee},
+  # and "other two / three-fixture" was simply miscounted here — not
+  # every negative run in the file, which is what this said until review
+  # derived it: 10 of the 48 `expect_failures` ASSIGNMENT lines in this file
+  # carry this pair. NO OCCURRENCE COUNT IS GIVEN, and that is the third state
+  # of this sentence: it said "51" (matching nothing), then "52 occurrences,
+  # four in comments" — which my own fix falsified in the act of applying it,
+  # because adding the recipe below ADDED a comment occurrence. A number that
+  # counts the text it lives in cannot be written down correctly; the recipe
+  # can. Re-derive either figure with
+  # `grep -cE '^\s*expect_failures\s*=' tests/validation.tftest.hcl` and
+  # `grep -c expect_failures tests/validation.tftest.hcl`. And
+  # several list `terraform_data.validation` alone because the apiserver
+  # advisory is vacuous for their input). `terraform_data.validation` — the
+  # preconditions, including the new R-5 grant clause — must NOT be among the
+  # failures, and that is exactly what makes this an over-refusal control: if
+  # the scope clause refused a literal VNet id, this run would report an
+  # unexpected failure and go red.
+  expect_failures = [check.aks_apiserver_subnet_size]
+}
+
+run "bad_roleassignment_wrong_role_fails" {
+  command = plan
+
+  variables {
+    input_file = "tests/data/bad-roleassignment-wrong-role.yaml"
+  }
+
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+run "bad_roleassignment_wrong_scope_fails" {
+  command = plan
+
+  variables {
+    input_file = "tests/data/bad-roleassignment-wrong-scope.yaml"
+  }
+
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+run "bad_roleassignment_wrong_assignee_fails" {
+  command = plan
+
+  variables {
+    input_file = "tests/data/bad-roleassignment-wrong-assignee.yaml"
+  }
+
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
 run "bad_ca_enabled_without_group_fails" {
   # K-03 (review finding 5): R-22's precedent is one negative fixture per
   # required key. Only targetAppId was covered — dropping the group clause left

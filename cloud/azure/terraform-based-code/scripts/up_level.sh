@@ -69,14 +69,18 @@ set -uo pipefail
 # "identity" takes `vnet_id = module.network[0].vnet_id`, and the VNet depends
 # on `azurerm_resource_group.this`, so the edge exists transitively and
 # `-target=module.identity` plans the RG and VNet too. What is true is narrower
-# and is NOT about ordering these levels: six of the seven modules take `resource_group_name` as a STRING from
-# `local.config.resourceGroup` (all but `access`, which is passed none and creates
-# only a role assignment scoped to the cluster id plus the CA policy), so a resource using only
-# that string is not itself ordered after the RG — a whole-graph concern, not a
-# targeting one. ("Each module" was the first wording and was wrong: derived with
+# and is NOT about ordering these levels: six of the seven modules USED TO take
+# `resource_group_name` as a STRING from `local.config.resourceGroup` (all but
+# `access`, which is passed none and creates only a role assignment scoped to the
+# cluster id plus the CA policy), so a resource using only that string was not
+# itself ordered after the RG — a whole-graph concern, not a targeting one.
+# ("Each module" was the first wording and was wrong: derived with
 # `awk '/^module "/{n=$2} /resource_group_name/{print n}' main.tf | sort -u`.)
-# That is a real hazard rather than a curiosity, so it is tracked as R-36 in
-# reviewer-agent-first-synthesis-items-tracker.md instead of living only here.
+# It was tracked as R-36 and is now **CLOSED by N-04**: `local.rg_name` reads the
+# name out of module.network's `rg_name` OUTPUT and the five consumer modules pass
+# that, leaving only `modules/network` on the literal because it creates the RG.
+# This paragraph is kept rather than deleted because the targeting claim above it
+# is still the thing this file needs to say; only the R-36 half went stale.
 LEVEL_ORDER="network identity egress aks bastion access remote_dns"
 
 if [ "$#" -ne 1 ]; then

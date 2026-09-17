@@ -378,11 +378,20 @@ tasks:
       and VNet too. A previous version of this description claimed there was no
       graph edge to the RG at all and that a standalone `task up:identity` would
       fail with a raw Azure error; both were wrong. What IS true is narrower:
-      SIX of the seven modules take `resource_group_name` as a STRING from
-      input — all but `access`, which is passed none — so a resource using only
-      that string is not itself ordered after the RG. That is a whole-graph
-      concern rather than a targeting artifact, and it is tracked as R-36.
-      ("Every module" was the first wording here and was wrong.)
+      SIX of the seven modules USED TO take `resource_group_name` as a STRING
+      from input — all but `access`, which is passed none — so a resource using
+      only that string was not itself ordered after the RG. That was a
+      whole-graph concern rather than a targeting artifact, was tracked as
+      R-36, and is **CLOSED by N-04**: `local.rg_name` now reads the name out
+      of module.network's `rg_name` OUTPUT, and the five consumer module blocks
+      pass that instead of the literal. Only `modules/network` still receives
+      the plain string, because it CREATES the RG and a reference there would
+      be a cycle. `tests/test_n04_ordering.sh` CASE 6 asserts the resulting
+      ordering for every resource whose own body sets `resource_group_name`.
+      ("Every module" was the first wording here and was wrong; this paragraph
+      then went stale the moment R-36 was fixed, which is the R-30 rule about
+      grepping for a corrected claim, missed once more — the fix touched six
+      places and I first corrected four.)
 
       TARGETED APPLIES PRUNE THE GRAPH DOWNSTREAM ONLY: terraform also plans
       everything this level DEPENDS ON, so a targeted apply can create more

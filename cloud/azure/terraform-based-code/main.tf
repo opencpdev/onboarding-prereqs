@@ -47,7 +47,7 @@ module "identity" {
   count      = try(local.identity.enabled, false) ? 1 : 0
   depends_on = [terraform_data.validation, terraform_data.naming]
 
-  resource_group_name     = local.config.resourceGroup
+  resource_group_name     = local.rg_name
   location                = local.config.location
   control_plane_uami_name = try(local.identity.controlPlaneUami, null)
   kubelet_uami_name       = try(local.identity.kubeletUami, null)
@@ -76,7 +76,7 @@ module "egress" {
   count      = try(local.egress.enabled, false) ? 1 : 0
   depends_on = [terraform_data.validation, terraform_data.naming]
 
-  resource_group_name     = local.config.resourceGroup
+  resource_group_name     = local.rg_name
   location                = local.config.location
   firewall_public_ip_name = try(local.egress.firewallPublicIp, null)
   firewall_name           = try(local.egress.firewallName, null)
@@ -105,7 +105,7 @@ module "aks" {
   # cluster create, the classic Terraform-on-AKS ordering failure.
   depends_on = [terraform_data.validation, terraform_data.naming, module.identity]
 
-  resource_group_name = local.config.resourceGroup
+  resource_group_name = local.rg_name
   location            = local.config.location
   cluster_name        = try(local.aks.name, null)
   dns_prefix          = try(local.aks.dnsPrefix, null)
@@ -173,7 +173,7 @@ module "bastion" {
   count      = try(local.bastion.enabled, false) ? 1 : 0
   depends_on = [terraform_data.validation, terraform_data.naming]
 
-  resource_group_name = local.config.resourceGroup
+  resource_group_name = local.rg_name
   location            = local.config.location
   public_ip_name      = try(local.bastion.publicIp, null)
   bastion_name        = try(local.bastion.name, null)
@@ -272,7 +272,7 @@ module "remote_dns" {
   count      = try(local.dns_resolver.enabled, false) ? 1 : 0
   depends_on = [terraform_data.validation, terraform_data.naming]
 
-  resource_group_name = local.config.resourceGroup
+  resource_group_name = local.rg_name
   location            = local.config.location
   resolver_name       = try(local.dns_resolver.name, null)
   # PRD §8.7 "linked to the vnet". Reaches the resolver as the required
