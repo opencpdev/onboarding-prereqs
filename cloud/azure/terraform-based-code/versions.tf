@@ -1,9 +1,15 @@
 # =============================================================================
 # versions.tf — Terraform + provider version pins (NFR-6).
 # Kept OpenTofu-compatible where practical (DL-T6).
-# Exact provider versions are INTENDED, not verified against a live registry
-# pull yet — confirm/adjust at `terraform init` time (PRD §17 R-3) and commit
-# the resulting .terraform.lock.hcl (Tracker A-06).
+# Provider versions are PINNED here and the pin of record is the committed
+# .terraform.lock.hcl. N-03 closed R-3's verification: `tests/schema_verify.py`
+# reads the schemas of these exact pinned versions (offline, from the local
+# provider mirror, with the lock copied in so `init` honours it) and checks
+# every PRD §8 attribute against them, carrying a validated record of the
+# names §8 gets wrong. An earlier version of this comment said the versions
+# were "INTENDED, not verified against a live registry pull yet — confirm at
+# `terraform init` time"; that is no longer true, and under R-30 a comment is
+# a claim. The lock itself is committed per Tracker A-06.
 # =============================================================================
 terraform {
   required_version = ">= 1.7.0"
