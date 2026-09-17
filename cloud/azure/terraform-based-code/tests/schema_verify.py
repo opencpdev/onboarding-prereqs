@@ -460,7 +460,7 @@ def yaml_keys():
     keys = set()
     for p in glob.glob(os.path.join(PROJ, "inputs", "*.cue")) + \
              glob.glob(os.path.join(PROJ, "inputs", "*.yaml")):
-        for m in re.finditer(r'^\s*([A-Za-z][A-Za-z0-9_]*)\s*[:?]', 
+        for m in re.finditer(r'^\s*([A-Za-z][A-Za-z0-9_]*)\s*[:?]',
                              open(p, encoding="utf-8").read(), re.M):
             keys.add(m.group(1))
     return keys

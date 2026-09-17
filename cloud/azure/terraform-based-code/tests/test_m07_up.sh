@@ -250,6 +250,37 @@ make_stubs() {
     noactions)   json='{"format_version":"1.2","resource_changes":[{"address":"module.network.vnet","change":{"actions":["create"]}},{"address":"module.aks.azurerm_kubernetes_cluster.this","change":{}}]}' ;;
     numactions)  json='{"format_version":"1.2","resource_changes":[{"address":"module.network.vnet","change":{"actions":["create"]}},{"address":"module.aks.azurerm_kubernetes_cluster.this","change":{"actions":99}}]}' ;;
     nonobject)   json='{"format_version":"1.2","resource_changes":[{"address":"module.network.vnet","change":{"actions":["create"]}},42]}' ;;
+    # ELEMENT-level malformations ONE LAYER FURTHER IN. The container IS an
+    # array and every element HAS an array `actions`, so the guard above
+    # passes; what is wrong is a MEMBER of that array. `["delete"] |
+    # index("delete")` finds the string, but `[["delete"]] | index("delete")`
+    # searches for it AMONG the members and every member is an array, so it
+    # returns null and the destroy became INVISIBLE. Measured on the shipped
+    # script during M-07's re-validation (2026-09-17): each of these applied
+    # at rc 0 with confirmDestroy:false, printing the destroy nowhere — the
+    # same fail-open the clause above was written to close, one layer in.
+    # Same fixture doctrine as the block above: the OTHER element is a
+    # readable CREATE, so the member the script cannot read is the only thing
+    # that could be a destroy, and a gate firing on the readable element
+    # would prove nothing about the unreadable one.
+    nestedactions) json='{"format_version":"1.2","resource_changes":[{"address":"module.network.vnet","change":{"actions":["create"]}},{"address":"module.aks.azurerm_kubernetes_cluster.this","change":{"actions":[["delete"]]}}]}' ;;
+    objactions)    json='{"format_version":"1.2","resource_changes":[{"address":"module.network.vnet","change":{"actions":["create"]}},{"address":"module.aks.azurerm_kubernetes_cluster.this","change":{"actions":[{"delete":true}]}}]}' ;;
+    nulmember)     json='{"format_version":"1.2","resource_changes":[{"address":"module.network.vnet","change":{"actions":["create"]}},{"address":"module.aks.azurerm_kubernetes_cluster.this","change":{"actions":[null]}}]}' ;;
+    # A member that IS a string but names no action this script knows. This is
+    # not a shape error at all, which is why a members-are-strings check alone
+    # would still let it through: `index("delete")` is spelling- and
+    # case-exact, so "Delete" reads as "destroys nothing". It is here for the
+    # case that is actually plausible rather than merely constructible — a
+    # future terraform RENAMING or adding a destroying action — where the only
+    # safe answer is "I do not understand this plan", not "it destroys
+    # nothing". That is the same rule up.sh states about itself.
+    caseactions)   json='{"format_version":"1.2","resource_changes":[{"address":"module.network.vnet","change":{"actions":["create"]}},{"address":"module.aks.azurerm_kubernetes_cluster.this","change":{"actions":["Delete"]}}]}' ;;
+    # THE OVER-REFUSAL CONTROL for that enum, and the reason it is safe to
+    # fail closed on an unknown action: every benign action real terraform
+    # emits must still APPLY. Without this fixture a too-narrow enum would
+    # refuse ordinary plans while all four axes above stayed green — refusing
+    # everything passes every fail-closed test there is.
+    benignactions) json='{"format_version":"1.2","resource_changes":[{"address":"module.network.azurerm_virtual_network.vnet","change":{"actions":["no-op"]}},{"address":"module.aks.azurerm_kubernetes_cluster.this","change":{"actions":["read"]}},{"address":"module.identity.azurerm_user_assigned_identity.cp","change":{"actions":["update"]}},{"address":"module.bastion.azurerm_bastion_host.this","change":{"actions":["create"]}}]}' ;;
   esac
 
   if [ "$iac" != "none" ]; then
@@ -783,7 +814,7 @@ file_has "$WORK/calls.log" "apply" \
 # All run with humanInteraction:false, confirmDestroy:false and a plan
 # REPLACING the AKS cluster; before the fixes each of them APPLIED.
 # =============================================================================
-for mode in noise junk badshape scalarshape nullchanges nulldoc wrongdoc nullactions noactions numactions nonobject showrc showrcdoc twodoc twodocsilent; do
+for mode in noise junk badshape scalarshape nullchanges nulldoc wrongdoc nullactions noactions numactions nonobject nestedactions objactions nulmember caseactions showrc showrcdoc twodoc twodocsilent; do
   P="$WORK/p25$mode"; scratch_project "$P" yes false false
   make_stubs "$WORK/bin25$mode" terraform replace 0 "$mode"
   run_up "$P" "$WORK/bin25$mode"
@@ -845,6 +876,21 @@ file_has "$WORK/calls.log" "| terraform | apply -input=false" \
 has "$OUT" "Warning: provider version constraint" \
   && check "the warning still reaches the operator" 0 \
   || check "the warning still reaches the operator" 1
+
+# CASE 25 (continued) — EVERY BENIGN ACTION REAL TERRAFORM EMITS MUST APPLY.
+# The pair to the four member-level refusals above: they prove the gate
+# refuses an action it cannot read, and this proves it does not refuse the
+# ones it can. `no-op`, `read`, `update` and `create` in one plan; `forget`
+# has its own control at CASE 8. A members-must-be-known-actions check that
+# omitted any of these would fail HERE and nowhere else.
+P="$WORK/p25ba"; scratch_project "$P" yes false false
+make_stubs "$WORK/bin25ba" terraform create 0 benignactions
+run_up "$P" "$WORK/bin25ba"
+check "a plan of no-op/read/update/create actions APPLIES" \
+  "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
+file_has "$WORK/calls.log" "| terraform | apply -input=false" \
+  && check "benign actions are not mistaken for something unreadable" 0 \
+  || check "benign actions are not mistaken for something unreadable" 1
 
 # CASE 25 (continued) — yq withheld. Without it `read_flag` silently returns
 # the DEFAULTS, so a CI box whose input.yaml says humanInteraction:false would

@@ -65,3 +65,10 @@ __pycache__/
 # `git add -A` would happily commit. Ignored here as a guard; delete it from the
 # HOST side. Do NOT use `sed -i` in this folder — use a Python read/modify/write.
 sed??????
+
+# N-03's mutation plant (`tests/test_n03_schema.sh` CASE 4) is a 53 KB copy of
+# `tests/schema_verify.py` with one line changed. The suite removes it on a
+# trap, but a trap does not run on SIGKILL, so a killed run leaves it behind —
+# found untracked and unignored on 2026-09-17, one `git add -A` away from
+# being committed as a near-duplicate of the sweep.
+tests/.n03_plant.py

@@ -239,27 +239,57 @@ if ! jq -e -s 'length == 1
                  | if (type != "object") or (has("format_version") | not) then false
                    elif (has("resource_changes") | not) then true
                    else (.resource_changes | type == "array")
-                        and all(.resource_changes[]; (.change.actions | type) == "array")
+                        and all(.resource_changes[];
+                                  (.change.actions | type) == "array"
+                                  and all(.change.actions[];
+                                            . == "no-op" or . == "create"
+                                            or . == "read"  or . == "update"
+                                            or . == "delete" or . == "forget"))
                    end)' \
      <<<"$SHOW_JSON" >/dev/null; then
   echo "up: FAILED — this does not read as a terraform plan document, or its" >&2
   echo "  resource_changes is not an array of changes each with an actions" >&2
-  echo "  array. What this plan destroys cannot be determined, so it will" >&2
-  echo "  not be applied (U8)." >&2
+  echo "  array of KNOWN actions (no-op/create/read/update/delete/forget)." >&2
+  echo "  What this plan destroys cannot be determined, so it will not be" >&2
+  echo "  applied (U8)." >&2
+  echo "  if a newer terraform has added an action, this task must be taught" >&2
+  echo "  it — whether it destroys — before it can apply such a plan." >&2
   echo "  re-run: task plan" >&2
   exit 1
 fi
 # No `// []` fallback here any more: the guard above has already established
-# that every element has an ARRAY `actions`, so a fallback could only mask a
-# case that is now impossible — and a fallback that can only hide things is
-# how the element-level fail-open got in.
+# that every element has an ARRAY `actions` whose every member is one of the
+# six actions this script knows, so a fallback could only mask a case that is
+# now impossible — and a fallback that can only hide things is how the
+# element-level fail-open got in.
+#
+# THE MEMBER CHECK IS WHY `index("delete")` BELOW IS TRUSTWORTHY. `index` is
+# spelling- and case-exact and searches for the STRING among the members, so
+# `[["delete"]]`, `[{"delete":true}]`, `[null]` and `["Delete"]` all answer
+# "no delete here" — measured applying with confirmDestroy:false before the
+# member check landed (M-07 re-validation, 2026-09-17). Unreachable from real
+# terraform, whose action field is a typed enum; kept because the plausible
+# version of it is not constructible-only — a future terraform that RENAMES
+# or adds a destroying action would make this same read answer "destroys
+# nothing", and the enum turns that into a refusal that names the problem.
 #
 # THE GUARD ABOVE IS THE PRIMARY ONE; the two protections here are DEFENCE IN
 # DEPTH behind it, and the R-30 disposition is recorded exactly rather than
 # loosely, because it took two passes to get right:
-#   * dropping the `all(...)` clause above is CAUGHT (4 assertions) — the
-#     fixtures put the potential destroy BEHIND the unreadable element, so the
-#     gate cannot fire on something it could read instead;
+#   * dropping the element `all(...)` clause above ENTIRELY is CAUGHT (12
+#     assertions) — the fixtures put the potential destroy BEHIND the
+#     unreadable element, so the gate cannot fire on something it could read
+#     instead. Its two halves do NOT score alike, and the difference is
+#     recorded rather than averaged: dropping only the MEMBER enum is CAUGHT
+#     (8 assertions), while dropping only the `(.change.actions | type) ==
+#     "array"` half SURVIVES — iterating a null, number or object `actions`
+#     makes the enum's own `all()` ERROR, jq -e reports that as a non-zero
+#     status, and this branch reads it as a refusal. So that half is an
+#     equivalent mutant GIVEN the enum, kept as defence in depth like the
+#     others here. This figure read "CAUGHT (4 assertions)" until the member
+#     enum landed (M-07 re-validation, 2026-09-17) and had to be re-measured:
+#     every count in this block moves when a fixture is added, which is why
+#     they are derived on each change and never carried over;
 #   * restoring a `// []` fallback here, or ignoring this jq's exit status,
 #     each SURVIVES ON ITS OWN — not because they are untested, but because the
 #     `all()` guard has already refused every input that would reach them.
