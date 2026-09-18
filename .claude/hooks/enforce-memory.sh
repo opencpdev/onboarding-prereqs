@@ -39,8 +39,21 @@ fi
 # ordinary non-item turns are never blocked. Degrades silently on a track that
 # has no status file.
 if [ -f "$status_file" ]; then
-  # this turn's entry = from the last "### Turn" heading to EOF
-  last_entry="$(awk '/^### Turn/{buf=""} {buf=buf $0 "\n"} END{printf "%s", buf}' "$mem" 2>/dev/null || true)"
+  # THIS TURN'S ENTRY = from the last ENTRY heading to EOF, where an entry
+  # heading is EITHER of the two conventions this file has used: the original
+  # "### Turn N" and the later "## <ISO date> — ...". Matching only the first
+  # was a false-positive generator and it fired the day hooks went live:
+  # measured, the last "### Turn" heading sat at line 1640 of 10402, so
+  # "this turn's entry" was 8762 lines covering ~40 past entries, yielding 15
+  # historical `Marked <ID> Done` lines. The hook then demanded M-05 be
+  # flipped to Done — a row already Done with two commits recorded. Matching
+  # both conventions makes the window the 84 lines it should be.
+  #
+  # A NARROWER WINDOW IS THE SAFE DIRECTION for this gate: too wide blocks on
+  # work finished days ago (and teaches everyone to ignore the hook), while too
+  # narrow only misses an enforcement. Same fail-open asymmetry as the rest of
+  # this repo's hooks.
+  last_entry="$(awk '/^### Turn/ || /^## 20[0-9][0-9]-/{buf=""} {buf=buf $0 "\n"} END{printf "%s", buf}' "$mem" 2>/dev/null || true)"
   done_id=""
   for cand in $(printf '%s' "$last_entry" \
       | grep -oiE 'marked +\**([A-Z]-[0-9]{2})\** +\**done\**' \
