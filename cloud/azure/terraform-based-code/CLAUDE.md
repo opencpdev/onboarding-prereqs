@@ -81,6 +81,81 @@ Produce `end-user-guide.md` at this project root (Tracker N-09, AC-10) — a pla
   - **`python3 tests/mutation_sweep.py`** tests each root→module passthrough by mutating it ONE-SIDEDLY with a donor value borrowed from a same-typed sibling, so a CAUGHT verdict credits exactly that arg (an earlier swap-based version was unsound: a failing swap credits both args when it proves only one). Run it whenever `main.tf`'s module blocks change. **It does NOT prove all of them** — some args have no same-typed donor and some mutations abort the plan instead of failing an assertion. Read its `NOT TESTABLE` list and its post-run `COVERAGE:` line; a donor value is type-legal but **not always value-legal**. Two hand-maintained tables in that file carry the residue and MUST be kept current when `main.tf`'s module blocks change: `DONOR_OVERRIDES`, a curated legal-and-different value for each arg the automatic donor search cannot serve (every entry must be legal, so the plan runs and an assertion can fire, and different from the arg's resolved value on AT LEAST ONE fixture the suite reaches — the sweep runs the whole suite, so differing on one reached path is enough, and a boolean override necessarily equals the value on some other path, as do several non-boolean entries. An entry that matches EVERYWHERE is an equivalent mutant and will read as a coverage gap; that is the mistake to avoid, not mere equality somewhere); and `COVERED_ELSEWHERE`, which names the run asserting each multi-line `list(object)`/`map` arg that cannot be mutated in place. As of R-31 the no-same-typed-donor category is measured at ZERO and the only NOT TESTABLE entries are those 4 multi-line args. Treat PROVEN CAUGHT as the only evidence, and treat GREEN as a question with three possible causes, never as "equivalent mutant".
   - **WAIT ON THE ARTEFACT, NEVER ON A PROCESS.** To find out whether background work has finished, read what it WRITES — its log, a completion marker, or the harness's own task-completion notification. Never `pgrep`/`pkill`/`ps | grep` in a `while`/`until` loop, and never kill by command-line pattern. **`pgrep -f` matches the full command line INCLUDING THE CALLER'S OWN**, so `until ! pgrep -f my_job; do sleep 5; done` finds itself and waits forever; that exact line cost the operator ten hours on N-03 while the job's log had said, on line one, that it died two seconds after launch. `pkill -f` self-matches the same way and killed the invoking shell (exit 144). Building the pattern at runtime so it "cannot match itself" does NOT fix it — the literal is still in the waiting command's own argv; that claim was made in this repo and then disproven by demonstration. Polling a process also answers the wrong question: "something is running" is not "the work succeeded", and a crashed job looks identical to a finished one. **Fail closed on the artefact**: a log that is missing, empty, or carries no success marker means "I cannot tell", never "it succeeded" — the same rule `scripts/up.sh` enforces for a plan it cannot read. Before reporting status, READ the log and quote it; if there is no artefact, say so rather than inferring. To stop a process, resolve the PID and kill by PID. A `PreToolUse` hook (`.claude/hooks/no-process-polling.sh`, self-tested with `--selftest`) refuses the loop-and-pattern shapes **WHEN IT RUNS AT ALL — which is conditional, and the rule above stands on its own regardless.** This sentence previously asserted the refusal flatly and explained an observed non-refusal as "hooks are snapshotted at session start". Both were wrong, and the correction is worth more than the original: **the hook refused nothing on this machine until 2026-09-18**, because a managed policy blocked every user-defined hook (`/hooks` reported "Hooks Restricted by Policy ... 0 hooks configured" — user hooks from `~/.claude/settings.json`, `.claude/settings.json` and `.claude/settings.local.json` were all blocked); the operator's admin lifted it. **The snapshot explanation is also contradicted by direct evidence**: the track-level `.claude/settings.json` added that day took effect in the SAME session that created it — the `Stop` hook fired and blocked that very turn. **What does gate the hook is the LAUNCH DIRECTORY**: Claude Code reads hook settings from the folder the session started in, so a session started at the repo root saw 3 hooks while one started in this track saw 0 until this track got its own `.claude/settings.json` plus the `run-root-hook.sh` dispatcher (which resolves the repo root with `git rev-parse --show-toplevel`, so one implementation serves both). **`/hooks` is the only way to know**: it prints the count, and "0 hooks configured" means every hook in this file is decoration. Check it rather than assuming — for months of work these hooks were inert while this file claimed they protected you, which is exactly the class of false claim the R-30 rules above exist to catch, committed into the rules file itself.
 
+## Claim verification: the ledger, the sentinel, and the two Stop gates (2026-09-21)
+
+Built to close ONE recurring defect, which has one shape: **a status claim
+sourced from memory or intent instead of from an artefact**, then repeated
+because the earlier sentence became the "fact" in context. Measured instances:
+"the battery is still running" for ten hours when it had died two seconds after
+launch; "round 12 finished" when no response ever arrived; "15 of 15 caught"
+when the shipped bytes scored 14; "I softened the README sentence" when the
+bytes were identical; "task hooks rc=0" measured before the edit that broke it.
+
+**A watchdog subagent was considered and REJECTED.** Asking "are you sure?"
+queries the belief that is already wrong, and in this failure mode confidence
+and truth are uncorrelated. It also adds claim surface: this repo's own
+reviewers have produced a four-day-stale verdict and a PATH recipe that could
+not run on this machine. Anything a reviewer could reliably check, a
+deterministic hook checks better and cheaper.
+
+**Four pieces, all repo-root, all reached from this track through
+`.claude/hooks/run-root-hook.sh` so there is ONE implementation:**
+- `.claude/bin/bg.sh` — run a job so "did it finish and succeed" is a FILE READ
+  with THREE outcomes. An `EXIT` trap writes `=== bg.sh EXIT=<rc> ===` however
+  the command ends, so the log reads DONE-OK / DONE-FAILED / RUNNING /
+  **CANNOT-TELL**. That last state is the one that was silently missing: it is
+  what SIGKILL, a full disk or a hypervisor stop look like, and reporting it as
+  "finished" is the specific lie this exists to prevent. `bg.sh --status`.
+- `.claude/hooks/ledger.sh` — **PostToolUse**. One JSONL line per tool call
+  (timestamp, tool, key arg, outcome) under `~/.claude-ledger/<session>.jsonl`.
+  Deliberately dumb: recording only, no verdicts, so a bug in the judge can
+  never corrupt the evidence. Keyed on `session_id`, which makes it immune to
+  the cross-session confound described below.
+- `.claude/hooks/inject-state.sh` — **UserPromptSubmit**. Prints the background
+  job table and any claim warnings **on every turn, unasked**. The original
+  proposal only injected on prompts matching "is it done" — that closes the
+  window at the moment the operator thinks to ask, and the ten-hour failure
+  happened because nobody asked for ten hours. The bulky ledger tail still
+  prints only when the prompt is actually asking.
+- `.claude/hooks/check-claims.sh` — **Stop**. Reads the last assistant message
+  from `transcript_path`, strips `code spans` and quoted text (so DISCUSSING a
+  claim is not making one), matches four claim families (execution, edit,
+  job-state, result) and checks each against the ledger slice for THIS TURN —
+  entries newer than the marker `inject-rules.sh` stamps.
+
+**`CLAUDE_CLAIM_MODE` = `warn` (DEFAULT) / `block` / `off`.** warn records to
+`~/.claude-claims/<session>.warn` and `inject-state.sh` surfaces it next turn,
+so warn is **not silent** — which is why L3 was built before L2. **The default
+is warn on purpose:** on 2026-09-18 a blocking Stop hook in this repo fired on a
+false positive and instructed the model to overwrite a correct, twice-committed
+`tracker-status.md` row for M-05. A guard whose failure mode is "corrupt the
+thing you protect" must earn `block` with real data first. Flip it only after a
+stretch of clean warnings.
+
+**Verify it WORKS, do not assume:** `.claude/hooks/selftest-all.sh` runs every
+suite and is the only figure worth quoting — counts hardcoded into prose go
+stale inside their own commit, as this file has repeatedly proved. Separately,
+`/hooks` is the only way to know the hooks are LOADED; "0 hooks configured"
+means every word above is decoration.
+
+**HONEST LIMITS — do not let this section over-promise:**
+- `check-claims.sh` **is a grep.** False negatives are guaranteed; a claim
+  phrased unusually sails through. It shrinks the class, it does not close it.
+  The target is "every claim you would act on cites an artefact", never "no
+  hallucination".
+- The ledger's `ok` is **best-effort**. PostToolUse carries no POSIX exit status,
+  so `ok:false` means the harness reported an error or interrupt, NOT `rc != 0`.
+  A command that exits 1 inside a successful tool call records `ok:true`. For a
+  real exit code, run it under `bg.sh` and read the sentinel.
+- The quote/code-span stripping that prevents false positives can also hide a
+  real claim the model happened to quote.
+- **Cross-session attribution is UNSOLVED.** The turn marker is per-session but
+  `claude-chat-memory.md` and `tracker-status.md` are shared, so a concurrent
+  session in this track can satisfy `enforce-memory.sh`'s gate on your behalf.
+  That is exactly how the M-05 false positive reached gate 2. Known residual.
+- Everything **fails open** except `check-claims.sh` in `block` mode. A guard
+  that can wedge the session is worse than a guard that is absent.
+
 ## Session memory (`claude-chat-memory.md`) — REQUIRED, maintain continuously
 Maintain a `claude-chat-memory.md` file at this project root (HERE, in `terraform-based-code/`) as the **living transcript of this track's Claude Code conversation** — every operator prompt, in order, and the full substance of your response (what you found, decided, created, ran, and what you proposed next). Purpose: the operator can resume work on this track from any machine or in a brand-new session without re-explaining context.
 - **One file per track, never shared.** This file belongs only to the Terraform track. Never read, write, or merge content with `../pulumi-based-code/claude-chat-memory.md` — that belongs to the separate, parallel Pulumi session (same isolation as the scope boundary below).

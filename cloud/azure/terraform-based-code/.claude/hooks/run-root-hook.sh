@@ -37,7 +37,8 @@ if [ "${1:-}" = "--selftest" ]; then
   fail=0
   printf 'run-root-hook selftest\n'
   printf '  repo root resolved: %s\n' "$root"
-  for h in inject-rules.sh enforce-memory.sh no-process-polling.sh; do
+  for h in inject-rules.sh enforce-memory.sh no-process-polling.sh \
+           ledger.sh inject-state.sh check-claims.sh; do
     if [ -x "$root/.claude/hooks/$h" ]; then
       printf '  %-26s FOUND and executable\n' "$h"
     else

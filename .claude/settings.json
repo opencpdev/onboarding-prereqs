@@ -4,30 +4,38 @@
       {
         "matcher": "Bash",
         "hooks": [
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/no-process-polling.sh"
-          }
+          { "type": "command", "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/no-process-polling.sh" }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          { "type": "command", "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ledger.sh" }
         ]
       }
     ],
     "UserPromptSubmit": [
       {
         "hooks": [
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/inject-rules.sh"
-          }
+          { "type": "command", "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/inject-rules.sh" }
+        ]
+      },
+      {
+        "hooks": [
+          { "type": "command", "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/inject-state.sh" }
         ]
       }
     ],
     "Stop": [
       {
         "hooks": [
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/enforce-memory.sh"
-          }
+          { "type": "command", "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/enforce-memory.sh" }
+        ]
+      },
+      {
+        "hooks": [
+          { "type": "command", "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/check-claims.sh" }
         ]
       }
     ]
