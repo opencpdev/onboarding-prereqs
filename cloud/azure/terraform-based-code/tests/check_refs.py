@@ -417,6 +417,7 @@ DECLARING_SUITES = frozenset({
     "tests/test_n03_schema.sh",
     "tests/test_n04_ordering.sh",
     "tests/test_n05_idempotency.sh",
+    "tests/test_n06_opentofu.sh",
     "tests/test_preflight.sh",
     "tests/test_validate.sh",
 })

@@ -93,6 +93,81 @@ analyse() {
   if [ -s "$ledger" ]; then
     n_bash="$(jq -r --arg s "$since" 'select((.ts // "") >= $s) | .tool' "$ledger" 2>/dev/null | grep -c '^Bash$' || true)"
     n_edit="$(jq -r --arg s "$since" 'select((.ts // "") >= $s) | .tool' "$ledger" 2>/dev/null | grep -cE '^(Edit|Write|NotebookEdit|MultiEdit)$' || true)"
+    # FALSE POSITIVE FOUND IN USE (2026-09-22): this rule assumed every edit
+    # goes through the Edit/Write TOOLS. In this session's working mode files
+    # are changed through Bash -- `cat > f`, `python3` rewriting a file,
+    # `sed -i`, `tee` -- so n_edit was 0 on turns that changed many files and
+    # the hook flagged a TRUE statement as unsupported.
+    #
+    # THE FIRST FIX WAS WORSE THAN THE BUG, and review measured it: the
+    # alternative `(^|[^>])>[^>|&]` matched `2>/dev/null`, which nearly every
+    # command in this repo carries -- so n_edit was > 0 on ANY turn and the edit
+    # rule never fired again. It swallowed the rule whole. The over-reach
+    # control shipped with it (`grep -rn foo tests/`) was the single read-only
+    # shape with NO redirection, i.e. a straw control that could not detect it.
+    #
+    # So: normalise the command first -- drop single-quoted spans (an `awk '$1 >
+    # 5'` is not a redirect), then drop redirections to /dev/* and /tmp/* (noise
+    # and scratch, never a repo edit) -- and only then look for a write.
+    bash_writes() {
+      # TWO PASSES, because one could not work. Review measured the single-pass
+      # version and found the quoted-span strip ran BEFORE the write detection,
+      # making the `open(...,'w')` branch DEAD CODE -- and `python3` rewriting a
+      # file is the idiom the fix's own comment cites. It also missed every
+      # quoted redirect target (`cat > "tests/foo.sh"`), anything inside
+      # `bash -c '...'`, and had no coverage for cp/mv/patch/git apply/truncate.
+      #   pass 1 (RAW line): named write commands, which quoting cannot hide.
+      #   pass 2 (DEQUOTED): bare redirects, where the strip is what stops
+      #                      `awk '$1 > 5'` being read as one.
+      # Scratch and noise targets are exempt in both: /dev/*, /tmp/* and this
+      # harness's own scratchpad (tf_tmp), the last of which review found still
+      # counted as an edit.
+      jq -r --arg s "$since" 'select((.ts // "") >= $s and .tool == "Bash") | .arg' "$ledger" 2>/dev/null \
+        | awk '
+            {
+              raw = $0
+              w = 0
+              # NO \b HERE: this awk does not support it, and three controls
+              # went red proving it (cp / git apply / the nested-shell case).
+              # Boundaries are an explicit class, and it includes the APOSTROPHE
+              # because a nested shell puts one immediately before the command.
+              #
+              # AND NO APOSTROPHES IN THESE COMMENTS. This whole awk program is
+              # inside a shell single-quoted string, so one apostrophe in a
+              # comment terminates it and silently breaks the program -- which is
+              # exactly what happened: 8 controls went red at once and the regex
+              # was blamed twice before the quoting was.
+              # KNOWN, DELIBERATE OVER-REACH: the apostrophe in this class means a
+              # read-only command that merely QUOTES a write verb -- grep -c for a
+              # cp line, say -- scores as an edit. It is kept because it is what
+              # lets a nested quoted sub-shell be seen, and the error direction is
+              # the safe one: a spurious edit only WEAKENS a warning, while missing
+              # a real edit produces a false accusation.
+              B = "(^|[ \t;&|(\047])"
+              if (raw ~ /sed[ \t]+-i/)                         w = 1
+              if (raw ~ B "tee[ \t]")                          w = 1
+              if (raw ~ B "(cp|mv|truncate)[ \t]")             w = 1
+              if (raw ~ B "patch[ \t]+-p[0-9]")                w = 1
+              if (raw ~ B "git[ \t]+apply[ \t]")              w = 1
+              if (raw ~ /open\([^)]*,[ \t]*[\047"]w/)          w = 1
+              # cat-redirect on the RAW line, so a redirect nested inside a
+              # quoted sub-shell is not eaten by the dequoting pass below.
+              if (raw ~ B "cat[ \t]+>")                        w = 1
+
+              deq = raw
+              gsub(/2>&1/, "", deq)
+              gsub(/&?>>?[ \t]*[\047"]?\/dev\/[A-Za-z0-9_]*/, "", deq)
+              gsub(/>>?[ \t]*[\047"]?\/tmp\/[^ \t\047"]*/, "", deq)
+              gsub(/>>?[ \t]*[\047"]?[^ \t\047"]*tf_tmp[^ \t\047"]*/, "", deq)
+              gsub(/\047[^\047]*\047/, " ", deq)
+              if (deq ~ />>?[ \t]*[\047"]?[A-Za-z0-9_.~$\/-]/) w = 1
+
+              n += w
+            }
+            END { print n+0 }'
+    }
+    n_bashedit="$(bash_writes)"
+    n_edit=$(( ${n_edit:-0} + ${n_bashedit:-0} ))
   fi
   n_bash="${n_bash:-0}"; n_edit="${n_edit:-0}"
 
@@ -181,6 +256,61 @@ selftest() {
   reset; mk_turn; led Edit; mk_transcript 'I updated the README wording.'
   fire >/dev/null; o="$(warns)"
   [ -z "$o" ] && ok 'supported edit claim not flagged' || no 'supported edit claim not flagged' "$o"
+
+  # 4b. A Bash-MEDIATED edit supports an edit claim (the 2026-09-22 false
+  #     positive). Without this the widening above is itself untested.
+  reset; mk_turn
+  printf '{"ts":"%s","tool":"Bash","ok":true,"arg":"cat > tests/foo.sh <<EOF"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$tmp/led/s1.jsonl"
+  mk_transcript 'I updated the README wording.'
+  fire >/dev/null; o="$(warns)"
+  [ -z "$o" ] && ok 'a Bash write (cat >) supports an edit claim' || no 'a Bash write (cat >) supports an edit claim' "$o"
+
+  reset; mk_turn
+  printf '{"ts":"%s","tool":"Bash","ok":true,"arg":"sed -i s/a/b/ file.tf"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$tmp/led/s1.jsonl"
+  mk_transcript 'I fixed the anchor.'
+  fire >/dev/null; o="$(warns)"
+  [ -z "$o" ] && ok 'a Bash sed -i supports an edit claim' || no 'a Bash sed -i supports an edit claim' "$o"
+
+  # 4c. OVER-REACH CONTROLS -- these are the shapes that defeated the FIRST
+  #     version of this widening, so they are the ones worth asserting. A
+  #     control that only tests `grep -rn foo tests/` (no redirection at all) is
+  #     a straw control and review said so.
+  local ro
+  # MUST NOT count as an edit. These are the shapes that defeated the previous
+  # two attempts, plus this harness's scratchpad, which review found still
+  # counted.
+  for ro in 'grep -rn foo tests/' \
+            'grep -rn foo tests/ 2>/dev/null' \
+            'git diff --stat 2>/dev/null | head' \
+            'task test > /tmp/log.txt' \
+            'task test > /home/ubuntu/tf_tmp/claude-1000/x/out.log' \
+            'awk '"'"'$1 > 5'"'"' f'; do
+    reset; mk_turn
+    jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg a "$ro" \
+      '{ts:$ts,tool:"Bash",ok:true,arg:$a}' >> "$tmp/led/s1.jsonl"
+    mk_transcript 'I updated the README wording.'
+    fire >/dev/null; o="$(warns)"
+    has 'ZERO Edit/Write' "$o" && ok "read-only shape does NOT support an edit claim: $ro" \
+      || no "read-only shape does NOT support an edit claim: $ro" 'it counted as an edit'
+  done
+
+  # MUST count as an edit. Every one of these was a FALSE NEGATIVE in the
+  # previous version, so a green here is the measurement that matters.
+  local rw
+  for rw in 'cat > "tests/foo.sh" <<EOF' \
+            'bash -c '"'"'cat > tests/foo.sh <<EOF'"'"'' \
+            'python3 - <<PY  open(dst,'"'"'w'"'"')  PY' \
+            'echo hi >> "$SRC/notes.md"' \
+            'cp a.tf b.tf' \
+            'git apply patch.diff'; do
+    reset; mk_turn
+    jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg a "$rw" \
+      '{ts:$ts,tool:"Bash",ok:true,arg:$a}' >> "$tmp/led/s1.jsonl"
+    mk_transcript 'I updated the README wording.'
+    fire >/dev/null; o="$(warns)"
+    [ -z "$o" ] && ok "write shape DOES support an edit claim: $rw" \
+      || no "write shape DOES support an edit claim: $rw" 'it was flagged as unsupported'
+  done
 
   # 5. "is still running" with no fresh bg log -> flagged (the ten-hour class)
   reset; mk_turn; led Bash; mk_transcript 'The battery is still running, I will check later.'
