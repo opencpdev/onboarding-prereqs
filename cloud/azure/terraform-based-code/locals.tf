@@ -17,9 +17,12 @@ locals {
   # resource here yet.
   # tflint-ignore: terraform_unused_declarations
   execution = local.cfg.execution
-  # lifecycle.{create,delete} defaults are consumed by lifecycle.tf, which lands
-  # in Epic O (O-01). No lifecycle.tf exists at any level yet.
-  # tflint-ignore: terraform_unused_declarations
+  # lifecycle.{create,delete} defaults, consumed by `lifecycle.tf:93-94` as of
+  # O-01. The previous comment here ended "No lifecycle.tf exists at any level
+  # yet", which THIS commit made false; the `terraform_unused_declarations`
+  # ignore it carried is likewise obsolete and is removed rather than left to
+  # suppress a future real finding. `local.defaults` is read by those two lines
+  # and nothing else (derived by grep over all *.tf).
   defaults = local.cfg.defaults
 
   network      = local.cfg.network

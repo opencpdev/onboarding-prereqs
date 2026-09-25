@@ -108,3 +108,13 @@ output "resolver_id" {
 output "inbound_private_ip" {
   value = try(module.remote_dns[0].inbound_private_ip, null)
 }
+
+# O-01 (DL-16): the resolved lifecycle intent per level. Exported so the
+# resolution and its PRECEDENCE are assertable from tests/lifecycle.tftest.hcl —
+# locals alone cannot be reached by `terraform test`. `source` names which rule
+# supplied `create`, so a resolver that ignored the level and read defaults
+# twice is distinguishable from one that honoured precedence.
+output "lifecycle_resolved" {
+  description = "Per-level resolved lifecycle intent: create, delete, the source of `create`, and the named intent (present/retain/decommission/conflict)."
+  value       = local.lifecycle_resolved
+}
