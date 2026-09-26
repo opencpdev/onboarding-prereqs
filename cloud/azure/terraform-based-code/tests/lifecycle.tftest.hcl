@@ -84,8 +84,14 @@ run "a_level_lifecycle_block_beats_the_enabled_sugar" {
   # any precondition runs, and `bad-*` is excluded from `cue vet` by
   # the repo's pre-commit config.
   # HANDOFF TO O-02: once the conflict precondition exists, this run will abort
-  # at plan and must gain `expect_failures = [<that precondition>]`. O-03's
-  # decommission-dependents check will do the same for the network/aks pair.
+  # at plan and must gain `expect_failures = [<that precondition>]`. O-02's
+  # decommission-dependents check does the same for the identity/aks pair.
+  # (This note originally said "O-03's decommission-dependents check ... for the
+  # network/aks pair". Both halves were wrong: Tracker.md:207 assigns
+  # decommission-dependents to O-02, and in this fixture network is RETAINED
+  # while identity is decommissioned, so it is the identity/aks edge that
+  # fires. Corrected when O-02 landed and the prediction was checked against
+  # what actually happened.)
   # Recorded here so the breakage is expected rather than discovered.
   #
   # SEVEN LEVELS, SEVEN DISTINCT (source, intent) TUPLES -- by construction, not
@@ -208,7 +214,10 @@ run "a_level_lifecycle_block_beats_the_enabled_sugar" {
     error_message = "remote_dns: enabled:false + level delete:true is decommission -- no other level in this fixture resolves to it"
   }
 
-  expect_failures = [check.aks_apiserver_subnet_size]
+  # O-02 LANDED: this fixture now resolves to a state validation.tf rejects,
+  # so the plan fails at `terraform_data.validation`. PREDICTED by the handoff
+  # note above in this same run -- declared, not discovered.
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
 }
 
 run "the_sugar_beats_defaults_when_they_disagree" {
@@ -335,7 +344,14 @@ run "defaults_supply_create_when_a_level_authors_lifecycle_but_no_enabled" {
     error_message = "create from defaults (true) + delete from the level (true) is the conflict intent"
   }
 
-  expect_failures = [check.aks_apiserver_subnet_size]
+  # O-02 LANDED: this fixture now resolves to a state validation.tf rejects,
+  # so the plan fails at `terraform_data.validation`. DERIVED, not predicted:
+  # the handoff note in this file is attached to one other run only, and said
+  # nothing about this fixture. Found by tabulating every fixture's resolved
+  # intents against the new gates. An earlier version of this comment claimed
+  # the handoff note predicted it -- the sentence was copy-pasted to four
+  # sites and was true at exactly one of them.
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
 }
 
 run "a_flow_style_level_lifecycle_is_read_and_reported_as_conflict" {
@@ -366,7 +382,15 @@ run "a_flow_style_level_lifecycle_is_read_and_reported_as_conflict" {
   # oms advisory check fires too. Declared rather than silenced: an undeclared
   # check aborts the run before its assertions execute, which is how this run
   # first failed.
+  # O-02 LANDED: this fixture now resolves to a state validation.tf rejects,
+  # so the plan fails at `terraform_data.validation`. DERIVED, not predicted:
+  # the handoff note in this file is attached to one other run only, and said
+  # nothing about this fixture. Found by tabulating every fixture's resolved
+  # intents against the new gates. An earlier version of this comment claimed
+  # the handoff note predicted it -- the sentence was copy-pasted to four
+  # sites and was true at exactly one of them.
   expect_failures = [
+    terraform_data.validation,
     check.aks_apiserver_subnet_size,
     check.aks_oms_agent_requires_workspace,
   ]
@@ -540,5 +564,12 @@ run "the_defaults_tier_reads_its_values_from_config_and_not_from_a_hardcoded_lit
     error_message = "create:false + delete:true from CONFIGURED defaults is the decommission intent"
   }
 
-  expect_failures = [check.aks_apiserver_subnet_size]
+  # O-02 LANDED: this fixture now resolves to a state validation.tf rejects,
+  # so the plan fails at `terraform_data.validation`. DERIVED, not predicted:
+  # the handoff note in this file is attached to one other run only, and said
+  # nothing about this fixture. Found by tabulating every fixture's resolved
+  # intents against the new gates. An earlier version of this comment claimed
+  # the handoff note predicted it -- the sentence was copy-pasted to four
+  # sites and was true at exactly one of them.
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
 }

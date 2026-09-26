@@ -767,17 +767,338 @@ run "bad_bastion_without_network_fails" {
   expect_failures = [terraform_data.validation]
 }
 
-run "bad_lifecycle_conflict_plans_clean_for_now" {
-  # KNOWN GAP, documented — NOT a bug: create:true+delete:true is not yet
-  # rejected because lifecycle resolution is Epic O's job (O-02), not built
-  # yet. This run pins TODAY's actual behavior on purpose: once O-02 lands,
-  # this run should start failing, which is the signal to add
-  # `expect_failures = [terraform_data.validation]` here.
+run "bad_lifecycle_conflict_is_rejected" {
+  # THE TRIPWIRE FIRED, AS DESIGNED. This run was added before O-02 existed and
+  # deliberately pinned the UNGUARDED behaviour, with a comment saying it
+  # "should start failing once O-02 lands, which is the signal to add
+  # `expect_failures = [terraform_data.validation]` here". O-02 landed, it
+  # failed, and this is that edit.
+  # RENAMED at O-02, because the previous name asserted that this fixture plans
+  # cleanly -- the opposite of what it now tests. A test name is a claim (R-30),
+  # so it is corrected rather than left to mislead a reader scanning names. The
+  # old name is deliberately NOT spelled out here: `check_refs.py` reads a
+  # backticked run name in a comment as a CITATION and fails on one that no
+  # longer exists, which is correct behaviour and caught this very line. The
+  # rename is recorded in O-08's row in tracker-status.md, where history belongs.
+  # egress authors `lifecycle: { create: true, delete: true }` in FLOW style.
   command = plan
   variables {
     input_file = "tests/data/bad-lifecycle-conflict.yaml"
   }
   # + the I-09 oms_agent-without-workspace advisory (this fixture predates
   # the logAnalyticsWorkspaceId field and was never retrofitted).
-  expect_failures = [check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
+  expect_failures = [
+    terraform_data.validation,
+    check.aks_apiserver_subnet_size,
+    check.aks_oms_agent_requires_workspace,
+  ]
+}
+
+# =============================================================================
+# O-02 — the DL-16 lifecycle gates: reject a create&&delete CONFLICT, and
+# reject DECOMMISSIONING a level that a still-present level depends on.
+#
+# O-01 built the resolver and deliberately only REPORTS `intent = "conflict"`;
+# rejecting it is this item's job. These runs are written FIRST and are
+# expected to FAIL until validation.tf gains the two preconditions.
+# =============================================================================
+
+# (A run named `a_lifecycle_conflict_is_rejected_at_plan_time` was written here
+#  first, then removed: it used the SAME fixture as
+#  run "bad_lifecycle_conflict_is_rejected" above, which O-02 upgraded in
+#  place. Two runs asserting the same thing on the same input is not extra
+#  coverage. The single-level conflict case lives there; the multi-level
+#  case is the run below.)
+
+run "a_lifecycle_conflict_is_rejected_on_any_level_not_just_the_first" {
+  command = plan
+
+  variables {
+    input_file = "tests/data/bad-lifecycle-level-override.yaml"
+  }
+
+  # DISTINCT FROM THE RUN ABOVE: that fixture conflicts on EGRESS alone; this
+  # one conflicts on BASTION and ACCESS and not on egress.
+  # THIS COMMENT USED TO CLAIM THE PAIR PINNED "over ALL levels". MEASURED
+  # FALSE: hardcoding the conflict gate to `egress` left this file at 64
+  # passed, 0 failed, because BOTH fixtures also trip the ORPHAN gate and
+  # `expect_failures` names the RESOURCE, not the condition (R-41) -- so the
+  # expectation was satisfied by a different precondition entirely. The
+  # "over ALL levels" property is pinned by
+  # run "a_conflict_on_a_level_nothing_depends_on_is_rejected" below, which uses
+  # the only fixture that trips the conflict gate and NOTHING else.
+  # This fixture ALSO decommissions identity while aks is present, which the
+  # second precondition rejects -- both gates fire here, which is why this run
+  # cannot distinguish them on its own and the dedicated runs below exist.
+  expect_failures = [
+    terraform_data.validation,
+    check.aks_apiserver_subnet_size,
+  ]
+}
+
+run "decommissioning_a_level_a_present_level_depends_on_is_rejected" {
+  command = plan
+
+  variables {
+    input_file = "tests/data/bad-lifecycle-decommission-dependents.yaml"
+  }
+
+  # identity resolves to `decommission` (create:false + delete:true) while
+  # aks is still present. Destroying the identities the cluster runs on, in the
+  # same apply that keeps the cluster, is not a state an operator can have
+  # meant. `enabled: true` in the fixture keeps B-03's older enabled-based
+  # precondition satisfied, so a failure here can ONLY come from the new
+  # intent-based gate.
+  expect_failures = [
+    terraform_data.validation,
+    check.aks_apiserver_subnet_size,
+  ]
+}
+
+run "retaining_a_level_a_present_level_depends_on_is_ALLOWED" {
+  command = plan
+
+  variables {
+    input_file = "tests/data/lifecycle-retain-with-dependents.yaml"
+  }
+
+  # THE POSITIVE CONTROL, and the reason the gate keys off `delete` and not
+  # `create`. RETAIN (create:false, delete:false) stops MANAGING the identity
+  # but leaves it in Azure, so the cluster's dependency is still satisfied and
+  # this MUST plan cleanly. This fixture is identical to the decommission one
+  # except for `delete`.
+  # Without this run a gate written against `create` would pass every other
+  # test in this file while silently rejecting a legitimate config -- a guard
+  # that is too STRICT fails no test unless something asserts the allowed case.
+  # `terraform_data.validation` is deliberately ABSENT from expect_failures.
+  expect_failures = [check.aks_apiserver_subnet_size]
+}
+
+run "decommissioning_network_while_aks_is_present_is_rejected" {
+  command = plan
+
+  variables {
+    input_file = "tests/data/bad-lifecycle-decommission-network-with-aks.yaml"
+  }
+
+  # TRAVERSES `aks -> network`; does NOT isolate it, and cannot. The edge fires
+  # here (it appears among the orphan clauses), but deleting it still leaves the
+  # full suite green, because other edges fire on the same input. An earlier
+  # version of this comment claimed it "CLOSES A MEASURED GAP" -- measured
+  # false, and it contradicted O-02's own row, which admits the edge is
+  # unisolable. Round-3 review enumerated all 4^7 x 2 = 32768
+  # (create,delete)-per-level configurations and found ZERO whose orphan set is
+  # exactly `aks -> network`: identity is always either live (identity->network
+  # fires) or being destroyed (aks->identity fires).
+  expect_failures = [
+    terraform_data.validation,
+    check.aks_apiserver_subnet_size,
+  ]
+}
+
+run "decommissioning_aks_while_access_is_present_is_rejected" {
+  command = plan
+
+  variables {
+    input_file = "tests/data/bad-lifecycle-decommission-aks-with-access.yaml"
+  }
+
+  # Same shape, the OTHER untraversed edge: re-pointing `access` at `network`
+  # instead of `aks` also left the suite green. This run and the one above are
+  # distinct on the axis under test -- different edges, different levels --
+  # rather than two spellings of the same case.
+  expect_failures = [
+    terraform_data.validation,
+    check.aks_apiserver_subnet_size,
+  ]
+}
+
+run "decommissioning_a_whole_stack_together_is_ALLOWED" {
+  command = plan
+
+  variables {
+    input_file = "tests/data/lifecycle-decommission-whole-stack.yaml"
+  }
+
+  # THE SECOND POSITIVE CONTROL, and the one that tests this item's own advice.
+  # The decommission-dependents error message tells the operator to
+  # "Decommission the dependent in the same apply" -- and NOTHING verified that
+  # the remedy actually passes. Dropping the dependent guard entirely
+  # (`if true`) left the suite green, proving the guard was never load-bearing.
+  # identity, aks and access are decommissioned together here: the required
+  # levels are going away, but so is everything that depends on them, so there
+  # is nothing to orphan.
+  # THE NAME OVERSTATES THE CONTENT: this is not an all-seven teardown. network
+  # and bastion resolve to PRESENT and egress/remote_dns to retain; only those
+  # three are decommissioned. A genuine all-7 decommission is untested here
+  # (probed during round-3 review: it plans clean, which is the right answer). `terraform_data.validation` is deliberately ABSENT
+  # from expect_failures -- if this run ever needs it, the gate has started
+  # rejecting the remedy it recommends.
+  expect_failures = [check.aks_apiserver_subnet_size]
+}
+
+run "decommissioning_a_level_under_a_RETAINED_dependent_is_rejected" {
+  command = plan
+
+  variables {
+    input_file = "tests/data/bad-lifecycle-decommission-under-retained-dependent.yaml"
+  }
+
+  # REVIEW FINDING 2 — a real correctness bug, and an asymmetry that was mine.
+  # The gate's whole rationale is "RETAIN leaves the level live in Azure", which
+  # is why retaining a REQUIRED level is allowed. The same sentence applies to
+  # the DEPENDENT: a retained cluster is still running, so destroying the VNet
+  # under it orphans it just as surely. Keying the dependent side on `create`
+  # made this plan CLEAN. It must key on `!delete` -- present OR retain.
+  # bastion is disabled here so `bastion -> network` cannot do the catching.
+  expect_failures = [
+    terraform_data.validation,
+    check.aks_apiserver_subnet_size,
+  ]
+}
+
+# -----------------------------------------------------------------------------
+# EDGE-ISOLATING RUNS (O-02 review finding 1). Three of the map's edges were
+# measured DEAD -- deleting `bastion -> network`, `egress -> network` or
+# `remote_dns -> network`, individually AND all three together, left the whole
+# suite at 147 passed, 0 failed. A fourth, `identity -> network`, was missing
+# from the map altogether. By this item's own standard -- "an edge nothing
+# traverses is decoration" -- the defect class it claimed to close was open for
+# most of the map. One isolating negative fixture per edge.
+# -----------------------------------------------------------------------------
+
+run "decommissioning_network_under_a_live_identity_is_rejected" {
+  command = plan
+  variables {
+    input_file = "tests/data/bad-lifecycle-orphan-identity-on-network.yaml"
+  }
+  # THE MISSING EDGE. main.tf wires identity to module.network's vnet_id and the
+  # enabled-based precondition already required network for identity, but the
+  # INTENT map omitted it -- so this exact config planned clean.
+  # aks is ENABLED in this fixture (decommissioned, not disabled), so the
+  # B-07 subnet-size advisory fires too -- declared, not silenced.
+  expect_failures = [
+    terraform_data.validation,
+    check.aks_apiserver_subnet_size,
+  ]
+}
+
+run "decommissioning_network_under_a_live_bastion_is_rejected" {
+  command = plan
+  variables {
+    input_file = "tests/data/bad-lifecycle-orphan-bastion-on-network.yaml"
+  }
+  # aks is ENABLED in this fixture (decommissioned, not disabled), so the
+  # B-07 subnet-size advisory fires too -- declared, not silenced.
+  expect_failures = [
+    terraform_data.validation,
+    check.aks_apiserver_subnet_size,
+  ]
+}
+
+run "decommissioning_network_under_a_live_egress_is_rejected" {
+  command = plan
+  variables {
+    input_file = "tests/data/bad-lifecycle-orphan-egress-on-network.yaml"
+  }
+  # aks is ENABLED in this fixture (decommissioned, not disabled), so the
+  # B-07 subnet-size advisory fires too -- declared, not silenced.
+  expect_failures = [
+    terraform_data.validation,
+    check.aks_apiserver_subnet_size,
+  ]
+}
+
+run "decommissioning_network_under_a_live_remote_dns_is_rejected" {
+  command = plan
+  variables {
+    input_file = "tests/data/bad-lifecycle-orphan-remotedns-on-network.yaml"
+  }
+  # aks is ENABLED in this fixture (decommissioned, not disabled), so the
+  # B-07 subnet-size advisory fires too -- declared, not silenced.
+  expect_failures = [
+    terraform_data.validation,
+    check.aks_apiserver_subnet_size,
+  ]
+}
+
+run "decommissioning_egress_under_a_UDR_cluster_is_rejected" {
+  command = plan
+  variables {
+    input_file = "tests/data/bad-lifecycle-orphan-aks-on-egress.yaml"
+  }
+  # THE CONDITIONAL EDGE (DL-6). It exists only while egress is enabled, because
+  # that is when locals.tf derives outboundType = userDefinedRouting.
+  expect_failures = [
+    terraform_data.validation,
+    check.aks_apiserver_subnet_size,
+  ]
+}
+
+run "decommissioning_under_an_EXPLICITLY_RETAINED_dependent_is_rejected" {
+  command = plan
+  variables {
+    input_file = "tests/data/bad-lifecycle-orphan-retained-aks-only.yaml"
+  }
+  # ISOLATES THE LIVE-DEPENDENT RULE. Every other level here is being
+  # destroyed, so no other edge has a live dependent and only the explicitly
+  # retained aks can catch this. A gate keyed on `create` alone sees nothing.
+  expect_failures = [
+    terraform_data.validation,
+    check.aks_apiserver_subnet_size,
+  ]
+}
+
+run "decommissioning_under_a_DISABLED_dependent_is_REJECTED" {
+  command = plan
+  variables {
+    input_file = "tests/data/bad-lifecycle-decommission-under-disabled-dependent.yaml"
+  }
+  # THIS RUN ASSERTED THE OPPOSITE ONE ROUND AGO, AND THE SPEC SAYS IT WAS
+  # WRONG. It was written as a POSITIVE control claiming `enabled: false` means
+  # "never built", so destroying the requirement orphans nothing.
+  # PRD.md:382 (AC-3): "`enabled: false` RETAINS (does not destroy) an existing
+  # resource; only `lifecycle.delete: true` removes it". CLAUDE.md repeats it as
+  # a hard rule. A disabled level is LIVE, so this config orphans it and must be
+  # REJECTED.
+  # Recorded rather than quietly flipped, because a positive control pinning a
+  # spec violation is worse than no control: it makes restoring the spec look
+  # like a regression, and it was written by the same hand that invented the
+  # reading it defends.
+  expect_failures = [terraform_data.validation]
+}
+
+run "decommissioning_network_under_a_retained_aks_alone_is_rejected" {
+  command = plan
+  variables {
+    input_file = "tests/data/bad-lifecycle-orphan-aks-on-network.yaml"
+  }
+  # NOT ISOLATING, and that is now a structural fact rather than an oversight.
+  # Under the corrected `!delete` rule a level is live unless it is being
+  # destroyed, so `identity` is always either LIVE (catching this via
+  # identity->network) or BEING DESTROYED (catching it via aks->identity).
+  # There is no reachable config in which `aks -> network` is the only edge
+  # that fires, which makes that edge REDUNDANT-but-harmless: kept as defence
+  # in depth, and recorded in O-02's row as an equivalent mutant rather than
+  # reported as covered.
+  # (An earlier version of this comment claimed the fixture DID isolate the
+  # edge. That was true only under the `source == "level"` rule the PRD has
+  # since overruled.)
+  expect_failures = [terraform_data.validation]
+}
+
+run "a_conflict_on_a_level_nothing_depends_on_is_rejected" {
+  command = plan
+  variables {
+    input_file = "tests/data/bad-lifecycle-conflict-only-bastion.yaml"
+  }
+  # ISOLATES THE CONFLICT GATE. bastion is a dependent of network and a
+  # requirement of nothing, so a conflict on it cannot orphan anything: this is
+  # the only fixture in the repo where the conflict gate is the sole precondition
+  # that fires. Without it, hardcoding the gate to any single level went
+  # undetected by this whole file.
+  expect_failures = [
+    terraform_data.validation,
+    check.aks_apiserver_subnet_size,
+  ]
 }

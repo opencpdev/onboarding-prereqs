@@ -69,9 +69,16 @@ repos:
         # M-12: widened from `inputs/` only to also cover tests/data's POSITIVE
         # fixtures, which were previously schema-checked by hand and not by any
         # gate. `bad-*` is EXCLUDED deliberately and is not an oversight: those
-        # are negative fixtures that must VIOLATE the schema — measured, 6 of the
-        # 38 `bad-*` files fail `cue vet` by design, so a blanket widening would
-        # have failed every commit. Verified: all 15 positive fixtures pass (derived).
+        # are negative fixtures that must VIOLATE the schema — measured, 10 of the
+        # 61 `bad-*` files fail `cue vet` by design, so a blanket widening would
+        # have failed every commit. Verified: all 19 positive fixtures pass.
+        # THESE FIGURES GO STALE EVERY TIME A FIXTURE IS ADDED, and have now done
+        # so three times: they read 6/38/15, were "re-derived" at O-02 as
+        # 10/59/20, and TWO OF THOSE THREE WERE ALREADY WRONG when written —
+        # counted against the git index mid-change rather than the tree at the
+        # end. Derive them, do not trust them:
+        #   find tests/data -name 'bad-*.yaml' | wc -l
+        #   find tests/data -name '*.yaml' ! -name 'bad-*' | wc -l
         # KNOWN GAP, measured not assumed: CUE schemas are OPEN by default, so an
         # unknown extra key is NOT rejected — only wrong TYPES on declared fields
         # are. Proven both ways by seeding: `bogusTopLevelKey: true` passes,

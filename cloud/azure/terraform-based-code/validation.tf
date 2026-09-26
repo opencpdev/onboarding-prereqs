@@ -5,10 +5,116 @@
 # (true iff the key exists at all, regardless of value — so e.g.
 # aks.apiServerSubnet = "" still counts as present, per the schema). Every
 # other validation rule (CIDR/overlap = B-04, reserved names = B-05,
-# cross-refs/cross-level enablement = B-06, lifecycle conflict = Epic O, and
-# advisory `check {}` blocks = B-07) is added as its own `precondition` in
-# this same resource later, so one `terraform plan` surfaces every violation.
+# cross-refs/cross-level enablement = B-06, and advisory `check {}` blocks =
+# B-07) is added as its own `precondition` in this same resource later, so one
+# `terraform plan` surfaces every violation. The lifecycle gates that header
+# used to defer to "Epic O" landed in O-02 and are at the bottom of this file.
 # =============================================================================
+
+# -----------------------------------------------------------------------------
+# O-02 — DL-16 lifecycle gates. `lifecycle.tf` RESOLVES intent and deliberately
+# does not judge; the judging is here, because that is what this file is for.
+# -----------------------------------------------------------------------------
+locals {
+  # WHICH LEVELS CANNOT OUTLIVE WHICH. Each key requires every level in its
+  # list to exist.
+  #
+  # DERIVED FROM THE ENABLED-BASED PRECONDITIONS IN THIS FILE, edge by edge, and
+  # the first version of this map was NOT that -- it silently omitted
+  # `identity -> network` even though validation.tf's own enabled-graph encodes
+  # it and main.tf:54 wires identity to module.network[0].vnet_id. The omission
+  # was invisible to every test, and a config that destroys the VNet while
+  # keeping the identity and its VNet-scoped role assignment planned CLEAN. The
+  # comment here claimed the two graphs "cannot drift apart silently"; they had
+  # already drifted, and nothing mechanical ties them -- the tie is this comment
+  # plus the per-edge fixtures below, which is weaker and is stated as such.
+  #
+  # `aks -> egress` is CONDITIONAL (DL-6): locals.tf derives
+  # `outbound_type = userDefinedRouting` only when egress is on, so the cluster
+  # depends on the firewall/route table only in that case.
+  # NOTE FOR O-03: this one term reads the RAW `local.egress.enabled` while every
+  # other term in this block reads `local.lifecycle_resolved`. Correct today,
+  # because `locals.tf` derives `outbound_type` from that same raw flag. Once
+  # O-03 rewires dispatch to `lifecycle_resolved`, a level with
+  # `enabled: false` + `lifecycle.create: true` would BE created while this edge
+  # stays absent. Re-point it at `lifecycle_resolved["egress"].create` then. Destroying egress
+  # under a UDR cluster leaves a create-time attribute pointing at nothing.
+  #
+  # `remote_dns` is the module-side key for the `dnsResolver` config section,
+  # matching `lifecycle.tf`'s map.
+  _lifecycle_requires = {
+    identity   = ["network"]
+    aks        = concat(["network", "identity"], try(local.egress.enabled, false) ? ["egress"] : [])
+    access     = ["aks"]
+    bastion    = ["network"]
+    egress     = ["network"]
+    remote_dns = ["network"]
+  }
+
+  # FAIL CLOSED ON A TYPO. `try(..., false)` below means a misspelled level key
+  # on either side silently DELETES that edge rather than erroring. This list is
+  # asserted empty by a precondition, so the map cannot reference a level that
+  # `lifecycle.tf` does not resolve.
+  #
+  # HONEST COVERAGE NOTE (R-30): this guard is an EQUIVALENT MUTANT TODAY.
+  # Disabling its precondition (`== 0` -> `>= 0`) leaves the suite green,
+  # because no fixture ever populates this set. And its original justification
+  # is now stale: with a typo'd key AND the guard disabled, the suite still goes
+  # red via the isolating run for that edge, so "without it a typo silently
+  # deletes an edge" is false for every edge that now HAS an isolating run.
+  # It is kept as defence for FUTURE edges added without one, and recorded here
+  # as untested rather than reported as mutation-caught -- which is what an
+  # earlier version of O-02's row claimed.
+  _lifecycle_unknown_levels = setsubtract(
+    toset(concat(keys(local._lifecycle_requires), flatten(values(local._lifecycle_requires)))),
+    toset(keys(local.lifecycle_resolved)),
+  )
+
+  # Levels an operator asked to both build and destroy in one apply.
+  _lifecycle_conflicts = [
+    for name, r in local.lifecycle_resolved : name if r.intent == "conflict"
+  ]
+
+  # WHICH DEPENDENTS ARE LIVE: `!delete`. Straight from the spec, which this
+  # rule previously contradicted.
+  #
+  # PRD.md:382 (AC-3) is explicit: "`enabled: false` RETAINS (does not destroy)
+  # an existing resource; only `lifecycle.delete: true` removes it". PRD.md:225
+  # says the same structurally -- `enabled` is sugar for `create`, and
+  # create:false+delete:false IS retain -- and CLAUDE.md repeats it as a hard
+  # rule. So a level disabled via the sugar is LIVE IN AZURE, exactly like one
+  # retained by an explicit lifecycle block.
+  #
+  # THIS CODE PREVIOUSLY USED `create || (!delete && source == "level")`, on the
+  # reasoning that the sugar means "never built" while an explicit retain means
+  # "keep what exists". That reasoning was INVENTED, not derived from the spec,
+  # and the spec says the opposite. It left the round-1 orphan bug reachable
+  # through the MOST COMMON authoring path (`enabled: false`), and a positive
+  # control was written that PINNED the contradiction -- so restoring the
+  # spec's meaning presented as a regression. Two further holes came with it:
+  # `source` tracks only the `create` tier, so a level authoring
+  # `lifecycle: {delete: false}` alone still read "enabled"; and every
+  # defaults-sourced level read "defaults" and so was never live.
+  #
+  # It was also internally inconsistent: the REQUIRED side below keys on
+  # `delete` alone, i.e. it already treats any retain -- sugar included -- as
+  # still-live-in-Azure. Same state, two answers, in one expression.
+  _lifecycle_live_dependents = {
+    for name, r in local.lifecycle_resolved : name => !r.delete
+  }
+
+  # Retaining a REQUIREMENT stays allowed -- the dependent still has what it
+  # needs. Destroying one under a live dependent does not.
+  _lifecycle_orphaned_dependents = flatten([
+    for dependent, requirements in local._lifecycle_requires : [
+      for required in requirements :
+      "${dependent} (${local.lifecycle_resolved[dependent].intent}) requires ${required} (being destroyed)"
+      if try(local._lifecycle_live_dependents[dependent], false)
+      && try(local.lifecycle_resolved[required].delete, false)
+    ]
+  ])
+}
+
 resource "terraform_data" "validation" {
   input = "opencp-iac-tf input.yaml validation"
 
@@ -427,6 +533,38 @@ resource "terraform_data" "validation" {
     precondition {
       condition     = contains(["azurerm", "local"], try(local.backend_cfg.type, ""))
       error_message = "backend.type must be \"azurerm\" or \"local\" (DL-T2) — got \"${try(local.backend_cfg.type, "")}\"."
+    }
+
+    # ---- O-02: DL-16 lifecycle gates ---------------------------------------
+    # CONFLICT. `create` and `delete` both true is not a state an operator can
+    # have meant -- build it and destroy it in the same apply. O-01 resolves it
+    # to `intent = "conflict"` and REPORTS it; this is what rejects it.
+    # STRUCTURALLY over every level (a comprehension across the whole map), so a
+    # level added to `lifecycle.tf` is covered by construction. The TEST coverage
+    # is weaker than that reads, and the gap is stated rather than implied:
+    # excluding a SINGLE level (e.g. `&& name != "remote_dns"`) leaves the suite
+    # green, because no fixture resolves remote_dns to conflict and the
+    # network-conflict fixtures conflict on other levels too. What IS proven is
+    # that the gate cannot be narrowed TO one level -- see
+    # run "a_conflict_on_a_level_nothing_depends_on_is_rejected".
+    precondition {
+      condition     = length(local._lifecycle_conflicts) == 0
+      error_message = "lifecycle conflict (DL-16): ${join(", ", local._lifecycle_conflicts)} set BOTH create:true and delete:true, which would build and destroy the same level in one apply. Pick one — create:true/delete:false to keep it, create:false/delete:true to decommission it, or create:false/delete:false to retain it untouched."
+    }
+
+    # DECOMMISSION-DEPENDENTS. Destroying a level while a level that depends on
+    # it is still present leaves the dependent broken. RETAIN is deliberately
+    # ALLOWED: it leaves the resource in Azure, so the dependency still holds.
+    # The dependency map may only name levels the resolver actually resolves.
+    # Without this, a typo deletes an edge instead of erroring.
+    precondition {
+      condition     = length(local._lifecycle_unknown_levels) == 0
+      error_message = "internal: _lifecycle_requires names level(s) that lifecycle.tf does not resolve: ${join(", ", local._lifecycle_unknown_levels)}. A misspelled key silently deletes a dependency edge rather than failing, so this is a hard error."
+    }
+
+    precondition {
+      condition     = length(local._lifecycle_orphaned_dependents) == 0
+      error_message = "lifecycle decommission would orphan a dependent (DL-16): ${join("; ", local._lifecycle_orphaned_dependents)}. Decommission the dependent in the same apply, or use retain (create:false, delete:false) to stop managing the required level without destroying it. If a listed dependent was NEVER DEPLOYED, `enabled: false` still counts as RETAIN (PRD AC-3) and so still blocks this — set `lifecycle: {create: false, delete: true}` on it to say it is genuinely gone."
     }
   }
 }
