@@ -197,6 +197,7 @@ preflight → install → lint → backend:bootstrap → init → validate → t
 | `task up` | applies the saved plan | yes |
 | `task output` | the JSON + table report | yes |
 | `task refresh` | reconciles state with reality (drift) | yes |
+| `task retain` | stops MANAGING levels resolved to RETAIN (`terraform state rm`); destroys nothing in Azure. `task retain -- --dry-run` previews. Reads the intent from your **config**, so edit `input.yaml` first | **yes** — it reads and writes STATE, which lives in the azurerm backend |
 | `task destroy` | tears down the whole state | yes |
 
 Every task delegates to a script you can read: `scripts/preflight.sh`,
@@ -338,6 +339,61 @@ absent — so a `null` means "not enabled", not "failed".
 
 ---
 
+## 9. Lifecycle: keeping a level without destroying it (retain)
+
+DL-16 gives each level three intents. Two are automatic; **one is not**.
+
+| you write | intent | what happens |
+|---|---|---|
+| `enabled: true` (or `lifecycle.create: true`) | **present** | built and managed |
+| `lifecycle: {create: false, delete: true}` | **decommission** | destroyed by `task up` (a dedicated task for this is NOT YET implemented — Tracker O-06) |
+| `enabled: false`, or `lifecycle: {create: false, delete: false}` | **retain** | **two steps — see below** |
+
+**Retain is NOT automatic, and getting the order wrong destroys what you meant
+to keep.** Setting `enabled: false` gives the module `count = 0`, and `count = 0`
+plans a **destroy**. Retention comes from removing the level from Terraform's
+state *first*, so there is nothing left for the plan to destroy.
+
+```bash
+# 1. edit your input: set the level to create:false, delete:false
+#      bastion:
+#        enabled: true
+#        lifecycle:
+#          create: false
+#          delete: false
+
+# 2. SEE what would be forgotten -- changes nothing
+INPUT=inputs/your.yaml task retain -- --dry-run
+
+# 3. actually forget it -- removes it from STATE, destroys nothing in Azure
+INPUT=inputs/your.yaml task retain
+
+# 4. now plan: the level is gone from state, so nothing is destroyed
+INPUT=inputs/your.yaml task plan
+```
+
+**If you run `task plan` before step 3 it will propose a DESTROY.** That is
+expected, not a bug — it is why the order matters. `confirmDestroy` will stop an
+accidental apply, but its message ("set confirmDestroy: true") is the wrong
+advice here: run `task retain` instead.
+
+**Afterwards.** The resources stay in Azure and Terraform no longer knows about
+them. While the level keeps `create: false` nothing is planned for it. If you
+later set `create: true`, Terraform will try to **create** them again and
+collide with what exists — `terraform import` them first.
+
+**`task retain` refuses to touch state on any config `terraform plan` would
+reject.** It mirrors all three lifecycle gates — a DL-16 conflict (`create` and
+`delete` both true), a live level left orphaned because something it needs is
+being destroyed, and a level being created whose requirement will not exist — walking the same dependency graph the
+preconditions walk. If it refuses, fix the config and re-run; nothing has been
+removed.
+
+> **Retain shipped at O-03** and is documented in §9 above. It used to be listed
+> below as unbuilt; it is a TWO-STEP (`task retain`, then plan), not an
+> automatic behaviour, which is why the old framing "Retain-on-disable" was
+> itself misleading and has been dropped.
+
 ## Not yet implemented
 
 These are part of the project's design but are **not built**. Do not plan around
@@ -347,16 +403,18 @@ them yet:
 | --- | --- | --- |
 | Per-item approval prompts (`y/n/a/q` per change) | not yet implemented — `task up` confirms once for the whole plan | O-04, O-05 |
 | A `decommission` task | not yet implemented — use `task destroy` for a full teardown | O-06 |
-| Retain-on-disable (`removed {}` blocks, `lifecycle.create`/`delete`) | not yet implemented — module dispatch currently keys off `enabled`, so disabling a level plans its **destruction** rather than retaining it, and disabling `egress` plans a **replacement of the AKS cluster** | O-01, O-03 |
 
-The third one is the one that can surprise you: **setting `enabled: false` on a
-level that already exists will plan to destroy it** — and for one level it is
-worse than that. **`egress.enabled` feeds the cluster's `outbound_type`, which
-Azure fixes at creation time, so toggling egress plans a REPLACEMENT of the AKS
-cluster itself**, not merely the removal of the firewall. Treat that toggle as a
-rebuild, not a setting. Until O-01/O-03 land, treat
-`enabled: false` as "remove", not "leave alone", and rely on
-`confirmDestroy: false` to catch it.
+**Retain is no longer on this list — it shipped at O-03, and §9 is the
+procedure.** What has not changed is the underlying behaviour: **setting
+`enabled: false` on a level that already exists will plan to DESTROY it.**
+Retention is the two-step in §9 (`task retain`, then plan), not something
+`enabled: false` does on its own.
+
+For one level it is worse than that. **Egress feeds the cluster's
+`outbound_type`, which Azure fixes at creation time, so toggling egress plans a
+REPLACEMENT of the AKS cluster itself**, not merely the removal of the firewall.
+Treat that toggle as a rebuild, not a setting. Keep `confirmDestroy: false` so
+an accidental apply refuses rather than proceeding.
 
 Five further things can only be confirmed against a real subscription: that the
 VNet role grant is effective, that a second `up` shows no diff, the Terratest
@@ -388,9 +446,10 @@ and this repo's own comments and markdown tables. Read which of the three
 sub-gates failed — the output says.
 
 **The plan wants to destroy something you did not expect**
-Check for an `enabled: false` you added — see [Not yet
-implemented](#not-yet-implemented). Keep `confirmDestroy: false` so the apply
-refuses rather than proceeding.
+Check for an `enabled: false` you added. If you meant to KEEP those resources,
+that is retain — follow [§9](#9-lifecycle-keeping-a-level-without-destroying-it-retain),
+which removes the level from state first so the plan has nothing to destroy.
+Keep `confirmDestroy: false` so the apply refuses rather than proceeding.
 
 **Tests pass individually but the aggregate run fails**
 Re-run it. `tests/test_n03_schema.sh` is known to be intermittently flaky inside

@@ -1,0 +1,179 @@
+# =============================================================================
+# opencp-iac-tf — example configuration (FULL, annotated)
+# Single source of truth consumed by the Terraform program via yamldecode().
+# Every value traces to a decision in PRD.md §12 (Decision Log). The `backend`
+# section is read by the Taskfile (not yamldecode) — Terraform backend blocks
+# cannot use variables. Reserved subnet names must stay EXACT — Azure requires it.
+# =============================================================================
+
+# ---- Project / stack identity ----------------------------------------------
+project:
+  name: opencp-iac-tf                 # logical project name
+  stack: opencp-dev                   # environment name; the `init` task maps `stack` -> a `terraform workspace`
+
+# ---- Self-managed Terraform state backend ----------------------------------
+# type: azurerm (primary) | local. NOTE: Terraform backend blocks CANNOT read
+# variables/yamldecode — the `init` task reads this section with `yq` and passes
+# it as `-backend-config`. (Terraform also has a `pg` backend; we exclude it.)
+backend:
+  type: azurerm                      # azurerm | local
+  azurerm:
+    resourceGroup: opencp-dev-tfstate-rg      # holds the state storage account
+    storageAccount: opencpdevtfstate          # existing account (bootstrap out-of-band or via backend:bootstrap)
+    container: tf-state
+    key: opencp-dev.tfstate                   # state blob name
+  local:
+    path: ./terraform.tfstate                 # used only when type=local
+
+# ---- Global config ----------------------------------------------------------
+config:
+  prefix: opencp-dev
+  location: uksouth
+  subscriptionId: "<your-subscription-id>"    # reaches azurerm via ARM_SUBSCRIPTION_ID or provider arg
+  resourceGroup: opencp-dev-control-plane-opencp
+  sshPublicKeyPath: tests/data/dummy_id_ed25519.pub     # R-02: committed dummy key for test fixtures only — NOT a real credential
+
+# ---- Execution & human-in-loop controls ------------------------------------
+execution:
+  humanInteraction: true   # true (default): review & approve EACH planned item locally. CI sets false (or passes -auto-approve).
+  confirmDestroy: false    # safety gate: any delete/replace needs this true (or an interactive elevated confirm). Blocks silent nukes in CI.
+
+# ---- Lifecycle defaults (create/delete intent; per-level override allowed) ---
+# create:true,delete:false  -> present (default)       create:false,delete:true  -> decommission (destroy)
+# create:false,delete:false -> retain (stop managing)  create:true,delete:true   -> CONFLICT (rejected)
+defaults:
+  lifecycle:
+    create: true
+    delete: false
+
+# ---- LEVEL: network ---------------------------------------------------------
+network:
+  # ROUND-4 F4: `enabled:false` with `lifecycle.create:true`. DL-16 precedence
+  # says the explicit block WINS, so this level IS created -- and its required
+  # keys are blanked below, so the shape precondition MUST fire. If that
+  # precondition gates on the raw `enabled` flag instead of the resolved
+  # `create`, it goes silent and a level is built with empty required fields.
+  enabled: false
+  lifecycle:
+    create: true
+    delete: false
+  vnet:
+    name: ""
+    addressPrefixes: []
+  subnets: []
+
+# ---- LEVEL: identity (user-assigned; must precede AKS) ----------------------
+identity:
+  # RETAINED (round-4 F4). Left present, ITS dependency clause fires when the
+  # network predicates are reverted, and expect_failures cannot tell that apart
+  # from the network shape clause this fixture is built to prove.
+  enabled: false
+  lifecycle:
+    create: false
+    delete: false
+  controlPlaneUami: opencp-dev-aks-cp-uami
+  kubeletUami: opencp-dev-aks-kubelet-uami
+  roleAssignments:
+    - role: Network Contributor      # required on the VNet before cluster create (DL-4); module uses depends_on (R-5)
+      assignee: controlPlaneUami
+      scope: vnet
+
+# ---- LEVEL: egress (OPTIONAL; outbound-type is create-time) -----------------
+egress:
+  enabled: false                     # sugar for lifecycle.create:false => RETAIN (does NOT destroy an existing egress)
+  # To DECOMMISSION an existing egress (actually destroy it), replace `enabled` with:
+  # lifecycle: { create: false, delete: true }   # then run `task decommission` (needs approval / confirmDestroy)
+  firewallName: opencp-dev-fw
+  firewallPublicIp: opencp-dev-fw-pip
+  routeTable: opencp-dev-rt-egress
+  associateSubnets:
+    - opencp-dev-aks-nodepool1
+    - opencp-dev-aks-nodepool2
+
+# ---- LEVEL: aks -------------------------------------------------------------
+aks:
+  # RETAINED (round-4 F4). Left present, ITS dependency clause fires when the
+  # network predicates are reverted, and expect_failures cannot tell that apart
+  # from the network shape clause this fixture is built to prove.
+  enabled: false
+  lifecycle:
+    create: false
+    delete: false
+  name: opencp-dev-aks
+  dnsPrefix: opencp-dev-aks          # required by AKS even for private clusters
+  kubernetesVersion: "1.36.2"
+  nodeCount: 3
+  nodeVmSize: Standard_D4s_v7
+  maxPods: 250
+  zones: [1, 2, 3]
+  tier: standard
+  networkPlugin: azure
+  networkPluginMode: overlay         # Azure CNI Overlay
+  networkDataplane: cilium
+  podCidr: 172.16.0.0/13
+  serviceCidr: 172.24.0.0/14
+  dnsServiceIp: 172.24.0.10
+  nodeSubnet: opencp-dev-aks-nodepool1
+  apiServerSubnet: opencp-dev-snet-apiserver   # "" to skip VNet Integration
+  privateCluster: true
+  privateDnsZone: system             # Azure system-managed private DNS (DL-2) -> private_dns_zone_id = "System"
+  disableLocalAccounts: true
+  enableAzureRbac: true
+  enableWorkloadIdentity: true
+  enableOidcIssuer: true
+  useUserAssignedIdentity: true      # ties to identity level UAMIs
+  aadAdminGroupObjectIds:
+    - 00000000-0000-0000-0000-000000000000   # example — replace with your Entra group object id
+  autoscaler:
+    enabled: true
+    minCount: 3
+    maxCount: 10
+  upgradeChannel: stable
+  nodeOsUpgradeChannel: NodeImage
+  addons:
+    monitoring: true
+    azureMonitorMetrics: true        # managed Prometheus also needs an Azure Monitor Workspace (PRD §16)
+    logAnalyticsWorkspaceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.OperationalInsights/workspaces/opencp-dev-law
+    # ^ I-09: existing workspace, referenced not created (PRD §16)
+  outboundType: loadBalancer         # DERIVED — leave as loadBalancer; locals force userDefinedRouting when egress.enabled=true. Do NOT hand-set UDR with egress disabled (validation rejects it).
+
+# ---- LEVEL: bastion (independent; any time after network) -------------------
+bastion:
+  # RETAINED (round-4 F4). Left present, ITS dependency clause fires when the
+  # network predicates are reverted, and expect_failures cannot tell that apart
+  # from the network shape clause this fixture is built to prove.
+  enabled: false
+  lifecycle:
+    create: false
+    delete: false
+  name: opencp-dev-bastion
+  publicIp: opencp-dev-bastion-pip
+  sku: Standard                      # Standard/Premium required for tunneling
+  enableTunneling: true
+
+# ---- LEVEL: access + zero-trust --------------------------------------------
+access:
+  # RETAINED (round-4 F4). Left present, ITS dependency clause fires when the
+  # network predicates are reverted, and expect_failures cannot tell that apart
+  # from the network shape clause this fixture is built to prove.
+  enabled: false
+  lifecycle:
+    create: false
+    delete: false
+  aksRbacRoleAssignments:
+    - role: Azure Kubernetes Service RBAC Cluster Admin
+      groupObjectId: 00000000-0000-0000-0000-000000000000   # example — replace with your Entra group object id
+  conditionalAccess:                 # OPTIONAL; report-only; disabled by default (DL-8) — via azuread provider
+    enabled: false
+    policyName: "openCP-AKS-require-compliant-device"
+    state: enabledForReportingButNotEnforced
+    includeGroupObjectId: 00000000-0000-0000-0000-000000000000   # example — replace with your Entra group object id
+    targetAppId: 6dae42f8-4368-4678-94ff-3960e28e3630   # AKS Entra Server app — VERIFY in your tenant
+  # Entra Private Access / GSA: NOT required for a single cluster; deferred (DL-7).
+
+# ---- LEVEL: remote DNS (OPTIONAL; only for off-VNet clients) ----------------
+dnsResolver:
+  enabled: false
+  name: opencp-dev-dnsresolver
+  inboundEndpointName: opencp-dev-dnsresolver-inbound
+  inboundSubnet: opencp-dev-snet-dns-private-resolver-inbound

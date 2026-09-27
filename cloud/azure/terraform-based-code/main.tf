@@ -14,9 +14,25 @@
 # is planned at all.
 # =============================================================================
 
+# O-03: module `count` reads the RESOLVED lifecycle intent, not raw `enabled`.
+# `local.lifecycle_resolved[<level>].create` already folds in DL-16's precedence
+# (level `lifecycle` > `enabled` sugar > `defaults`), so an explicit
+# `lifecycle.create: false` now suppresses a level even when `enabled: true`.
+# The old `try(local.<level>.enabled, false)` also swallowed a bare `enabled:`
+# into `false`; the resolver is null-safe (O-01), so R-38 goes with it.
+#
+# WHAT THIS DOES **NOT** DO, measured and stated because an earlier version of
+# this header claimed the opposite: it does NOT make `enabled: false` retain.
+# Both the old and new expressions yield `count = 0` for a disabled level, and
+# `count = 0` PLANS A DESTROY. Reverting one guard to the pre-O-03 form and
+# re-planning on identical state produced a BYTE-IDENTICAL plan. What changed
+# here is precedence and null-safety, not retain-vs-destroy.
+# RETENTION COMES FROM `task retain` (scripts/retain.sh) removing the level from
+# state BEFORE the plan runs -- then there is nothing left for `count = 0` to
+# destroy. It is a deliberate two-step, and the order matters.
 module "network" {
   source     = "./modules/network"
-  count      = try(local.network.enabled, false) ? 1 : 0
+  count      = local.lifecycle_resolved["network"].create ? 1 : 0
   depends_on = [terraform_data.validation, terraform_data.naming]
 
   resource_group_name   = local.config.resourceGroup
@@ -44,7 +60,7 @@ module "network" {
 
 module "identity" {
   source     = "./modules/identity"
-  count      = try(local.identity.enabled, false) ? 1 : 0
+  count      = local.lifecycle_resolved["identity"].create ? 1 : 0
   depends_on = [terraform_data.validation, terraform_data.naming]
 
   resource_group_name     = local.rg_name
@@ -73,7 +89,7 @@ module "identity" {
 
 module "egress" {
   source     = "./modules/egress"
-  count      = try(local.egress.enabled, false) ? 1 : 0
+  count      = local.lifecycle_resolved["egress"].create ? 1 : 0
   depends_on = [terraform_data.validation, terraform_data.naming]
 
   resource_group_name     = local.rg_name
@@ -97,7 +113,7 @@ module "egress" {
 
 module "aks" {
   source = "./modules/aks"
-  count  = try(local.aks.enabled, false) ? 1 : 0
+  count  = local.lifecycle_resolved["aks"].create ? 1 : 0
   # I-06/R-5/DL-4: explicit whole-module depends_on on identity — referencing
   # only module.identity[0]'s UAMI id OUTPUTS below does NOT wait for the
   # Network Contributor role assignment (a sibling resource inside that
@@ -170,7 +186,7 @@ module "aks" {
 
 module "bastion" {
   source     = "./modules/bastion"
-  count      = try(local.bastion.enabled, false) ? 1 : 0
+  count      = local.lifecycle_resolved["bastion"].create ? 1 : 0
   depends_on = [terraform_data.validation, terraform_data.naming]
 
   resource_group_name = local.rg_name
@@ -184,7 +200,7 @@ module "bastion" {
 
 module "access" {
   source     = "./modules/access"
-  count      = try(local.access.enabled, false) ? 1 : 0
+  count      = local.lifecycle_resolved["access"].create ? 1 : 0
   depends_on = [terraform_data.validation, terraform_data.naming]
 
   cluster_id = try(module.aks[0].cluster_id, null)
@@ -269,7 +285,7 @@ module "remote_dns" {
   # ("incomplete value bool"). It becomes REACHABLE, and then untested, if
   # DL-16's lifecycle-only authoring (inputs/schema.cue:18-20, the block that names DL-16) is ever
   # supported — see the note on tracker-status.md's M-12 row.
-  count      = try(local.dns_resolver.enabled, false) ? 1 : 0
+  count      = local.lifecycle_resolved["remote_dns"].create ? 1 : 0
   depends_on = [terraform_data.validation, terraform_data.naming]
 
   resource_group_name = local.rg_name

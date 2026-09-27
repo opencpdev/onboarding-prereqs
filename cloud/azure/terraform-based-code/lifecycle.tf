@@ -35,10 +35,12 @@
 # so this file resolves LEVEL -> DEFAULTS and O-01's row records the gap rather
 # than implying three scopes were built.
 #
-# THIS FILE ONLY RESOLVES. Wiring the result into `count` and `removed {}`
-# belongs to O-03; `main.tf` still dispatches on `enabled` today, which is why
-# `enabled: false` currently plans a DESTROY rather than a retain — the warning
-# `end-user-guide.md` carries until O-03 lands.
+# THIS FILE ONLY RESOLVES. O-03 consumes the result: `main.tf` dispatches
+# module `count` on `lifecycle_resolved[<level>].create`, and RETAIN is
+# `terraform state rm` via `task retain` -- NOT a `removed {}` block, which
+# measured mutually exclusive with a count-driven module block. This header
+# previously said wiring "belongs to O-03" and that `main.tf` "still dispatches
+# on `enabled` today"; both were true when written and are false as of O-03.
 # =============================================================================
 
 locals {

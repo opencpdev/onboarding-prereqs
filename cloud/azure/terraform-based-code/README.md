@@ -120,6 +120,8 @@ task up:incremental     # every level in dependency order, one at a time (M-10)
 task test:integration   # Terratest (T3) — needs REAL credentials, not in the gate
 task output             # terraform output -json -> report (M-08)
 task refresh            # refresh-only plan (M-09)
+task retain             # stop managing levels resolved to RETAIN -- `terraform state rm`,
+                        #   nothing destroyed (O-03, DL-16). `task retain -- --dry-run` previews.
 task destroy            # guarded destroy (M-09)
 ```
 

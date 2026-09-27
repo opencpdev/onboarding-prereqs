@@ -37,10 +37,25 @@ locals {
 # ---- Derived values (B-02) -------------------------------------------------
 locals {
   # aks.outboundType is DERIVED, not authored (DL-6): userDefinedRouting only
-  # when egress is enabled (create-time cluster property), else loadBalancer.
-  # Never read local.aks.outboundType verbatim — this is the value modules
-  # must use.
-  outbound_type = local.egress.enabled ? "userDefinedRouting" : "loadBalancer"
+  # when the egress firewall is actually BUILT (create-time cluster property),
+  # else loadBalancer. Never read local.aks.outboundType verbatim — this is the
+  # value modules must use.
+  #
+  # READS THE RESOLVED INTENT, NOT THE RAW `enabled` FLAG, and the difference is
+  # not cosmetic. `main.tf` dispatches module.egress on
+  # `lifecycle_resolved["egress"].create`; this line read `local.egress.enabled`.
+  # DL-16 lets the two DISAGREE — `enabled:false` with `lifecycle.create:true`
+  # is legal precedence and `cue vet` accepts it — and when they did, the
+  # firewall, public IP and route table were built and associated to the node
+  # subnets (forcing 0.0.0.0/0 at a firewall) while the cluster was created with
+  # `outbound_type = loadBalancer`. No precondition fired and the plan was
+  # CLEAN; outbound_type is create-time, so the cluster stayed wrong until
+  # replaced. It also aborted the whole plan with `Error: Null condition` on a
+  # bare `enabled:` — the R-38 hazard, which main.tf had closed and this line
+  # had not. Proven by
+  # run "outbound_type_follows_the_RESOLVED_egress_intent_not_the_raw_enabled_flag"
+  # and run "a_bare_enabled_on_EGRESS_no_longer_aborts_the_plan".
+  outbound_type = local.lifecycle_resolved["egress"].create ? "userDefinedRouting" : "loadBalancer"
 
   # subnet name -> CIDR, keyed off network.subnets[]. Feeds the CIDR-overlap
   # validation (B-04) and any module that needs a subnet's prefix by name

@@ -30,21 +30,46 @@ locals {
   # plus the per-edge fixtures below, which is weaker and is stated as such.
   #
   # `aks -> egress` is CONDITIONAL (DL-6): locals.tf derives
-  # `outbound_type = userDefinedRouting` only when egress is on, so the cluster
-  # depends on the firewall/route table only in that case.
-  # NOTE FOR O-03: this one term reads the RAW `local.egress.enabled` while every
-  # other term in this block reads `local.lifecycle_resolved`. Correct today,
-  # because `locals.tf` derives `outbound_type` from that same raw flag. Once
-  # O-03 rewires dispatch to `lifecycle_resolved`, a level with
-  # `enabled: false` + `lifecycle.create: true` would BE created while this edge
-  # stays absent. Re-point it at `lifecycle_resolved["egress"].create` then. Destroying egress
-  # under a UDR cluster leaves a create-time attribute pointing at nothing.
+  # `outbound_type = userDefinedRouting` only when the firewall is actually
+  # built, so the cluster depends on the firewall/route table only in that case.
   #
   # `remote_dns` is the module-side key for the `dnsResolver` config section,
   # matching `lifecycle.tf`'s map.
   _lifecycle_requires = {
-    identity   = ["network"]
-    aks        = concat(["network", "identity"], try(local.egress.enabled, false) ? ["egress"] : [])
+    identity = ["network"]
+    # THE `aks -> egress` EDGE CONDITION IS `create || delete`, NOT `create`, and
+    # not the raw `enabled` flag it read for one round. Each rejected form
+    # failed for its own measured reason, so all three are recorded:
+    #
+    #   RAW `enabled` -- what this read until round 4. It tracked what
+    #     `locals.tf` tracked, which was the whole justification; but `locals.tf`
+    #     was itself reading the raw flag, so the pair was consistently WRONG
+    #     rather than correct. DL-16 lets `enabled` and the resolved `create`
+    #     disagree, and when they did the edge vanished for a level that WAS
+    #     being built. It also aborted the plan on a bare `enabled:` (R-38),
+    #     because `try()` passes a null straight through -- see the null-safety
+    #     note in lifecycle.tf.
+    #   PLAIN `create` -- what a blanket re-point of this file briefly made it.
+    #     This DELETES the DL-6 protection outright: `delete:true` implies
+    #     `create:false`, so the edge is absent in exactly the decommission case
+    #     the edge exists to catch, and the live-dependent rule below can never
+    #     fire for it.
+    #   `create || delete` -- the edge exists while egress is being BUILT (the
+    #     cluster will route through it) or being DESTROYED (a live cluster may
+    #     already have been created with `userDefinedRouting`, a CREATE-TIME
+    #     attribute). Under RETAIN, both are false and the edge is correctly
+    #     absent: nothing happens to egress, so nothing can be orphaned. Null-
+    #     safe by construction -- `lifecycle_resolved` always carries both
+    #     booleans for all 7 levels, so no `try()` and no null can reach here.
+    #
+    # Caught by `decommissioning_egress_under_a_UDR_cluster_is_rejected` (the
+    # `delete` arm) and `outbound_type_follows_the_RESOLVED_egress_intent_not_the_raw_enabled_flag`
+    # (the `create` arm). `locals.tf`'s `outbound_type` is re-pointed in this
+    # same commit, as the note it carried demanded.
+    aks = concat(["network", "identity"],
+      (local.lifecycle_resolved["egress"].create
+      || local.lifecycle_resolved["egress"].delete) ? ["egress"] : []
+    )
     access     = ["aks"]
     bastion    = ["network"]
     egress     = ["network"]
@@ -78,7 +103,14 @@ locals {
   # WHICH DEPENDENTS ARE LIVE: `!delete`. Straight from the spec, which this
   # rule previously contradicted.
   #
-  # PRD.md:382 (AC-3) is explicit: "`enabled: false` RETAINS (does not destroy)
+  # PRD.md:382 (AC-3) is explicit that `enabled: false` is the RETAIN intent --
+  # NOT that the plan achieves it by itself. MEASURED at O-03: `count = 0`
+  # plans a DESTROY, and retention comes from `task retain` forgetting the
+  # level from state FIRST. What matters HERE is only the INTENT: a level an
+  # operator marked retain is one they expect to keep, so a dependent of it is
+  # still live and must not be orphaned. That reasoning is unaffected.
+  # The original wording follows:
+  # "`enabled: false` RETAINS (does not destroy)
   # an existing resource; only `lifecycle.delete: true` removes it". PRD.md:225
   # says the same structurally -- `enabled` is sugar for `create`, and
   # create:false+delete:false IS retain -- and CLAUDE.md repeats it as a hard
@@ -103,8 +135,27 @@ locals {
     for name, r in local.lifecycle_resolved : name => !r.delete
   }
 
-  # Retaining a REQUIREMENT stays allowed -- the dependent still has what it
-  # needs. Destroying one under a live dependent does not.
+  # PRESENT LEVELS NEED THEIR REQUIREMENTS PRESENT IN CONFIG (O-03, R-40).
+  # Distinct from the orphan gate below, which is about DESTROYING. This one is
+  # about the Terraform GRAPH: once `count` reads `lifecycle_resolved`, a level
+  # that is not `create` has `count = 0`, so `try(module.<level>[0].<out>, null)`
+  # in main.tf yields NULL. A present dependent would then be planned with a
+  # null attribute -- measured at O-03 and SILENT: the full suite stayed at
+  # 157/157 while aks would have been built with a null control-plane UAMI id.
+  # Retaining a required level is fine in AZURE (the resource lives on) and
+  # impossible in the GRAPH (its outputs are no longer produced). The operator
+  # remedy is to retain the dependent too, or supply the id literally.
+  _lifecycle_absent_requirements = flatten([
+    for dependent, requirements in local._lifecycle_requires : [
+      for required in requirements :
+      "${dependent} (present) requires ${required} (${try(local.lifecycle_resolved[required].intent, "unknown")}, not created)"
+      if try(local.lifecycle_resolved[dependent].create, false)
+      && !try(local.lifecycle_resolved[required].create, false)
+    ]
+  ])
+
+  # Retaining a REQUIREMENT is still allowed by the ORPHAN gate -- the resource
+  # survives in Azure. Destroying one under a live dependent is not.
   _lifecycle_orphaned_dependents = flatten([
     for dependent, requirements in local._lifecycle_requires : [
       for required in requirements :
@@ -115,6 +166,19 @@ locals {
   ])
 }
 
+# O-03: THE SHAPE AND DEPENDENCY PRECONDITIONS GATE ON THE RESOLVED INTENT,
+# not on raw `.enabled`. They read `try(local.<level>.enabled, false)` until
+# O-03 rewired module `count` to `lifecycle_resolved`, at which point the two
+# disagreed and a real hole opened: `enabled: false` + `lifecycle.create: true`
+# BUILT the module (count reads the resolver) while every gate stayed SILENT
+# (they read `.enabled`). MEASURED -- a bastion with its required keys removed
+# reached the provider and died on a raw
+# `Error: Missing required argument ... "name" is required`, with the
+# purpose-built message bypassed. That is the same defect this file records
+# fixing for an unguarded index one item earlier.
+# `validation.tf` itself carried an instruction to do this ("Once O-03 rewires
+# dispatch to `lifecycle_resolved` ... re-point it"), which O-03 initially did
+# not follow.
 resource "terraform_data" "validation" {
   input = "opencp-iac-tf input.yaml validation"
 
@@ -133,7 +197,7 @@ resource "terraform_data" "validation" {
 
     # ---- network -------------------------------------------------------------
     precondition {
-      condition = !try(local.network.enabled, false) || (
+      condition = !local.lifecycle_resolved["network"].create || (
         can(local.network.vnet.name) &&
         length(try(local.network.vnet.addressPrefixes, [])) > 0 &&
         length(try(local.network.subnets, [])) > 0
@@ -143,7 +207,7 @@ resource "terraform_data" "validation" {
 
     # ---- identity -------------------------------------------------------------
     precondition {
-      condition = !try(local.identity.enabled, false) || (
+      condition = !local.lifecycle_resolved["identity"].create || (
         can(local.identity.controlPlaneUami) &&
         can(local.identity.kubeletUami) &&
         length(try(local.identity.roleAssignments, [])) > 0
@@ -210,7 +274,7 @@ resource "terraform_data" "validation" {
       # regardless, asserted by `bad_aks_without_identity_fails`). A clause that
       # cannot decide any reachable case is not a guard, so it is gone rather
       # than kept with a fixture that could not distinguish it.
-      condition = !try(local.aks.enabled, false) || anytrue([
+      condition = !local.lifecycle_resolved["aks"].create || anytrue([
         for ra in try(local.identity.roleAssignments, []) :
         try(ra.role, "") == "Network Contributor" &&
         (try(ra.scope, "") == "vnet" ||
@@ -222,7 +286,7 @@ resource "terraform_data" "validation" {
 
     # ---- egress (optional) -----------------------------------------------------
     precondition {
-      condition = !try(local.egress.enabled, false) || (
+      condition = !local.lifecycle_resolved["egress"].create || (
         can(local.egress.firewallName) &&
         can(local.egress.firewallPublicIp) &&
         can(local.egress.routeTable) &&
@@ -233,7 +297,7 @@ resource "terraform_data" "validation" {
 
     # ---- aks --------------------------------------------------------------------
     precondition {
-      condition = !try(local.aks.enabled, false) || (
+      condition = !local.lifecycle_resolved["aks"].create || (
         can(local.aks.name) &&
         can(local.aks.dnsPrefix) &&
         can(local.aks.kubernetesVersion) &&
@@ -249,7 +313,7 @@ resource "terraform_data" "validation" {
 
     # ---- bastion ------------------------------------------------------------------
     precondition {
-      condition = !try(local.bastion.enabled, false) || (
+      condition = !local.lifecycle_resolved["bastion"].create || (
         can(local.bastion.name) &&
         can(local.bastion.publicIp) &&
         can(local.bastion.sku)
@@ -265,7 +329,7 @@ resource "terraform_data" "validation" {
     # fails only at Azure apply time, and any unlisted SKU does the same.
     # Mirrors the established enum-guard precedent (backend.type, outboundType).
     precondition {
-      condition     = !try(local.bastion.enabled, false) || contains(["Standard", "Premium"], try(local.bastion.sku, "Standard"))
+      condition     = !local.lifecycle_resolved["bastion"].create || contains(["Standard", "Premium"], try(local.bastion.sku, "Standard"))
       error_message = "bastion.sku must be \"Standard\" or \"Premium\" — Basic and Developer SKUs do not support the native-client tunneling the node-SSH-over-Bastion path depends on (DL-7)."
     }
 
@@ -280,26 +344,26 @@ resource "terraform_data" "validation" {
     # policy/access.rego denies an enforced policy outright, so admitting
     # "enabled" here only produced a late, contradictory gate failure.
     precondition {
-      condition     = !try(local.access.enabled, false) || try(local.access.conditionalAccess.enabled, false) != true || contains(["enabledForReportingButNotEnforced", "disabled"], coalesce(try(local.access.conditionalAccess.state, null), "enabledForReportingButNotEnforced"))
+      condition     = !local.lifecycle_resolved["access"].create || try(local.access.conditionalAccess.enabled, false) != true || contains(["enabledForReportingButNotEnforced", "disabled"], coalesce(try(local.access.conditionalAccess.state, null), "enabledForReportingButNotEnforced"))
       error_message = "access.conditionalAccess.state must be \"enabledForReportingButNotEnforced\" or \"disabled\" — the enforcing state \"enabled\" is deliberately unreachable by configuration (DL-8/NG-4: lockout risk; policy/access.rego denies it outright)."
     }
 
     # K-03 (DL-8): CA cannot be created without the two ids it targets —
     # otherwise the policy would apply to a null group or a null app.
     precondition {
-      condition     = !try(local.access.enabled, false) || try(local.access.conditionalAccess.enabled, false) != true || (try(local.access.conditionalAccess.includeGroupObjectId, "") != "" && try(local.access.conditionalAccess.targetAppId, "") != "" && try(local.access.conditionalAccess.policyName, "") != "")
+      condition     = !local.lifecycle_resolved["access"].create || try(local.access.conditionalAccess.enabled, false) != true || (try(local.access.conditionalAccess.includeGroupObjectId, "") != "" && try(local.access.conditionalAccess.targetAppId, "") != "" && try(local.access.conditionalAccess.policyName, "") != "")
       error_message = "access.conditionalAccess.enabled requires policyName, includeGroupObjectId, and targetAppId."
     }
 
     # ---- access -------------------------------------------------------------------
     precondition {
-      condition     = !try(local.access.enabled, false) || length(try(local.access.aksRbacRoleAssignments, null) != null ? local.access.aksRbacRoleAssignments : []) > 0
+      condition     = !local.lifecycle_resolved["access"].create || length(try(local.access.aksRbacRoleAssignments, null) != null ? local.access.aksRbacRoleAssignments : []) > 0
       error_message = "access.enabled requires a non-empty aksRbacRoleAssignments list."
     }
 
     # ---- dnsResolver (optional) ------------------------------------------------------
     precondition {
-      condition = !try(local.dns_resolver.enabled, false) || (
+      condition = !local.lifecycle_resolved["remote_dns"].create || (
         can(local.dns_resolver.name) &&
         can(local.dns_resolver.inboundEndpointName) &&
         can(local.dns_resolver.inboundSubnet)
@@ -316,11 +380,11 @@ resource "terraform_data" "validation" {
     # ---- parse validity -----------------------------------------------------
     precondition {
       condition = (
-        (!try(local.network.enabled, false) || (
+        (!local.lifecycle_resolved["network"].create || (
           alltrue([for r in local.cidr_vnet_ranges : r.valid]) &&
           alltrue([for r in local.cidr_subnet_ranges : r.valid])
         )) &&
-        (!try(local.aks.enabled, false) || (
+        (!local.lifecycle_resolved["aks"].create || (
           local.cidr_pod_range.valid &&
           local.cidr_service_range.valid &&
           local.cidr_dns_service_ip_valid
@@ -331,7 +395,7 @@ resource "terraform_data" "validation" {
 
     # ---- every subnet fits entirely inside a vnet address prefix ------------
     precondition {
-      condition = !try(local.network.enabled, false) || alltrue([
+      condition = !local.lifecycle_resolved["network"].create || alltrue([
         for s in local.cidr_subnet_ranges : !s.valid || anytrue([
           for v in local.cidr_vnet_ranges : v.valid && s.start >= v.start && s.end <= v.end
         ])
@@ -341,7 +405,7 @@ resource "terraform_data" "validation" {
 
     # ---- no two subnets overlap (pairwise) -----------------------------------
     precondition {
-      condition = !try(local.network.enabled, false) || alltrue(flatten([
+      condition = !local.lifecycle_resolved["network"].create || alltrue(flatten([
         for i, a in local.cidr_subnet_ranges : [
           for j, b in local.cidr_subnet_ranges : (
             i >= j || !a.valid || !b.valid || a.end < b.start || b.end < a.start
@@ -353,7 +417,7 @@ resource "terraform_data" "validation" {
 
     # ---- podCidr and serviceCidr must not overlap each other ----------------
     precondition {
-      condition = !try(local.aks.enabled, false) || !local.cidr_pod_range.valid || !local.cidr_service_range.valid || (
+      condition = !local.lifecycle_resolved["aks"].create || !local.cidr_pod_range.valid || !local.cidr_service_range.valid || (
         local.cidr_pod_range.end < local.cidr_service_range.start || local.cidr_service_range.end < local.cidr_pod_range.start
       )
       error_message = "aks.podCidr and aks.serviceCidr must not overlap each other."
@@ -361,7 +425,7 @@ resource "terraform_data" "validation" {
 
     # ---- podCidr must not overlap any vnet address prefix --------------------
     precondition {
-      condition = !(try(local.aks.enabled, false) && try(local.network.enabled, false)) || !local.cidr_pod_range.valid || alltrue([
+      condition = !(local.lifecycle_resolved["aks"].create && local.lifecycle_resolved["network"].create) || !local.cidr_pod_range.valid || alltrue([
         for v in local.cidr_vnet_ranges : !v.valid || local.cidr_pod_range.end < v.start || v.end < local.cidr_pod_range.start
       ])
       error_message = "aks.podCidr must not overlap any network.vnet.addressPrefixes entry."
@@ -369,7 +433,7 @@ resource "terraform_data" "validation" {
 
     # ---- serviceCidr must not overlap any vnet address prefix ----------------
     precondition {
-      condition = !(try(local.aks.enabled, false) && try(local.network.enabled, false)) || !local.cidr_service_range.valid || alltrue([
+      condition = !(local.lifecycle_resolved["aks"].create && local.lifecycle_resolved["network"].create) || !local.cidr_service_range.valid || alltrue([
         for v in local.cidr_vnet_ranges : !v.valid || local.cidr_service_range.end < v.start || v.end < local.cidr_service_range.start
       ])
       error_message = "aks.serviceCidr must not overlap any network.vnet.addressPrefixes entry."
@@ -377,7 +441,7 @@ resource "terraform_data" "validation" {
 
     # ---- dnsServiceIp must lie inside serviceCidr -----------------------------
     precondition {
-      condition = !try(local.aks.enabled, false) || !local.cidr_service_range.valid || !local.cidr_dns_service_ip_valid || (
+      condition = !local.lifecycle_resolved["aks"].create || !local.cidr_service_range.valid || !local.cidr_dns_service_ip_valid || (
         local.cidr_dns_service_ip_int >= local.cidr_service_range.start && local.cidr_dns_service_ip_int <= local.cidr_service_range.end
       )
       error_message = "aks.dnsServiceIp must lie inside aks.serviceCidr."
@@ -389,12 +453,12 @@ resource "terraform_data" "validation" {
     # network.subnets", which also naturally catches the rename case.
     # =========================================================================
     precondition {
-      condition     = !try(local.egress.enabled, false) || contains([for s in try(local.network.subnets, []) : s.name], "AzureFirewallSubnet")
+      condition     = !local.lifecycle_resolved["egress"].create || contains([for s in try(local.network.subnets, []) : s.name], "AzureFirewallSubnet")
       error_message = "egress.enabled requires a subnet named exactly \"AzureFirewallSubnet\" in network.subnets — this reserved name must not be renamed (DL-1)."
     }
 
     precondition {
-      condition     = !try(local.bastion.enabled, false) || contains([for s in try(local.network.subnets, []) : s.name], "AzureBastionSubnet")
+      condition     = !local.lifecycle_resolved["bastion"].create || contains([for s in try(local.network.subnets, []) : s.name], "AzureBastionSubnet")
       error_message = "bastion.enabled requires a subnet named exactly \"AzureBastionSubnet\" in network.subnets — this reserved name must not be renamed (DL-1)."
     }
 
@@ -405,14 +469,14 @@ resource "terraform_data" "validation" {
 
     # ---- cross-references: aks.nodeSubnet / apiServerSubnet must exist -------
     precondition {
-      condition     = !try(local.aks.enabled, false) || contains(keys(local.subnet_cidrs), try(local.aks.nodeSubnet, ""))
+      condition     = !local.lifecycle_resolved["aks"].create || contains(keys(local.subnet_cidrs), try(local.aks.nodeSubnet, ""))
       error_message = "aks.nodeSubnet must reference an existing entry in network.subnets."
     }
 
     precondition {
       # apiServerSubnet: "" deliberately disables VNet Integration (PRD §9) —
       # only a non-empty value is required to reference a real subnet.
-      condition     = !try(local.aks.enabled, false) || try(local.aks.apiServerSubnet, "") == "" || contains(keys(local.subnet_cidrs), local.aks.apiServerSubnet)
+      condition     = !local.lifecycle_resolved["aks"].create || try(local.aks.apiServerSubnet, "") == "" || contains(keys(local.subnet_cidrs), local.aks.apiServerSubnet)
       error_message = "aks.apiServerSubnet, when not \"\", must reference an existing entry in network.subnets."
     }
 
@@ -429,7 +493,7 @@ resource "terraform_data" "validation" {
       # this exact misconfiguration), not an independently-testable rule. Not
       # removing it — the specific error message is worth keeping — but not
       # chasing fixture coverage for it either.
-      condition     = !(try(local.aks.enabled, false) && try(local.aks.useUserAssignedIdentity, false)) || try(local.identity.enabled, false)
+      condition     = !(local.lifecycle_resolved["aks"].create && try(local.aks.useUserAssignedIdentity, false)) || local.lifecycle_resolved["identity"].create
       error_message = "aks.useUserAssignedIdentity requires identity.enabled = true (DL-4)."
     }
 
@@ -439,33 +503,33 @@ resource "terraform_data" "validation" {
       # dependency on network existing — without this check, enabling
       # identity while network is disabled fails with a confusing null-value
       # error instead of a clear one.
-      condition     = !try(local.identity.enabled, false) || try(local.network.enabled, false)
+      condition     = !local.lifecycle_resolved["identity"].create || local.lifecycle_resolved["network"].create
       error_message = "identity.enabled requires network.enabled (DL-4) — the Network Contributor assignment needs a real VNet to scope to."
     }
 
     precondition {
-      condition     = !try(local.aks.enabled, false) || (try(local.network.enabled, false) && try(local.identity.enabled, false))
+      condition     = !local.lifecycle_resolved["aks"].create || (local.lifecycle_resolved["network"].create && local.lifecycle_resolved["identity"].create)
       error_message = "aks.enabled requires network.enabled and identity.enabled (DL-4/DL-5)."
     }
 
     precondition {
-      condition     = !try(local.access.enabled, false) || try(local.aks.enabled, false)
+      condition     = !local.lifecycle_resolved["access"].create || local.lifecycle_resolved["aks"].create
       error_message = "access.enabled requires aks.enabled."
     }
 
     precondition {
-      condition     = !try(local.bastion.enabled, false) || try(local.network.enabled, false)
+      condition     = !local.lifecycle_resolved["bastion"].create || local.lifecycle_resolved["network"].create
       error_message = "bastion.enabled requires network.enabled."
     }
 
     precondition {
-      condition     = !try(local.egress.enabled, false) || try(local.network.enabled, false)
+      condition     = !local.lifecycle_resolved["egress"].create || local.lifecycle_resolved["network"].create
       error_message = "egress.enabled requires network.enabled."
     }
 
     precondition {
-      condition = !try(local.dns_resolver.enabled, false) || (
-        try(local.network.enabled, false) &&
+      condition = !local.lifecycle_resolved["remote_dns"].create || (
+        local.lifecycle_resolved["network"].create &&
         contains(keys(local.subnet_cidrs), try(local.dns_resolver.inboundSubnet, ""))
       )
       error_message = "dnsResolver.enabled requires network.enabled and dnsResolver.inboundSubnet to reference an existing network.subnets entry (DL-9)."
@@ -492,7 +556,7 @@ resource "terraform_data" "validation" {
     # absent, because B-06 above already reports that and a second error on the
     # same input would only muddy the message.
     precondition {
-      condition = !try(local.dns_resolver.enabled, false) || (
+      condition = !local.lifecycle_resolved["remote_dns"].create || (
         !contains(keys(local.subnet_delegations), try(local.dns_resolver.inboundSubnet, "")) ||
         try(local.subnet_delegations[local.dns_resolver.inboundSubnet], null) == "Microsoft.Network/dnsResolvers"
       )
@@ -508,7 +572,7 @@ resource "terraform_data" "validation" {
     # so it imposes no naming scheme on an operator whose inbound subnet
     # pre-dates this project.
     precondition {
-      condition     = !try(local.dns_resolver.enabled, false) || !endswith(try(local.dns_resolver.inboundSubnet, ""), "-resolver-outbound")
+      condition     = !local.lifecycle_resolved["remote_dns"].create || !endswith(try(local.dns_resolver.inboundSubnet, ""), "-resolver-outbound")
       error_message = "dnsResolver.inboundSubnet must not name the reserved outbound subnet — PRD §8.7 builds ONLY the inbound endpoint, and that subnet is reserved for an outbound endpoint that is out of scope. Azure would accept this silently (R-32, DL-9)."
     }
 
@@ -517,8 +581,8 @@ resource "terraform_data" "validation" {
     # an author contradicting that: writing userDefinedRouting by hand while
     # egress is off (would route through a firewall that doesn't exist).
     precondition {
-      condition     = !try(local.aks.enabled, false) || try(local.egress.enabled, false) || try(local.aks.outboundType, "loadBalancer") != "userDefinedRouting"
-      error_message = "aks.outboundType: userDefinedRouting requires egress.enabled = true (DL-6) — outboundType is derived, not authored; leave it as loadBalancer when egress is off."
+      condition     = !local.lifecycle_resolved["aks"].create || local.lifecycle_resolved["egress"].create || try(local.aks.outboundType, "loadBalancer") != "userDefinedRouting"
+      error_message = "aks.outboundType: userDefinedRouting requires egress to RESOLVE to created (DL-6) — that is `egress.enabled: true`, or `egress.lifecycle.create: true`, which wins over `enabled` (DL-16). outboundType is derived, not authored; leave it as loadBalancer when egress will not be built."
     }
 
     # =========================================================================
@@ -555,6 +619,24 @@ resource "terraform_data" "validation" {
     # DECOMMISSION-DEPENDENTS. Destroying a level while a level that depends on
     # it is still present leaves the dependent broken. RETAIN is deliberately
     # ALLOWED: it leaves the resource in Azure, so the dependency still holds.
+    # O-03/R-40: a level being CREATED needs every level it depends on to be
+    # created too. For most edges that is a GRAPH fact -- main.tf reads the
+    # required level's module outputs, and a level with count 0 yields null.
+    # NOT SO FOR `aks -> egress`: main.tf contains NO `module.egress`
+    # reference (derived -- egress appears only in outputs.tf), so retaining
+    # egress under a live aks produces no null attribute. That edge is kept
+    # for the DL-6 reason instead: `outboundType` is derived from egress and
+    # is a CREATE-TIME attribute, so a cluster routing through a firewall
+    # that is no longer managed is still wrong -- just wrong for a different
+    # reason than the others. An earlier version of this comment and of the
+    # error message below asserted the module-output rationale for all eight
+    # edges, which was false for this one. Retain and
+    # decommission both give `count = 0`, hence a null output.
+    precondition {
+      condition     = length(local._lifecycle_absent_requirements) == 0
+      error_message = "lifecycle: a level being created depends on one that will not be created (DL-16): ${join("; ", local._lifecycle_absent_requirements)}. Terraform reads the required level's module outputs, and a level that is not created has count 0 -- the dependent would be planned with null attributes. Retain or decommission the dependent as well, or set the required level back to create:true."
+    }
+
     # The dependency map may only name levels the resolver actually resolves.
     # Without this, a typo deletes an edge instead of erroring.
     precondition {
@@ -580,7 +662,7 @@ check "aks_apiserver_subnet_size" {
     # /28 is Azure's hard MINIMUM for API Server VNet Integration — warn (not
     # block) when the configured subnet sits at or below that floor, since it
     # leaves no headroom to grow.
-    condition = !try(local.aks.enabled, false) || local.aks_apiserver_subnet_prefix_len == null || local.aks_apiserver_subnet_prefix_len < 28
+    condition = !local.lifecycle_resolved["aks"].create || local.aks_apiserver_subnet_prefix_len == null || local.aks_apiserver_subnet_prefix_len < 28
     # R-04 (Epic-A-I-fixes) discovery: error_message is evaluated regardless
     # of whether the assert condition passes or fails, so `try(...)` alone
     # does NOT protect against a null value reaching the "/${...}" template —
@@ -596,7 +678,7 @@ check "aks_kubernetes_version_currency" {
   assert {
     # aks_latest_known_minor (locals.tf) is a manually-bumped baseline, not
     # live data — warn when the configured version looks 2+ minors behind it.
-    condition     = !try(local.aks.enabled, false) || local.aks_configured_minor == null || (local.aks_latest_known_minor - local.aks_configured_minor) < 2
+    condition     = !local.lifecycle_resolved["aks"].create || local.aks_configured_minor == null || (local.aks_latest_known_minor - local.aks_configured_minor) < 2
     error_message = "aks.kubernetesVersion (${try(local.aks.kubernetesVersion, "?")}) looks ${try(local.aks_latest_known_minor - local.aks_configured_minor, "?")} minor version(s) behind this config's last-known-current AKS minor (1.${local.aks_latest_known_minor}.x) — verify it isn't nearing EOL before applying."
   }
 }
@@ -609,7 +691,7 @@ check "aks_oms_agent_requires_workspace" {
     # azureMonitorMetrics) — modules/aks silently omits oms_agent when this
     # is unset (soft-disable, same as apiServerSubnet: ""), which would
     # otherwise be a completely silent no-op. This advisory surfaces it.
-    condition     = !try(local.aks.enabled, false) || !try(local.aks.addons.monitoring, false) || try(local.aks.addons.logAnalyticsWorkspaceId, "") != ""
+    condition     = !local.lifecycle_resolved["aks"].create || !try(local.aks.addons.monitoring, false) || try(local.aks.addons.logAnalyticsWorkspaceId, "") != ""
     error_message = "addons.monitoring is enabled but addons.logAnalyticsWorkspaceId is not set — oms_agent will be silently omitted from the cluster (PRD §16: reference an existing Log Analytics workspace, or provision one; not created by this mapping)."
   }
 }

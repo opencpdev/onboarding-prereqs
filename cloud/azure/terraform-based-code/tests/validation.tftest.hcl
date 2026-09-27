@@ -686,8 +686,8 @@ run "bad_access_without_aks_fails" {
   variables {
     input_file = "tests/data/bad-access-without-aks.yaml"
   }
-  # aks.enabled = false here, so check.aks_apiserver_subnet_size's own guard
-  # (!aks.enabled || ...) is trivially satisfied — no advisory to expect.
+  # No advisory to expect: the B-07 check is `!lifecycle_resolved["aks"].create
+  # || ...`, and aks is not created in this fixture, so it is trivially true.
   expect_failures = [terraform_data.validation]
 }
 
@@ -723,8 +723,8 @@ run "bad_identity_without_network_fails" {
   variables {
     input_file = "tests/data/bad-identity-without-network.yaml"
   }
-  # aks.enabled = false here, so check.aks_apiserver_subnet_size's own guard
-  # is trivially satisfied — no advisory to expect.
+  # No advisory to expect: the B-07 check is `!lifecycle_resolved["aks"].create
+  # || ...`, and aks is not created in this fixture, so it is trivially true.
   expect_failures = [terraform_data.validation]
 }
 
@@ -855,14 +855,26 @@ run "decommissioning_a_level_a_present_level_depends_on_is_rejected" {
   ]
 }
 
-run "retaining_a_level_a_present_level_depends_on_is_ALLOWED" {
+run "retaining_a_level_a_present_level_depends_on_is_REJECTED_since_O_03" {
   command = plan
 
   variables {
     input_file = "tests/data/lifecycle-retain-with-dependents.yaml"
   }
 
-  # THE POSITIVE CONTROL, and the reason the gate keys off `delete` and not
+  # FLIPPED AT O-03, AND THE FLIP WAS PRE-AUTHORISED BY R-40's ACCEPTANCE.
+  # This ran as a POSITIVE control through O-02: retaining a REQUIRED level was
+  # allowed because the retained resource stays alive in Azure, so a present
+  # dependent still has what it needs. True of AZURE, false of the TERRAFORM
+  # GRAPH once O-03 wires `count`: a retained level has `count = 0`, so
+  # `try(module.<level>[0].<out>, null)` yields NULL and the present dependent
+  # is planned with a null attribute -- measured, and SILENT: the suite stayed
+  # green at 157/157 while aks would have been built with a null control-plane
+  # UAMI id. R-40 predicted exactly this and required the outcome be measured
+  # and the gate tightened in the same commit.
+  # What follows is the original rationale, kept because the `delete`-vs-`create`
+  # distinction it explains is still the basis of the ORPHAN gate:
+  # THE POSITIVE CONTROL, and the reason that gate keys off `delete` and not
   # `create`. RETAIN (create:false, delete:false) stops MANAGING the identity
   # but leaves it in Azure, so the cluster's dependency is still satisfied and
   # this MUST plan cleanly. This fixture is identical to the decommission one
@@ -870,8 +882,10 @@ run "retaining_a_level_a_present_level_depends_on_is_ALLOWED" {
   # Without this run a gate written against `create` would pass every other
   # test in this file while silently rejecting a legitimate config -- a guard
   # that is too STRICT fails no test unless something asserts the allowed case.
-  # `terraform_data.validation` is deliberately ABSENT from expect_failures.
-  expect_failures = [check.aks_apiserver_subnet_size]
+  expect_failures = [
+    terraform_data.validation,
+    check.aks_apiserver_subnet_size,
+  ]
 }
 
 run "decommissioning_network_while_aks_is_present_is_rejected" {
@@ -907,10 +921,7 @@ run "decommissioning_aks_while_access_is_present_is_rejected" {
   # instead of `aks` also left the suite green. This run and the one above are
   # distinct on the axis under test -- different edges, different levels --
   # rather than two spellings of the same case.
-  expect_failures = [
-    terraform_data.validation,
-    check.aks_apiserver_subnet_size,
-  ]
+  expect_failures = [terraform_data.validation]
 }
 
 run "decommissioning_a_whole_stack_together_is_ALLOWED" {
@@ -934,7 +945,6 @@ run "decommissioning_a_whole_stack_together_is_ALLOWED" {
   # (probed during round-3 review: it plans clean, which is the right answer). `terraform_data.validation` is deliberately ABSENT
   # from expect_failures -- if this run ever needs it, the gate has started
   # rejecting the remedy it recommends.
-  expect_failures = [check.aks_apiserver_subnet_size]
 }
 
 run "decommissioning_a_level_under_a_RETAINED_dependent_is_rejected" {
@@ -951,10 +961,7 @@ run "decommissioning_a_level_under_a_RETAINED_dependent_is_rejected" {
   # under it orphans it just as surely. Keying the dependent side on `create`
   # made this plan CLEAN. It must key on `!delete` -- present OR retain.
   # bastion is disabled here so `bastion -> network` cannot do the catching.
-  expect_failures = [
-    terraform_data.validation,
-    check.aks_apiserver_subnet_size,
-  ]
+  expect_failures = [terraform_data.validation]
 }
 
 # -----------------------------------------------------------------------------
@@ -975,12 +982,14 @@ run "decommissioning_network_under_a_live_identity_is_rejected" {
   # THE MISSING EDGE. main.tf wires identity to module.network's vnet_id and the
   # enabled-based precondition already required network for identity, but the
   # INTENT map omitted it -- so this exact config planned clean.
-  # aks is ENABLED in this fixture (decommissioned, not disabled), so the
-  # B-07 subnet-size advisory fires too -- declared, not silenced.
-  expect_failures = [
-    terraform_data.validation,
-    check.aks_apiserver_subnet_size,
-  ]
+  # THE B-07 SUBNET ADVISORY IS CORRECTLY SILENT HERE, and must NOT be declared.
+  # aks is DECOMMISSIONED in this fixture (create:false), and O-03 re-pointed the
+  # `check` blocks at the RESOLVED intent, so an advisory about a cluster that
+  # will not be created is vacuous. This comment said the opposite -- "fires too
+  # -- declared, not silenced" -- in the same diff that removed it from the list
+  # below: the fourth instance in this item of a comment asserting the reverse of
+  # its own code.
+  expect_failures = [terraform_data.validation]
 }
 
 run "decommissioning_network_under_a_live_bastion_is_rejected" {
@@ -988,12 +997,14 @@ run "decommissioning_network_under_a_live_bastion_is_rejected" {
   variables {
     input_file = "tests/data/bad-lifecycle-orphan-bastion-on-network.yaml"
   }
-  # aks is ENABLED in this fixture (decommissioned, not disabled), so the
-  # B-07 subnet-size advisory fires too -- declared, not silenced.
-  expect_failures = [
-    terraform_data.validation,
-    check.aks_apiserver_subnet_size,
-  ]
+  # THE B-07 SUBNET ADVISORY IS CORRECTLY SILENT HERE, and must NOT be declared.
+  # aks is DECOMMISSIONED in this fixture (create:false), and O-03 re-pointed the
+  # `check` blocks at the RESOLVED intent, so an advisory about a cluster that
+  # will not be created is vacuous. This comment said the opposite -- "fires too
+  # -- declared, not silenced" -- in the same diff that removed it from the list
+  # below: the fourth instance in this item of a comment asserting the reverse of
+  # its own code.
+  expect_failures = [terraform_data.validation]
 }
 
 run "decommissioning_network_under_a_live_egress_is_rejected" {
@@ -1001,12 +1012,14 @@ run "decommissioning_network_under_a_live_egress_is_rejected" {
   variables {
     input_file = "tests/data/bad-lifecycle-orphan-egress-on-network.yaml"
   }
-  # aks is ENABLED in this fixture (decommissioned, not disabled), so the
-  # B-07 subnet-size advisory fires too -- declared, not silenced.
-  expect_failures = [
-    terraform_data.validation,
-    check.aks_apiserver_subnet_size,
-  ]
+  # THE B-07 SUBNET ADVISORY IS CORRECTLY SILENT HERE, and must NOT be declared.
+  # aks is DECOMMISSIONED in this fixture (create:false), and O-03 re-pointed the
+  # `check` blocks at the RESOLVED intent, so an advisory about a cluster that
+  # will not be created is vacuous. This comment said the opposite -- "fires too
+  # -- declared, not silenced" -- in the same diff that removed it from the list
+  # below: the fourth instance in this item of a comment asserting the reverse of
+  # its own code.
+  expect_failures = [terraform_data.validation]
 }
 
 run "decommissioning_network_under_a_live_remote_dns_is_rejected" {
@@ -1014,12 +1027,14 @@ run "decommissioning_network_under_a_live_remote_dns_is_rejected" {
   variables {
     input_file = "tests/data/bad-lifecycle-orphan-remotedns-on-network.yaml"
   }
-  # aks is ENABLED in this fixture (decommissioned, not disabled), so the
-  # B-07 subnet-size advisory fires too -- declared, not silenced.
-  expect_failures = [
-    terraform_data.validation,
-    check.aks_apiserver_subnet_size,
-  ]
+  # THE B-07 SUBNET ADVISORY IS CORRECTLY SILENT HERE, and must NOT be declared.
+  # aks is DECOMMISSIONED in this fixture (create:false), and O-03 re-pointed the
+  # `check` blocks at the RESOLVED intent, so an advisory about a cluster that
+  # will not be created is vacuous. This comment said the opposite -- "fires too
+  # -- declared, not silenced" -- in the same diff that removed it from the list
+  # below: the fourth instance in this item of a comment asserting the reverse of
+  # its own code.
+  expect_failures = [terraform_data.validation]
 }
 
 run "decommissioning_egress_under_a_UDR_cluster_is_rejected" {
@@ -1043,10 +1058,7 @@ run "decommissioning_under_an_EXPLICITLY_RETAINED_dependent_is_rejected" {
   # ISOLATES THE LIVE-DEPENDENT RULE. Every other level here is being
   # destroyed, so no other edge has a live dependent and only the explicitly
   # retained aks can catch this. A gate keyed on `create` alone sees nothing.
-  expect_failures = [
-    terraform_data.validation,
-    check.aks_apiserver_subnet_size,
-  ]
+  expect_failures = [terraform_data.validation]
 }
 
 run "decommissioning_under_a_DISABLED_dependent_is_REJECTED" {
@@ -1101,4 +1113,25 @@ run "a_conflict_on_a_level_nothing_depends_on_is_rejected" {
     terraform_data.validation,
     check.aks_apiserver_subnet_size,
   ]
+}
+
+run "a_present_access_cannot_depend_on_a_retained_aks" {
+  command = plan
+  variables {
+    input_file = "tests/data/bad-lifecycle-absent-req-access-on-aks.yaml"
+  }
+  # SECOND edge for the O-03 present-requires-present gate. It shipped with one
+  # fixture (aks -> identity) against the 7-of-8 standard O-02 set for the
+  # adjacent orphan gate; this and the next close two more.
+  expect_failures = [terraform_data.validation]
+}
+
+run "a_present_bastion_cannot_depend_on_a_retained_network" {
+  command = plan
+  variables {
+    input_file = "tests/data/bad-lifecycle-absent-req-bastion-on-network.yaml"
+  }
+  # Everything except bastion and network is retained here, so bastion->network
+  # is the only live edge of this gate.
+  expect_failures = [terraform_data.validation]
 }

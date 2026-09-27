@@ -14,7 +14,8 @@
 # CASES 3-6 and 10-12 police the first; CASES 7-9 police the second, which matters for
 # THIS item specifically because CLAUDE.md's required contents list two features
 # that are not built yet (`approve.sh` = O-04, the `decommission` task = O-06)
-# and a third whose semantics are incomplete (retain via `removed {}` = O-03).
+# (retain shipped at O-03 via `task retain`; `removed {}` is a rejected
+#  mechanism, not an unbuilt one -- see CASE 7).
 #
 # STANDING RULE FOR THIS FILE, adopted after the third escape: EVERY assertion
 # names the MUTANT THAT MAKES IT RED, in a comment. Three assertions here were
@@ -132,7 +133,7 @@ has 'not_a_real_script.sh' "$missing_p" && ok 'a planted missing script is repor
 # ---------------------------------------------------------------------------
 # CASE 7 — THE ONE THAT MATTERS MOST FOR THIS ROW. Three features CLAUDE.md
 #          lists are NOT BUILT: scripts/approve.sh (O-04), the `decommission`
-#          task (O-06), and retain via `removed {}` (O-03). The guide may
+#          task (O-06). Retain SHIPPED at O-03, so it is no longer probed. The guide may
 #          mention them, but only as not-yet-available. Anything else tells an
 #          operator to plan around a capability that does not exist.
 case_ 7 "unbuilt features are marked unavailable, never described as working"
@@ -140,7 +141,55 @@ case_ 7 "unbuilt features are marked unavailable, never described as working"
 # police three unbuilt features and looped over TWO -- retain/`removed` was
 # never probed, so the guide's own loudest warning had no assertion behind it
 # and deleting that paragraph left the suite green.
-for probe in approve.sh decommission "removed {}"; do
+# `removed {}` WAS on this list and is deliberately off it as of O-03. It was
+# an UNBUILT feature ("retain lands with O-03"); it is now a REJECTED
+# mechanism -- measured mutually exclusive with a count-driven module block
+# on both engines -- and retain ships via `task retain` instead. Marking it
+# "not yet available" would now be the false statement, which is the exact
+# thing this case exists to prevent. The guide names it only to say why it is
+# not used, and PRD DL-16 carries the measurement.
+# RETAIN IS NOW BUILT, so instead of probing it as unavailable, assert its
+# PROCEDURE is present. Dropping `removed {}` from the probe list above left the
+# guide's retain section pinned by nothing -- deleting §9 would have kept the
+# suite green.
+#
+# ANCHORED ON SECTION 9, NOT ON THE WHOLE FILE. Round-4 review measured the
+# previous two assertions as HOLLOW: deleting the entire retain section left the
+# suite at 24 passed. `grep -q 'task retain'` was satisfied by the pipeline table
+# row, and the ordering regex was satisfied by the sentence "Validate before you
+# plan." -- an unrelated line about `task validate`. A whole-file grep cannot
+# pin a section; it pins the union of every section.
+RETAIN_SECTION="$(awk '/^## 9\./{f=1} f&&/^## /&&!/^## 9\./{exit} f' "$GUIDE")"
+[ -n "$RETAIN_SECTION" ] \
+  && ok "the guide has a retain section (## 9)" \
+  || bad "the guide has a retain section (## 9)" "retain shipped at O-03; §9 is where it is documented"
+
+# The THREE commands of the two-step, each required INSIDE §9.
+for cmd in 'task retain -- --dry-run' 'task retain' 'task plan'; do
+  printf '%s' "$RETAIN_SECTION" | grep -qF "$cmd" \
+    && ok "§9 carries \`$cmd\`" \
+    || bad "§9 carries \`$cmd\`" "the retain procedure is incomplete without it"
+done
+
+# THE ORDERING, checked by POSITION rather than by prose. `task retain` must
+# appear before `task plan` inside §9 -- running plan first proposes the destroy
+# the whole section exists to avoid, so the order IS the correctness.
+# EXCLUDE THE DRY-RUN LINE. `task retain -- --dry-run` at step 2 also contains
+# "task retain", so matching the first occurrence made this check pass even with
+# steps 3 and 4 SWAPPED -- measured: the swap left the suite at 28 passed. It is
+# the first STATE-MUTATING retain that must precede the plan.
+_r="$(printf '%s' "$RETAIN_SECTION" | grep -nF 'task retain' | grep -vF -- '--dry-run' | head -1 | cut -d: -f1)"
+_p="$(printf '%s' "$RETAIN_SECTION" | grep -nF 'task plan' | head -1 | cut -d: -f1)"
+{ [ -n "$_r" ] && [ -n "$_p" ] && [ "$_r" -lt "$_p" ]; } \
+  && ok "§9 orders retain BEFORE plan (line $_r < $_p)" \
+  || bad "§9 orders retain BEFORE plan" "retain=$_r plan=$_p -- plan-before-retain proposes a DESTROY"
+
+# And the warning that makes the order make sense.
+printf '%s' "$RETAIN_SECTION" | grep -qiE 'propose a DESTROY|plans a \*\*destroy\*\*|plans a destroy' \
+  && ok "§9 warns that planning first proposes a destroy" \
+  || bad "§9 warns that planning first proposes a destroy" "without the why, the ordering reads as arbitrary"
+
+for probe in approve.sh decommission; do
   if grep -qi "$probe" "$GUIDE"; then
     # every line naming it must also carry the not-implemented marker
     bare="$(grep -in "$probe" "$GUIDE" | grep -viE 'NOT YET|not implemented|unavailable|Tracker O-0|planned' | head -3)"

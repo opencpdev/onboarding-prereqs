@@ -238,6 +238,11 @@ tasks:
       # reachable through the task — without it go-task drops `--` args.
       - bash scripts/up.sh {{.CLI_ARGS}}
 
+  retain:
+    desc: "Stop managing levels whose resolved lifecycle intent is RETAIN (create:false, delete:false) — `terraform state rm`, nothing is destroyed (O-03, DL-16)"
+    cmds:
+      - bash scripts/retain.sh {{.CLI_ARGS}}
+
   output:
     desc: >
       Report the current state's outputs (M-08, PRD §10 U3):
