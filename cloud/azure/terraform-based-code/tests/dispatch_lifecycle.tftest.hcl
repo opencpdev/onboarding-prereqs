@@ -183,3 +183,139 @@ run "a_bare_enabled_on_EGRESS_no_longer_aborts_the_plan" {
 
   expect_failures = [check.aks_apiserver_subnet_size]
 }
+
+run "outbound_type_stays_UDR_when_egress_is_RETAINED_and_still_standing" {
+  command = plan
+
+  variables {
+    input_file = "tests/data/lifecycle-egress-retain-enabled-true.yaml"
+  }
+
+  # ROUND-5 F1 -- THE DEFECT ROUND 4 INTRODUCED, and the reason `create` alone is
+  # the wrong predicate. RETAIN covers TWO different worlds that `create` cannot
+  # tell apart:
+  #   enabled:false + retain -> the firewall NEVER EXISTED     -> loadBalancer
+  #   enabled:true  + retain -> it EXISTS, we stop managing it -> userDefinedRouting
+  # Round 4 read `create` only, so BOTH resolved to loadBalancer. MEASURED on the
+  # shipped commit: intent=retain, egress_count=0, outbound_type=loadBalancer, and
+  # NO precondition fires -- `terraform plan` accepts it. `outbound_type` is
+  # CREATE-TIME, so §9's retain procedure then proposes REPLACING a live private
+  # cluster. Pre-round-4 this quadrant was right and the OTHER one was wrong; the
+  # predicate needs both halves, which is what `local.egress_present` now is.
+  assert {
+    condition     = output.lifecycle_resolved["egress"].intent == "retain"
+    error_message = "precondition for this run: egress must RESOLVE to retain, or this run cannot see the quadrant it exists to test"
+  }
+
+  assert {
+    condition     = length(module.egress) == 0
+    error_message = "retain means we stop managing it: the module must not be instantiated"
+  }
+
+  assert {
+    condition     = local.outbound_type == "userDefinedRouting"
+    error_message = "a RETAINED egress is still standing in Azure and the live cluster still routes through it -- flipping outbound_type to loadBalancer rewrites a CREATE-TIME attribute and proposes replacing the cluster"
+  }
+
+  expect_failures = [check.aks_apiserver_subnet_size, check.egress_retained_without_prior_deployment]
+}
+
+run "hand_authored_UDR_is_ACCEPTED_when_egress_is_retained_and_standing" {
+  command = plan
+
+  variables {
+    input_file = "tests/data/lifecycle-egress-retain-udr-authored.yaml"
+  }
+
+  # THE SAME PREDICATE, IN THE DL-6 PRECONDITION. That guard rejects an author
+  # writing `userDefinedRouting` while egress "is off". If it keeps testing
+  # `egress.create`, it FALSELY REJECTS this config -- egress is retained and
+  # still standing, so UDR is the only correct value. Two places deciding
+  # "does the firewall exist" must decide it the same way; they are now one
+  # local, so they cannot drift.
+  assert {
+    condition     = local.outbound_type == "userDefinedRouting"
+    error_message = "the derived value must be UDR here"
+  }
+
+  expect_failures = [check.aks_apiserver_subnet_size, check.egress_retained_without_prior_deployment]
+}
+
+run "an_EXPLICIT_retain_block_means_standing_however_enabled_is_written" {
+  command = plan
+
+  variables {
+    input_file = "tests/data/lifecycle-egress-retain-enabled-false.yaml"
+  }
+
+  # ROUND-6 F1 -- ROUND 5 FIXED ONE OF THE TWO AUTHORING PATHS. The guide lists
+  # `enabled: false` AND `lifecycle: {create:false, delete:false}` as the same
+  # intent, so an operator retaining a STANDING firewall by writing the sugar got
+  # the round-4 defect byte for byte: MEASURED `egress_present=false`,
+  # `outbound_type=loadBalancer`, no precondition firing, on a CREATE-TIME
+  # attribute -- i.e. a proposed replacement of a live private cluster.
+  #
+  # THE DISCRIMINATOR IS `source`, NOT `enabled`. `enabled: false` on its own
+  # means "I do not want egress"; an EXPLICIT `{create:false, delete:false}`
+  # means "it exists, stop managing it". Raw `enabled` is redundant here and is
+  # no longer read: `intent == "retain"` requires `create == false`, which
+  # `enabled: true` cannot produce, so `enabled:true && retain` already IMPLIES
+  # `source == "level"`.
+  assert {
+    condition     = output.lifecycle_resolved["egress"].intent == "retain" && output.lifecycle_resolved["egress"].source == "level"
+    error_message = "precondition for this run: the explicit block must win and be recorded as the source"
+  }
+
+  assert {
+    condition     = local.outbound_type == "userDefinedRouting"
+    error_message = "an EXPLICIT retain block means the firewall is standing, whatever `enabled` says -- reading `enabled` here proposes replacing a live cluster"
+  }
+
+  expect_failures = [check.aks_apiserver_subnet_size, check.egress_retained_without_prior_deployment]
+}
+
+run "an_EXPLICIT_retain_block_with_enabled_ABSENT_is_also_standing" {
+  command = plan
+
+  variables {
+    input_file = "tests/data/bad-lifecycle-egress-retain-enabled-absent.yaml"
+  }
+
+  # The third form round 6 measured: no `enabled` key at all. `try()` yields null
+  # and the old predicate's coalesce turned that into false -> loadBalancer.
+  assert {
+    condition     = local.outbound_type == "userDefinedRouting"
+    error_message = "omitting `enabled` must not change an explicit retain block's meaning"
+  }
+
+  expect_failures = [check.aks_apiserver_subnet_size, check.egress_retained_without_prior_deployment]
+}
+
+run "the_retain_advisory_is_SILENT_when_no_cluster_is_being_created" {
+  command = plan
+
+  variables {
+    input_file = "tests/data/lifecycle-egress-retain-aks-not-created.yaml"
+  }
+
+  # ROUND-8 F2 — THE `!aks.create` TERM HAD NO FIXTURE THAT COULD SEE IT.
+  # Deleting it from `check "egress_retained_without_prior_deployment"` left the
+  # whole native suite at 175/0: every fixture with an explicit egress retain
+  # block also CREATED the cluster, so the term never decided anything. R-30
+  # requires each newly-added surface to be mutated and PROVEN caught, and a
+  # surviving mutant to be classified before it is recorded — it had been
+  # recorded as neither.
+  #
+  # Here egress carries an explicit retain block (so the other half of the
+  # condition is live) while aks is NOT created. The advisory must stay SILENT:
+  # `outboundType` is a CREATE-TIME attribute, so with no cluster being created
+  # there is nothing whose outbound path could be got wrong, and warning anyway
+  # is the noise that made the fire-on-every-retain version useless.
+  assert {
+    condition     = output.lifecycle_resolved["egress"].intent == "retain" && !output.lifecycle_resolved["aks"].create
+    error_message = "precondition for this run: egress must be RETAINED while aks is NOT created, or this run cannot see the `!aks.create` term at all"
+  }
+
+  # No `expect_failures`: the B-07 subnet advisory is also silent with aks
+  # uncreated, and declaring a check that does not fire is itself an error.
+}

@@ -122,6 +122,45 @@ owns them (named in each row's Deps).
 
 | R-43 | **O-03's `_lifecycle_absent_requirements` gate is now largely REDUNDANT with the re-pointed B-03 dependency preconditions, and the overlap is untracked.** O-03 round 3 re-pointed validation.tf's 48 `.enabled`-gated sites at `lifecycle_resolved[...].create` (closing a real hole: `enabled:false` + `lifecycle.create:true` built a module with NO shape validation). A side effect is that B-03's dependency clauses now read, e.g., `!access.create \|\| aks.create` — semantically the SAME rule as the new gate. **MEASURED:** neutralising `_lifecycle_absent_requirements` and running `a_present_access_cannot_depend_on_a_retained_aks` in ISOLATION still fails, on `validation.tf`'s B-03 clause, not on the new gate. So O-03's claim that the new gate has "3 of 8 edges" independently proven does NOT hold: at least that edge is caught by the older precondition either way. Found by following up the round-3 reviewer's note about possible harness masking — the masking was real, but the cause was redundancy, not skip-after-failure. | O-03 | Determine per edge whether the new gate adds anything over the re-pointed B-03 clauses. Either (a) delete `_lifecycle_absent_requirements` and keep its better error message on the B-03 clauses, or (b) keep it and record exactly which edges it uniquely catches, each proven by neutralising ONLY that gate with the run in isolation. Do not restate a per-edge count until it is re-derived that way. | M | Backlog |
 
+| R-44 | O-03 round 8 (2026-09-29) | O-03 | `tests/enumerate_egress_spellings.py` exists, runs against an initialised workspace, and its printed WRONG count is what every quoted figure is re-derived from. A decision is recorded for how (or whether) it is automated. | S | Backlog |
+
+## Enhancements Required (design changes; NOT defects, NOT audit findings, GATES NOTHING)
+
+Rows here are **deliberate design changes the operator has approved but deferred**.
+They are not bugs to remediate and they are not review findings: each one changes
+the CONFIG CONTRACT, so each belongs to its own Tracker item rather than growing
+an existing one. **Nothing in this section gates O-03, Epic O, or v1.** See
+"can v1 ship without these?" under E-1.
+
+| ID | Raised by | What | Why | Status |
+| --- | --- | --- | --- | --- |
+| E-1 | O-03 rounds 4-7 (2026-09-27) | **Make `aks.outboundType` AUTHORED, not derived** — the operator writes it, and a precondition validates it against the egress intent instead of the code guessing it. | `PRD.md:227` says it is "derived, not authored". That single decision is the root cause of FOUR failed rounds: `outbound_type` is a CREATE-TIME AKS attribute (getting it wrong proposes a cluster REPLACEMENT) and it was being computed by inference from the YAML. Rounds 4/5/6 inferred it from `create`, then raw `enabled`, then `source`; round 7b enumerated 240 configs and measured **22 wrong, 18 silently accepted, one of them `inputs/input.example.yaml`** (reproduced at round 8 by `tests/enumerate_egress_spellings.py`; re-derive from its output, not from this row). Validation matrix: firewall-will-exist + authored UDR -> ok; + authored LB -> reject (built/standing but unused); + nothing -> default UDR. No-firewall + authored LB -> ok; + nothing -> default LB; + authored UDR -> reject (nothing to route through). | Backlog |
+| E-2 | O-03 rounds 4-7 (2026-09-27) | **Add `lifecycle.deployed: true\|false`** (default `false`) — one FACT key stating whether the level's resources exist in Azure right now. Consumed by `egress` today; the key is uniform across levels. | `create`/`delete` say WHAT THE OPERATOR WANTS; nothing says WHAT IS TRUE. `retain` means both "the firewall is standing, stop managing it" (-> `userDefinedRouting`) and "I never wanted one" (-> `loadBalancer`), and **`input.yaml` does not carry the difference**. Every round tried to read the fact off the intent and each was wrong on a spelling the previous round had not tried. With `deployed`, step 1 becomes a lookup, not a guess: present -> exists; decommission -> not; retain+`deployed:true` -> exists; retain+`deployed:false`/absent -> not; conflict -> already rejected (DL-16). REJECTED ALTERNATIVE: a third intent boolean (`retain: true/false`). Two intent keys give four clean states; three give eight with contradictions. `deployed` is a FACT, so it composes instead of conflicting. | Backlog |
+
+**E-1 and E-2 are ONE item of work and must land together** — separately each
+leaves half the ambiguity. Scope, derived from the design: `inputs/schema.cue`
+(one optional boolean in `#Lifecycle`; `outboundType` becomes authored),
+`PRD.md:227` + AC-3 (`PRD.md:382`), `end-user-guide.md` section 9 and its
+lifecycle table, `inputs/*.yaml`, `locals.tf` (`egress_present` becomes the step-1
+table — no `source`, no raw `enabled`, no inference), `validation.tf` (the DL-6
+precondition becomes the step-2 table; the `egress_retained_without_prior_deployment`
+advisory is re-aimed, since it currently fires 40/40 on the SAFE rows and 0/18 on
+the wrong ones), plus fixtures per matrix row. Existing fixtures are unaffected
+because `deployed` defaults `false`.
+
+**CAN v1 SHIP WITHOUT THESE? YES** — measured, not assumed. Working end-user
+journeys: greenfield + loadBalancer (the shipped default); greenfield + firewall
+enabled from the start; retain of any NON-egress level. Turning the firewall on
+later replaces the cluster, but that is BY DESIGN (DL-6, `PRD.md:192`, AC-3) and
+is gated by `execution.confirmDestroy`. **The single broken journey is
+`task retain` on a DEPLOYED egress**: the plan proposes a cluster replacement and
+`scripts/up.sh` (U8: "A REPLACE IS A DESTROY") refuses to apply it without
+`confirmDestroy: true` — so the operator is BLOCKED AND CONFUSED, not damaged.
+**The larger v1 risk is not this predicate**: `task retain` has never run against
+a real azurerm backend (MV-6..MV-9) and four consecutive rounds found a
+state-touching defect in it. Rehearse it on a real subscription before anyone
+runs it in anger.
+
 ## Manual validations (operator checklist — NOT an audit table, and it GATES NOTHING)
 
 **Read this heading literally.** These rows are not Epic-A-I audit findings, not

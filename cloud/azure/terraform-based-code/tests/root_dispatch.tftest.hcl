@@ -1143,7 +1143,7 @@ run "aks_disabled_while_the_other_enabled_levels_are_on" {
   # suite 116/116 green — NO fixture had aks.enabled false at all.
   #
   # access is false in this fixture and that is FORCED by validation.tf's
-  # "access.enabled requires aks.enabled" precondition, so `aks <- access` remains
+  # "creating access requires aks to be created" precondition, so `aks <- access` remains
   # indistinguishable. That is a constraint-forced equivalent mutant, not a gap:
   # the two flags cannot differ in a valid config. Every other key
   # (network/identity/bastion/dnsResolver, all true here) is discriminated, and

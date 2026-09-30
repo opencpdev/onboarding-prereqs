@@ -51,7 +51,22 @@ for arg in "$@"; do
   esac
 done
 
-WORK_ERR="$(mktemp "${TMPDIR:-/tmp}/retain-stderr.XXXXXX")"
+# ROUND-7b F9: `mktemp`'s result was unchecked. Reproduced with
+# TMPDIR=/nonexistent: the script ran on with an EMPTY $WORK_ERR and produced
+# `retain.sh: line 285: : No such file or directory`, `sed: can't read :`, and
+# then the MISLEADING "could not read state, so it is unknown what is managed" —
+# rc 1 with nothing removed, so it failed CLOSED, but it blamed the wrong thing.
+# That signature (rc 1, empty RM_LOG, no gate message) is also the best candidate
+# explanation for the never-explained one-off CASE 1 in tests/test_o03_retain.sh
+# failure: round 7b hit it exactly once in 16384 runs, during
+# disk exhaustion. Fail on the real cause, and say so.
+WORK_ERR="$(mktemp "${TMPDIR:-/tmp}/retain-stderr.XXXXXX" 2>/dev/null)" || WORK_ERR=""
+if [ -z "$WORK_ERR" ] || [ ! -w "$WORK_ERR" ]; then
+  echo "retain: FAILED — could not create a temporary file in \"${TMPDIR:-/tmp}\"." >&2
+  echo "  nothing has been read or removed. check that the directory exists, is" >&2
+  echo "  writable, and that the filesystem is not full, then re-run." >&2
+  exit 1
+fi
 trap 'rm -f "$WORK_ERR"' EXIT
 
 IAC=""
@@ -147,7 +162,21 @@ if [ -z "$JSON" ] || [ "$JSON" = "null" ] || [ -z "$REQ" ] || [ "$REQ" = "null" 
   exit 1
 fi
 
-# REFUSE ON ANY CONFIG THE PLAN WOULD REJECT. `terraform console` evaluates
+# REFUSE ON THE FOUR DL-16 LIFECYCLE GATES -- NOT on "any config the plan would
+# reject", which is what this comment and the operator guide both claimed for two
+# rounds. MEASURED with real Terraform: `terraform plan` on
+# tests/data/bad-cidr-overlap.yaml fails with `Resource precondition failed`,
+# while `retain.sh --dry-run` on the same input passes every gate here and exits
+# 0. There are 39 preconditions in validation.tf; this mirrors the FOUR in the
+# `O-02: DL-16 lifecycle gates` block -- conflict, absent-requirements,
+# unknown-levels and orphan -- because those are the ones about
+# LIFECYCLE INTENT, which is what this script acts on. The rest are shape and
+# coherence rules that a state-forget does not touch.
+# The honest guarantee is: this script will not forget a level out of state on a
+# config whose LIFECYCLE INTENTS are illegal. It is not a substitute for `task
+# plan`, and the guide now says so in those words.
+#
+# `terraform console` evaluates
 # locals only -- it does NOT run `terraform_data.validation` -- so without this
 # the script mutates state for configs `terraform plan` refuses.
 #
@@ -158,26 +187,67 @@ fi
 # reassuring the operator nothing would be planned. They were left with network
 # forgotten AND a config that cannot plan.
 #
-# All three gates are MIRRORED here from the same resolved map AND the same
+# All four gates are MIRRORED here from the same resolved map AND the same
 # dependency graph the preconditions read, so the two cannot disagree about
 # either intent or edges. It is still a mirror of the RULES, not the gate: a NEW
 # KIND of precondition in validation.tf will not appear here automatically.
 # Known coupling, and why the guide states the rationale rather than enumerating
 # gates. What is no longer possible is the edge-set drift that shipped once.
 REFUSALS=""
+# AN ABSENT LEVEL READS "" -- DISTINGUISHABLE FROM "false" -- and that is
+# load-bearing, not laziness. Round 4 changed this to return "false" on the
+# reasoning that validation.tf wraps every read in `try(..., false)`. That is
+# true but does NOT imply one default here, because the four sides of the two
+# gates want DIFFERENT answers for an absent level:
+#
+#   orphan   dep: try(_lifecycle_live_dependents[dep], false) -> absent = NOT live -> no fire
+#   orphan   req: try(resolved[req].delete,            false) -> absent = not deleting -> no fire
+#   absent   dep: try(resolved[dep].create,            false) -> absent = not creating -> no fire
+#   absent   req: !try(resolved[req].create,           false) -> absent = !false = TRUE -> FIRES
+#
+# Three sides must read "no fire" and the fourth must read "fire". A single
+# default cannot express that: returning "false" made the orphan DEP side read
+# an absent level as LIVE and refuse (a false refusal); returning "" alone made
+# the absent-requirements REQ side permit (a false permit). So the default is ""
+# and the REQUIRED test below is `!= "true"`, which fires on absent AND on
+# present-but-false -- exactly what `!try(..., false)` does.
+#
+# Round 4's justification for "false" ("the mirror's fixtures carry 2 keys") was
+# invalidated inside its own commit, which made every fixture carry all 7; the
+# branch was dead in every case and mutating it back left the suite at 28/28.
+#
+# ROUND-7a F4 — THE CORRECTION ABOVE WAS ITSELF UNSUPPORTED, so here is the
+# measured position rather than a third story. BOTH mutants SURVIVE the suite at
+# 31/31: `else ""` -> `else "false"`, and `!= "true"` -> `= "false"`. The round-6
+# comment claimed "CASE 18 in tests/test_o03_retain.sh pins the other side" —
+# it does not; CASE 18 in tests/test_o03_retain.sh pins the UNKNOWN-LEVELS gate
+# (neutralising that gate fails CASE 17 in tests/test_o03_retain.sh,
+# CASE 18 in tests/test_o03_retain.sh and CASE 18b in tests/test_o03_retain.sh
+# -- a separate, real proof).
+#
+# THE HONEST STATUS IS: UNREACHABLE BY CONSTRUCTION, not "tested".
+#   - `lifecycle_resolved[*].create/delete` come from `coalesce(...)`, which
+#     cannot return null, so "PRESENT with a null value" never arrives from a
+#     real `terraform console`.
+#   - an absent level DOES reach these comparisons -- the unknown-levels check is
+#     inside the same `for edge` loop and only APPENDS to $REFUSALS, with no
+#     `continue`, so `q` is still called on that iteration. What it cannot do is
+#     change the OUTCOME: $REFUSALS is already non-empty, so the script refuses
+#     on either default. (Round-8 F7: the previous wording said "cannot reach
+#     these comparisons at all", which was simply wrong about the control flow.
+#     The conclusion held; the stated reason did not. A wrong "unreachable"
+#     claim is worse than a missing test, because it closes the question.)
+# So the default and the `!= "true"` form are both defensive residue. They are
+# KEPT because `!= "true"` is the exact reading of `!try(..., false)` and firing
+# is the safe direction on a malformed payload — not because a test proves them.
+# Recorded this way so the next reader does not mistake defensive code for
+# covered code.
+
 # `//` IS NOT A DEFAULT-IF-MISSING OPERATOR. jq's alternative operator treats
 # BOTH null and **false** as empty, so `.create // empty` returned nothing for
-# every level whose value was `false` -- which is precisely the value this gate
-# tests for. Every comparison silently failed to match. `has()` + `tostring`
-# distinguishes "absent" from "present and false".
-# AN ABSENT LEVEL READS `false`, NOT EMPTY -- because that is what the gate it
-# mirrors does. validation.tf wraps every one of these reads in
-# `try(..., false)`, so a level missing from the map is treated as
-# not-created / not-deleted. Returning "" here made an absent level match
-# NEITHER arm, so the mirror and the gate disagreed on the one input shape the
-# mirror's own fixtures use (they carry 2 keys, not all 7).
+# every level whose value was `false` -- precisely the value these gates test.
 q() { printf '%s' "$JSON" | jq -r --arg k "$1" --arg f "$2" \
-        'if has($k) and (.[$k] | has($f)) and (.[$k][$f] != null) then (.[$k][$f] | tostring) else "false" end' 2>/dev/null; }
+        'if has($k) and (.[$k] | has($f)) and (.[$k][$f] != null) then (.[$k][$f] | tostring) else "" end' 2>/dev/null; }
 
 for c in $(printf '%s' "$JSON" | jq -r 'to_entries[] | select(.value.intent == "conflict") | .key' 2>/dev/null); do
   REFUSALS="${REFUSALS}
@@ -190,13 +260,30 @@ if [ -z "$EDGES" ]; then
   exit 1
 fi
 
+# GATE 2 OF 4 -- UNKNOWN LEVELS, and this one shipped UNMIRRORED. `validation.tf`'s
+# DL-16 block holds FOUR preconditions, not three: conflict, absent-requirements,
+# **unknown-levels** and orphaned-dependents. `terraform console` does NOT run
+# preconditions, so a `requires` naming a level that `lifecycle.tf` does not
+# resolve reaches this script -- and the previous CASE 18 in tests/test_o03_retain.sh
+# asserted it must PROCEED to `state rm`, i.e. pinned fail-OPEN on a config `terraform plan`
+# REJECTS. That is the exact shape this script has now shipped three times, so it
+# fails CLOSED: a graph naming a level the resolver does not know is a corrupt
+# payload, and "I cannot tell" must never mean "go ahead".
 for edge in $EDGES; do
   dep="${edge%%:*}"; req="${edge##*:}"
+  for side in "$dep" "$req"; do
+    if ! printf '%s' "$JSON" | jq -e --arg k "$side" 'has($k)' >/dev/null 2>&1; then
+      REFUSALS="${REFUSALS}
+  - the dependency graph names ${side}, which the resolved intents do not contain (unknown-levels gate)"
+    fi
+  done
   if [ "$(q "$dep" delete)" = "false" ] && [ "$(q "$req" delete)" = "true" ]; then
     REFUSALS="${REFUSALS}
   - ${dep} is live while ${req} is being destroyed (O-02 orphan gate)"
   fi
-  if [ "$(q "$dep" create)" = "true" ] && [ "$(q "$req" create)" = "false" ]; then
+  # `!= "true"`, NOT `= "false"`: mirrors `!try(resolved[req].create, false)`,
+  # which is TRUE both when the level says create:false and when it is ABSENT.
+  if [ "$(q "$dep" create)" = "true" ] && [ "$(q "$req" create)" != "true" ]; then
     REFUSALS="${REFUSALS}
   - ${dep} is being created while ${req} will not be (O-03 absent-requirements gate)"
   fi

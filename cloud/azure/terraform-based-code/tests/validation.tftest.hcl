@@ -46,6 +46,20 @@ run "minimal_plans_clean" {
 }
 
 run "outbound_type_is_loadbalancer_when_egress_disabled" {
+  # ROUND-7b F5 — READ THIS BEFORE "FIXING" A FAILURE HERE. This run asserts
+  # loadBalancer on tests/data/valid.yaml, whose egress is `enabled: false` with
+  # NO lifecycle block. Round 7b's 240-row enumeration classes that row among the
+  # 22 where the derivation is WRONG on the spec's own reading (`enabled: false`
+  # IS the retain intent, PRD AC-3), so this assertion currently PINS the open
+  # defect: a correct fix will make this run FAIL and will look like a regression.
+  # That is exactly the trap validation.tf records from an earlier round ("a
+  # positive control was written that PINNED the contradiction").
+  # It is kept, deliberately, because on GREENFIELD -- no firewall ever deployed,
+  # which is this project's situation -- loadBalancer IS the right answer, and
+  # deleting the run would leave that behaviour unpinned in the meantime.
+  # When E-1/E-2 land (see reviewer-agent-first-synthesis-items-tracker.md),
+  # re-aim this at a fixture that declares no firewall exists, rather than
+  # "correcting" the expectation.
   # R-05 (Epic-A-I-fixes, fixes B-02): local.outbound_type (locals.tf) had
   # ZERO test coverage in either direction — proven via mutation testing in
   # the retrospective audit (invert the ternary, full suite stays green,
@@ -113,7 +127,7 @@ run "bad_podcidr_overlap_fails" {
 }
 
 run "bad_missing_identity_fails" {
-  # violates: identity.enabled requires controlPlaneUami/kubeletUami/roleAssignments (B-03)
+  # violates: creating identity requires controlPlaneUami/kubeletUami/roleAssignments (B-03)
   command = plan
   variables {
     input_file = "tests/data/bad-missing-identity.yaml"
@@ -140,7 +154,7 @@ run "bad_config_missing_location_fails" {
 run "bad_network_missing_vnetname_fails" {
   # R-22 (Epic-A-I-fixes, fixes B-03): network.enabled's required-keys
   # precondition had ZERO negative-test coverage.
-  # violates: network.enabled requires network.vnet.name (B-03).
+  # violates: creating network requires network.vnet.name (B-03).
   command = plan
   variables {
     input_file = "tests/data/bad-network-missing-vnetname.yaml"
@@ -152,7 +166,7 @@ run "bad_egress_missing_firewallname_fails" {
   # R-22 (Epic-A-I-fixes, fixes B-03): egress.enabled's required-keys
   # precondition had ZERO negative-test coverage (every prior fixture left
   # egress.enabled=false, so this precondition never got a chance to fire).
-  # violates: egress.enabled requires firewallName (B-03).
+  # violates: creating egress requires firewallName (B-03).
   command = plan
   variables {
     input_file = "tests/data/bad-egress-missing-firewallname.yaml"
@@ -163,7 +177,7 @@ run "bad_egress_missing_firewallname_fails" {
 run "bad_aks_missing_dnsprefix_fails" {
   # R-22 (Epic-A-I-fixes, fixes B-03): aks.enabled's required-keys
   # precondition had ZERO negative-test coverage.
-  # violates: aks.enabled requires dnsPrefix (B-03).
+  # violates: creating aks requires dnsPrefix (B-03).
   command = plan
   variables {
     input_file = "tests/data/bad-aks-missing-dnsprefix.yaml"
@@ -174,7 +188,7 @@ run "bad_aks_missing_dnsprefix_fails" {
 run "bad_bastion_missing_sku_fails" {
   # R-22 (Epic-A-I-fixes, fixes B-03): bastion.enabled's required-keys
   # precondition had ZERO negative-test coverage.
-  # violates: bastion.enabled requires sku (B-03).
+  # violates: creating bastion requires sku (B-03).
   command = plan
   variables {
     input_file = "tests/data/bad-bastion-missing-sku.yaml"
@@ -201,7 +215,7 @@ run "bad_bastion_sku_not_standard_or_premium_fails" {
 run "bad_access_empty_rbac_fails" {
   # R-22 (Epic-A-I-fixes, fixes B-03): access.enabled's required-keys
   # precondition had ZERO negative-test coverage.
-  # violates: access.enabled requires a non-empty aksRbacRoleAssignments (B-03).
+  # violates: creating access requires a non-empty aksRbacRoleAssignments (B-03).
   command = plan
   variables {
     input_file = "tests/data/bad-access-empty-rbac.yaml"
@@ -274,7 +288,7 @@ run "bad_ca_enabled_without_targetappid_fails" {
 # Each was measured as the SOLE detector of its own run (clause stubbed to
 # `true`, or the gate deleted; 4 for 4). A fifth clause, `!identity.enabled`,
 # was deleted rather than tested: the precondition whose message is
-# "aks.enabled requires network.enabled and identity.enabled" (asserted by
+# "creating aks requires network and identity to be created" (asserted by
 # `bad_aks_without_identity_fails`) already makes
 # `aks.enabled` imply `identity.enabled`, so it could not decide any reachable
 # case — an equivalent mutant under R-30's three-answer rule, not a gap.
@@ -426,7 +440,7 @@ run "bad_dnsresolver_missing_inboundendpointname_fails" {
   # precondition had ZERO negative-test coverage (distinct from R-04's
   # dnsResolver.inboundSubnet CROSS-REFERENCE test — this is the separate
   # "are the required keys present at all" precondition, B-03 not B-06).
-  # violates: dnsResolver.enabled requires inboundEndpointName (B-03).
+  # violates: creating dnsResolver requires inboundEndpointName (B-03).
   command = plan
   variables {
     input_file = "tests/data/bad-dnsresolver-missing-inboundendpointname.yaml"
@@ -455,7 +469,7 @@ run "bad_firewallsubnet_renamed_fails" {
   # parent now also differs from valid.yaml in config.location/resourceGroup
   # (R-29 discriminator), so the diff vs valid.yaml is 3 fields, not 1 — the
   # isolation that matters is vs its OWN parent, which is still single-field.
-  # violates: egress.enabled requires a subnet named exactly "AzureFirewallSubnet"
+  # violates: creating egress requires a subnet named exactly "AzureFirewallSubnet"
   # in network.subnets (B-05, DL-1).
   command = plan
   variables {
@@ -584,7 +598,7 @@ run "bad_dnsresolver_subnet_missing_fails" {
   # cross-reference precondition had ZERO negative-test coverage (it can
   # only fire when dnsResolver.enabled = true, which every prior fixture
   # left false).
-  # violates: dnsResolver.enabled requires dnsResolver.inboundSubnet to
+  # violates: creating dnsResolver requires dnsResolver.inboundSubnet to
   # reference an existing network.subnets entry (B-06, DL-9).
   command = plan
   variables {
@@ -653,7 +667,7 @@ run "bad_sshkey_unreadable_fails" {
 }
 
 run "bad_outboundtype_fails" {
-  # violates: outboundType=userDefinedRouting requires egress.enabled (B-06, DL-6)
+  # violates: outboundType=userDefinedRouting requires egress to be created (B-06, DL-6)
   command = plan
   variables {
     input_file = "tests/data/bad-outboundtype.yaml"
@@ -664,7 +678,7 @@ run "bad_outboundtype_fails" {
 }
 
 run "bad_cross_level_fails" {
-  # violates: aks.enabled requires network.enabled + identity.enabled (B-06, DL-4/DL-5)
+  # violates: creating aks requires network to be created + identity.enabled (B-06, DL-4/DL-5)
   command = plan
   variables {
     input_file = "tests/data/bad-cross-level.yaml"
@@ -681,7 +695,7 @@ run "bad_access_without_aks_fails" {
   # Isolated from valid.yaml by flipping ONLY aks.enabled to false — network/
   # identity/bastion/egress all stay at their valid.yaml defaults, so no
   # other B-06 guard can fire.
-  # violates: access.enabled requires aks.enabled (B-06).
+  # violates: creating access requires aks to be created (B-06).
   command = plan
   variables {
     input_file = "tests/data/bad-access-without-aks.yaml"
@@ -699,7 +713,7 @@ run "bad_egress_without_network_fails" {
   # guards the moment network.enabled = false, contaminating the isolation.
   # Built from all-levels-disabled.yaml (every level already off) with ONLY
   # egress.enabled flipped to true, so egress's guard fires alone.
-  # violates: egress.enabled requires network.enabled (B-06).
+  # violates: creating egress requires network to be created (B-06).
   command = plan
   variables {
     input_file = "tests/data/bad-egress-without-network.yaml"
@@ -718,7 +732,7 @@ run "bad_identity_without_network_fails" {
   # all forced off too (access off because aks off would otherwise trip the
   # unrelated access=>aks guard) — identity.enabled stays the only enabled
   # level left standing against network.enabled = false.
-  # violates: identity.enabled requires network.enabled (B-06, DL-4).
+  # violates: creating identity requires network to be created (B-06, DL-4).
   command = plan
   variables {
     input_file = "tests/data/bad-identity-without-network.yaml"
@@ -741,7 +755,7 @@ run "bad_aks_without_identity_fails" {
   # (irrelevant here since network stays on, but kept off per spec anyway).
   # access.enabled stays true — aks.enabled is still true here, so access=>aks
   # is unaffected.
-  # violates: aks.enabled requires network.enabled and identity.enabled (B-06, DL-4/DL-5).
+  # violates: creating aks requires network and identity to be created (B-06, DL-4/DL-5).
   command = plan
   variables {
     input_file = "tests/data/bad-aks-without-identity.yaml"
@@ -758,7 +772,7 @@ run "bad_bastion_without_network_fails" {
   # forced off (access off because aks off would otherwise trip access=>aks)
   # — bastion.enabled stays the only enabled level left standing against
   # network.enabled = false.
-  # violates: bastion.enabled requires network.enabled (B-06).
+  # violates: creating bastion requires network to be created (B-06).
   command = plan
   variables {
     input_file = "tests/data/bad-bastion-without-network.yaml"

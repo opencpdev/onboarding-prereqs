@@ -87,7 +87,7 @@ identity:
 
 # ---- LEVEL: egress (OPTIONAL; outbound-type is create-time) -----------------
 egress:
-  enabled: false                     # sugar for lifecycle.create:false => RETAIN (does NOT destroy an existing egress)
+  enabled: false                     # sugar for lifecycle.create:false. This does NOT retain: count=0 plans a DESTROY. `task retain` first (guide section 9).
   # To DECOMMISSION an existing egress (actually destroy it), replace `enabled` with:
   # lifecycle: { create: false, delete: true }   # then run `task decommission` (needs approval / confirmDestroy)
   firewallName: opencp-dev-fw

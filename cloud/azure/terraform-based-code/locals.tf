@@ -55,7 +55,72 @@ locals {
   # had not. Proven by
   # run "outbound_type_follows_the_RESOLVED_egress_intent_not_the_raw_enabled_flag"
   # and run "a_bare_enabled_on_EGRESS_no_longer_aborts_the_plan".
-  outbound_type = local.lifecycle_resolved["egress"].create ? "userDefinedRouting" : "loadBalancer"
+  # DOES THE FIREWALL EXIST AFTER THIS APPLY? Read by two places — this file's
+  # `outbound_type` and validation.tf's DL-6 precondition — and every time those
+  # two disagreed, one of them was wrong.
+  #
+  # "ONE PREDICATE" WOULD BE FALSE AND THIS COMMENT USED TO SAY IT (round-7b
+  # F11). THREE expressions decide "is egress in play", for three different
+  # questions, and they are SUPPOSED to differ:
+  #   main.tf        `create`                  -> do WE build the module?
+  #   here           `create || retained-std`  -> will a firewall EXIST?
+  #   validation.tf  `create || delete`        -> is the aks->egress dependency
+  #                                               edge live for the gates?
+  # What must not happen is the same question answered twice. This local is the
+  # single answer to the second one.
+  #
+  # THE DISCRIMINATOR IS `source`, NOT `enabled`, and that took three rounds:
+  #   `create` alone (round 4)  -> a RETAINED, still-standing firewall read as
+  #      absent, so outbound_type flipped to loadBalancer. That attribute is
+  #      CREATE-TIME, so the documented retain procedure proposed REPLACING a
+  #      live private cluster.
+  #   raw `enabled` (round 5)   -> fixed only the `enabled: true` spelling.
+  #      MEASURED at round 6: `enabled: false` and an OMITTED `enabled`, both
+  #      with an explicit `{create:false, delete:false}`, still gave
+  #      loadBalancer -- and end-user-guide.md offers those as the SAME intent.
+  #
+  # The two things being told apart are authoring intents, not booleans:
+  #   `enabled: false` ALONE            -> "I do not want egress"  -> loadBalancer
+  #   EXPLICIT {create:false,delete:false} -> "it exists, stop managing it" -> UDR
+  # `source` records exactly which rule supplied `create`, so it separates them;
+  # `enabled` cannot, because both spellings can carry either intent.
+  #
+  # RAW `enabled` IS REDUNDANT HERE, derived rather than assumed: `intent ==
+  # "retain"` requires `create == false`, which `enabled: true` cannot produce --
+  # so `enabled:true && retain` already IMPLIES `source == "level"`. Dropping the
+  # read also removes the `coalesce(try(...))` whose stated justification round 6
+  # measured as FALSE (`true && null` yields false on this engine; it does not
+  # abort), so there is no longer a construct there to justify.
+  #
+  # THE `intent == "retain"` TERM IS AN EQUIVALENT MUTANT TODAY, and that rests
+  # on ANOTHER FILE (round-7a F6). Replacing it with `!create` — so a
+  # decommissioning egress also read as "standing" — leaves the whole suite at
+  # 175/0. It is not a coverage gap: validation.tf's `_lifecycle_requires` adds
+  # the `aks -> egress` edge on `create || delete`, so a decommissioned egress
+  # under a created cluster is rejected by the absent-requirements gate before
+  # this local can matter. That edge condition has been rewritten three times.
+  # If it ever stops covering the decommission case, this term becomes
+  # load-bearing with no test behind it — hence the cross-reference rather than
+  # a silent "proven" claim.
+  #
+  # RESIDUAL AMBIGUITY, STATED NOT HIDDEN: an explicit retain block on a level
+  # that was NEVER deployed also reads as standing. Config alone cannot tell that
+  # from a real retain. It is the safer direction -- the unsafe one replaces a
+  # live cluster -- and `check "egress_retained_without_prior_deployment"` warns.
+  #
+  # Proven by run "outbound_type_stays_UDR_when_egress_is_RETAINED_and_still_standing",
+  # run "an_EXPLICIT_retain_block_means_standing_however_enabled_is_written",
+  # run "an_EXPLICIT_retain_block_with_enabled_ABSENT_is_also_standing",
+  # run "outbound_type_follows_the_RESOLVED_egress_intent_not_the_raw_enabled_flag",
+  # run "outbound_type_is_loadbalancer_when_egress_disabled" and
+  # run "outbound_type_is_userdefinedrouting_when_egress_enabled".
+  egress_present = (
+    local.lifecycle_resolved["egress"].create
+    || (local.lifecycle_resolved["egress"].intent == "retain"
+    && local.lifecycle_resolved["egress"].source == "level")
+  )
+
+  outbound_type = local.egress_present ? "userDefinedRouting" : "loadBalancer"
 
   # subnet name -> CIDR, keyed off network.subnets[]. Feeds the CIDR-overlap
   # validation (B-04) and any module that needs a subnet's prefix by name

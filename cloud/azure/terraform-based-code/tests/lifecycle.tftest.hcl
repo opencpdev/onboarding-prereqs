@@ -397,6 +397,9 @@ run "a_flow_style_level_lifecycle_is_read_and_reported_as_conflict" {
 }
 
 run "null_valued_lifecycle_keys_fall_through_instead_of_being_read_as_authored" {
+  # ROUND-7b F3: this fixture gives egress an EXPLICIT `lifecycle` block whose
+  # keys are null. That is a deliberate retain as far as an operator reading the
+  # file is concerned, so the re-aimed advisory correctly fires and is declared.
   command = plan
 
   variables {
@@ -464,7 +467,7 @@ run "null_valued_lifecycle_keys_fall_through_instead_of_being_read_as_authored" 
     error_message = "a NULL defaults.lifecycle.create must fall back to the built-in true, not abort the plan"
   }
 
-  expect_failures = [check.aks_apiserver_subnet_size]
+  expect_failures = [check.aks_apiserver_subnet_size, check.egress_retained_without_prior_deployment]
 }
 
 run "a_defaults_section_without_a_lifecycle_key_still_resolves_from_the_builtin_fallbacks" {

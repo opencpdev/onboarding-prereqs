@@ -95,7 +95,7 @@ identity:
 
 # ---- LEVEL: egress (OPTIONAL; outbound-type is create-time) -----------------
 egress:
-  enabled: false                     # sugar for lifecycle.create:false => RETAIN (does NOT destroy an existing egress)
+  enabled: false                     # sugar for lifecycle.create:false. This does NOT retain: count=0 plans a DESTROY. `task retain` first (guide section 9).
   # To DECOMMISSION an existing egress (actually destroy it), replace `enabled` with:
   # lifecycle: { create: false, delete: true }   # then run `task decommission` (needs approval / confirmDestroy)
   firewallName: opencp-dev-fw
@@ -148,7 +148,16 @@ aks:
     azureMonitorMetrics: true        # managed Prometheus also needs an Azure Monitor Workspace (PRD §16)
     logAnalyticsWorkspaceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.OperationalInsights/workspaces/opencp-dev-law
     # ^ I-09: existing workspace, referenced not created (PRD §16)
-  outboundType: loadBalancer         # DERIVED — leave as loadBalancer; locals force userDefinedRouting when egress.enabled=true. Do NOT hand-set UDR with egress disabled (validation rejects it).
+  # DERIVED — leave as loadBalancer. The root derives userDefinedRouting when the
+  # egress firewall will EXIST: it is being created, or it is retained AND the code
+  # can tell it is still standing (`local.egress_present`).
+  # KNOWN LIMITATION, not a statement of correct behaviour: nothing in input.yaml
+  # records what is DEPLOYED in Azure, so "still standing" is INFERRED, and the
+  # inference is wrong for some retain spellings (measured: 22 of 240 configurations).
+  # outboundType is CREATE-TIME, so a wrong value proposes REPLACING the cluster --
+  # `task up` refuses without execution.confirmDestroy. Tracked as E-1/E-2.
+  # Greenfield with no firewall is unaffected.
+  outboundType: loadBalancer
 
 # ---- LEVEL: bastion (independent; any time after network) -------------------
 bastion:

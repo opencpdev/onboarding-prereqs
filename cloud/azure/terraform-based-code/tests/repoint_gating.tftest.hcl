@@ -118,6 +118,6 @@ run "remote_dns_shape_precondition_gates_on_RESOLVED_create_not_raw_enabled" {
 
   # `remote_dns` resolves create:true (explicit block beats `enabled:false`) with its
   # required keys blanked. The purpose-built precondition must fire. Revert this
-  # level's predicates to `try(local.dnsresolver.enabled, false)` and it goes silent.
+  # level's predicates to `try(local.dns_resolver.enabled, false)` and it goes silent.
   expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
 }

@@ -349,6 +349,29 @@ DL-16 gives each level three intents. Two are automatic; **one is not**.
 | `lifecycle: {create: false, delete: true}` | **decommission** | destroyed by `task up` (a dedicated task for this is NOT YET implemented — Tracker O-06) |
 | `enabled: false`, or `lifecycle: {create: false, delete: false}` | **retain** | **two steps — see below** |
 
+> **KNOWN LIMITATION for `egress` only — read this before retaining a firewall.**
+> For every other level the two spellings above mean the same thing. For
+> `egress` they currently do **not**, because the cluster's `outboundType` is
+> derived from whether a firewall exists — and **nothing in `input.yaml` records
+> what is actually deployed in Azure**. Today the code infers it, and the
+> inference is wrong for some spellings: measured over 240 configurations, 22
+> derive `loadBalancer` for a firewall that is still standing. `outboundType` is
+> **create-time**, so the next plan proposes **replacing the cluster**.
+> `task up` refuses to apply that without `execution.confirmDestroy: true`, so
+> you get blocked rather than damaged — but you get blocked.
+> **It gets the OTHER direction wrong too, and more loudly.** If you write
+> `lifecycle: {create: false, delete: false}` for an egress you never deployed,
+> the code reads that as "it is standing" and derives `userDefinedRouting` — a
+> cluster told to route through a firewall and a route table that do not exist.
+> Azure rejects that at apply, so it fails immediately and destroys nothing; the
+> advisory also fires. Noisy, not dangerous — the opposite of the case above.
+> **Until E-1/E-2 land: for `egress`, write `enabled: false` with NO lifecycle
+> block when you never wanted a firewall, and check the plan before applying
+> whenever you are retaining one that really exists.** The fix is tracked as **E-1/E-2** in
+> `reviewer-agent-first-synthesis-items-tracker.md`: `outboundType` becomes
+> something you write, and a `lifecycle.deployed` key records what exists, so
+> nothing is inferred. Greenfield users with no firewall are unaffected.
+
 **Retain is NOT automatic, and getting the order wrong destroys what you meant
 to keep.** Setting `enabled: false` gives the module `count = 0`, and `count = 0`
 plans a **destroy**. Retention comes from removing the level from Terraform's
@@ -382,12 +405,22 @@ them. While the level keeps `create: false` nothing is planned for it. If you
 later set `create: true`, Terraform will try to **create** them again and
 collide with what exists — `terraform import` them first.
 
-**`task retain` refuses to touch state on any config `terraform plan` would
-reject.** It mirrors all three lifecycle gates — a DL-16 conflict (`create` and
+**`task retain` refuses to touch state when the LIFECYCLE INTENTS are illegal.**
+It mirrors the **four** DL-16 lifecycle gates — a conflict (`create` and
 `delete` both true), a live level left orphaned because something it needs is
-being destroyed, and a level being created whose requirement will not exist — walking the same dependency graph the
-preconditions walk. If it refuses, fix the config and re-run; nothing has been
-removed.
+being destroyed, a level being created whose requirement will not exist, and a
+dependency graph naming a level the resolver does not know (`unknown-levels`,
+which fails closed on a corrupt payload) — walking the same dependency graph the
+preconditions walk. If it refuses, fix the config
+and re-run; nothing has been removed.
+
+**It is NOT a substitute for `task plan`.** Those four are the *lifecycle*
+rules. Your configuration has many other validation rules — subnet sizes, CIDR
+overlaps, required fields — and `task retain` does not check any of them. A
+config that `task plan` rejects for one of those reasons will still pass
+`task retain`. Run `task validate` and `task plan` too: `retain` answers only
+"is it safe to stop managing these levels", never "is this configuration
+correct".
 
 > **Retain shipped at O-03** and is documented in §9 above. It used to be listed
 > below as unbuilt; it is a TWO-STEP (`task retain`, then plan), not an

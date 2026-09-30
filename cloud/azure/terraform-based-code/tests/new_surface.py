@@ -31,6 +31,17 @@ import sys
 # Each pattern matches an ADDED line that introduces something falsifiable.
 SURFACE = [
     (
+        # ROUND-7b F10: a new ROOT LOCAL was not surface, so `local.egress_present`
+        # -- the single expression FOUR review rounds were about -- never once
+        # appeared on the R-30 mutation list this tool exists to produce. A local
+        # that feeds a create-time attribute is exactly the kind of thing that
+        # must be mutated and proven caught.
+        "root local",
+        re.compile(r"^\+\s{2}([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$"),
+        "ROOT_LOCALS",
+        "hardcode it to each branch's value, and to a constant; a local feeding a create-time attribute must be caught in BOTH directions",
+    ),
+    (
         "root passthrough",
         re.compile(r"^\+\s{2}([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$"),
         "ROOT_MAIN",
@@ -112,6 +123,15 @@ def _matches(hint, path):
     """Precise file matching. `main.tf` alone would match modules/*/main.tf too,
     mislabelling a module's own resource attributes as root passthroughs — the
     kind of imprecision this tool exists to eliminate."""
+    if hint == "ROOT_LOCALS":
+        # ROUND-8 F1: this matched ONLY locals.tf, which left 16 root locals
+        # invisible — 5 in lifecycle.tf (including `lifecycle_resolved`), 6 in
+        # validation.tf (including `_lifecycle_requires`) and 5 in naming.tf.
+        # Those first two are precisely the locals O-01/O-02/O-03 spent four
+        # rounds on, so the finding's own rationale ("a local feeding a
+        # create-time attribute must be mutated") applied to them verbatim while
+        # they never reached the list. Any root .tf now qualifies.
+        return path.endswith(".tf") and "/modules/" not in path
     if hint == "ROOT_MAIN":
         return path.endswith("/main.tf") and "/modules/" not in path
     if hint == "MODULE_MAIN":

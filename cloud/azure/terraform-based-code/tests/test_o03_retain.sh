@@ -16,9 +16,9 @@
 # having selected the WRONG level passes an rc-only check, which is the failure
 # mode these cases exist to catch.
 #
-# CASES: 1-16
+# CASES: 1-19
 #
-# COUNTS, DERIVED: 16 numbered cases, 28 assertions. They differ because
+# COUNTS, DERIVED: 19 numbered cases, 34 assertions. They differ because
 # several cases carry sub-assertions (3b, 4b, 5b, 7b/7c/7d, 12b, 13b, 14b,
 # 14c/14d/14e) that are counted but not separately numbered.
 # THIS HEADER HAS NOW BEEN WRONG TWICE UNDER A "DERIVED" HEADING: it said
@@ -152,13 +152,26 @@ R_NESTED="$(mk "{\"bastion\":{\"create\":false,\"delete\":false,\"detail\":{\"sc
 R_ORPHAN="$(mk "{\"aks\":{\"create\":true,\"delete\":false,\"intent\":\"present\",\"source\":\"enabled\"},\"network\":{\"create\":false,\"delete\":true,\"intent\":\"decommission\",\"source\":\"level\"}}")"
 # O-03 ABSENT-REQUIREMENT: a level being created whose requirement is not
 R_ABSENT="$(mk "{\"aks\":{\"create\":true,\"delete\":false,\"intent\":\"present\",\"source\":\"enabled\"},\"network\":{\"create\":false,\"delete\":false,\"intent\":\"retain\",\"source\":\"level\"}}")"
-# ROUND-4 F1 -- THE CONDITIONAL DL-6 EDGE, the one the hardcoded list omitted.
-# A live cluster with egress RETAINED. `terraform plan` rejects this; the old
-# mirror printed "forgetting module.egress[0]" and exited 0.
-R_COND_EGRESS="$(mk "{\"aks\":{\"create\":true,\"delete\":false,\"intent\":\"present\",\"source\":\"enabled\"},\"egress\":{\"create\":false,\"delete\":false,\"intent\":\"retain\",\"source\":\"level\"},\"network\":{\"create\":true,\"delete\":false,\"intent\":\"present\",\"source\":\"enabled\"}}" "$REQ_EGRESS")"
-# ...and the SAME intents with the conditional edge ABSENT, which is a legal
-# retain and must SUCCEED. Without this pair the refusal above could be produced
-# by a mirror that simply refuses every retained egress.
+# ROUND-5 F3 -- THESE TWO FIXTURES WERE REBUILT BECAUSE THE ROUND-4 PAIR WAS
+# UNREACHABLE. It fed egress `{create:false, delete:false}` (retain) TOGETHER
+# WITH a graph containing `aks -> egress`. The edge is DERIVED as
+# `egress.create || egress.delete`, so retain cannot produce it: the intents and
+# the graph contradicted each other and Terraform can never emit that pair. The
+# case that "proved" the fix tested a state that does not exist.
+# The round-4 narrative was wrong too: it said `terraform plan` REJECTS a
+# retained egress under a live cluster. It did BEFORE the round-4 edge change
+# (the edge then keyed on raw `enabled`), and the rejection was a FALSE POSITIVE
+# -- a retained, still-standing firewall under a live cluster is legal. After
+# the change nothing fires, which is correct.
+#
+# THE REACHABLE SCENARIO the conditional edge actually guards: egress being
+# DECOMMISSIONED under a live cluster, with some OTHER level retained so the
+# script has something it would otherwise forget. Here `delete:true` puts the
+# edge in the graph legitimately.
+R_COND_EGRESS="$(mk "{\"aks\":{\"create\":true,\"delete\":false,\"intent\":\"present\",\"source\":\"enabled\"},\"egress\":{\"create\":false,\"delete\":true,\"intent\":\"decommission\",\"source\":\"level\"},\"bastion\":{\"create\":false,\"delete\":false,\"intent\":\"retain\",\"source\":\"level\"},\"network\":{\"create\":true,\"delete\":false,\"intent\":\"present\",\"source\":\"enabled\"}}" "$REQ_EGRESS")"
+# ...and the legal counterpart: egress RETAINED, graph correctly WITHOUT the
+# edge. Consistent, reachable, and must SUCCEED -- otherwise the refusal above
+# could come from a mirror that simply refuses whenever egress appears.
 R_COND_EGRESS_OK="$(mk "{\"aks\":{\"create\":true,\"delete\":false,\"intent\":\"present\",\"source\":\"enabled\"},\"egress\":{\"create\":false,\"delete\":false,\"intent\":\"retain\",\"source\":\"level\"},\"network\":{\"create\":true,\"delete\":false,\"intent\":\"present\",\"source\":\"enabled\"}}")"
 
 
@@ -268,23 +281,29 @@ check "CASE 14b: and network was NOT forgotten" "$(wc -l < "$RM_LOG" | tr -d ' '
 EXTRA="" OUT="$( ( cd "$WORK/cwd" && env STATE_FAIL=1 STATE_ERRTEXT="" STATE_LIST="" RESOLVED="$R_RETAIN_BASTION" bash "$ROOT/scripts/retain.sh" 2>&1 ); echo "rc=$?" )"
 case "$OUT" in *rc=1*) ok "CASE 15: a silent state-read failure is CANNOT-TELL, rc 1";; *) bad "CASE 15: empty-stderr failure still exits 0 (got: $(printf '%s' "$OUT" | tr '\n' '|' | cut -c1-120))";; esac
 
-# CASE 14c — THE CONDITIONAL DL-6 EDGE (round-4 F1). The mirror used to carry a
-# hardcoded list of SEVEN edges and the `aks -> egress` edge is the EIGHTH, added
-# only when egress is being created or destroyed. With egress RETAINED under a
-# live cluster -- a config `terraform plan` REJECTS -- the script announced
-# "forgetting module.egress[0]", wrote it to the rm log and exited 0. The edge
-# set now comes from `local._lifecycle_requires` itself, so the list cannot be
-# short again.
-EXTRA="" OUT="$(run_retain STATE_LIST="module.egress[0].x" RESOLVED="$R_COND_EGRESS")"
-case "$OUT" in *"absent-requirements gate"*) ok "CASE 14c: the CONDITIONAL aks->egress edge is refused too";; *) bad "CASE 14c: conditional edge not mirrored (got: $(printf '%s' "$OUT" | tr '\n' '|' | cut -c1-160))";; esac
-check "CASE 14d: and egress was NOT forgotten" "$(wc -l < "$RM_LOG" | tr -d ' ')" "0"
+# CASE 14c — THE CONDITIONAL DL-6 EDGE, on the REACHABLE scenario (round-5 F3
+# rebuilt this; see the fixture comments for why the round-4 version tested a
+# state Terraform cannot emit). egress is being DECOMMISSIONED under a live
+# cluster while `bastion` is retained. The `aks -> egress` edge is in the graph
+# because `delete:true` puts it there. The mirror used to carry a hardcoded list
+# of SEVEN edges, missing this eighth one; with the short list the script does
+# not see the orphan and goes on to forget `module.bastion[0]`. The edge set now
+# comes from `local._lifecycle_requires` itself, so the list cannot be short.
+EXTRA="" OUT="$(run_retain STATE_LIST="module.bastion[0].x module.egress[0].x" RESOLVED="$R_COND_EGRESS")"
+# ROUND-6 F7: the pattern was widened to `orphan|absent-requirements` when this
+# case was rebuilt, and BOTH fire on this payload -- so a mirror implementing
+# only one of them would have passed. Pinned back to the ORPHAN gate, which is
+# the one the conditional `aks -> egress` edge exists to feed: aks is live while
+# egress is being destroyed.
+case "$OUT" in *"orphan gate"*) ok "CASE 14c: the CONDITIONAL aks->egress edge feeds the orphan gate";; *) bad "CASE 14c: conditional edge not mirrored (got: $(printf '%s' "$OUT" | tr '\n' '|' | cut -c1-160))";; esac
+check "CASE 14d: and NOTHING was forgotten" "$(wc -l < "$RM_LOG" | tr -d ' ')" "0"
 
 # CASE 14e — THE OTHER HALF OF THE PAIR, and the reason 14c proves anything.
-# IDENTICAL intents, but the graph does NOT carry the conditional edge. This is
-# an ordinary legal retain and must SUCCEED. Without this, a mirror that simply
-# refused every retained egress would pass 14c and be wrong.
+# egress RETAINED with the graph correctly lacking the edge: consistent,
+# reachable, and an ordinary legal retain that must SUCCEED. Without this, a
+# mirror that simply refused whenever egress appeared would pass 14c and be wrong.
 EXTRA="" OUT="$(run_retain STATE_LIST="module.egress[0].x" RESOLVED="$R_COND_EGRESS_OK")"
-check "CASE 14e: the same intents WITHOUT the edge are a legal retain" "$(cat "$RM_LOG" | tr '\n' ' ' | sed 's/ $//')" "module.egress[0]"
+check "CASE 14e: a retained egress with no edge is a legal retain" "$(cat "$RM_LOG" | tr '\n' ' ' | sed 's/ $//')" "module.egress[0]"
 
 # CASE 16 — THE BARE-JSON FALLBACK. Every other case now feeds a JSON string
 # literal, as real `terraform console` does, so the `fromjson` unwrap is
@@ -293,6 +312,44 @@ check "CASE 14e: the same intents WITHOUT the edge are a legal retain" "$(cat "$
 # round 4 and so was never a deliberate test of anything.
 EXTRA="" OUT="$(run_retain STATE_LIST="module.bastion[0].x" RESOLVED="$(printf '{"resolved":%s,"requires":%s}' "$(jq -cn --argjson b "$BASE7" --argjson o '{"bastion":{"create":false,"delete":false,"intent":"retain","source":"level"}}' '$b + $o')" "$REQ_BASE")")"
 check "CASE 16: a bare-JSON payload still works (fromjson fallback)" "$(cat "$RM_LOG" | tr '\n' ' ' | sed 's/ $//')" "module.bastion[0]"
+
+# CASE 17 — AN ABSENT *REQUIRED* LEVEL MUST BE REFUSED. It is the UNKNOWN-LEVELS
+# gate that catches it (round-7a F11: this header said absent-requirements while
+# the assertion two lines down pinned unknown-levels).
+# Built with a RAW payload (not `mk`) so the level is
+# genuinely missing rather than filled in by the 7-level baseline -- which is
+# exactly why round 4's change to this branch was untestable: the same commit
+# made every fixture complete, so the branch was dead and mutating it changed
+# nothing.
+R_PARTIAL_REQ_ABSENT="$(jq -n --arg s '{"resolved":{"aks":{"create":true,"delete":false,"intent":"present","source":"enabled"},"bastion":{"create":false,"delete":false,"intent":"retain","source":"level"}},"requires":{"aks":["network","identity"],"bastion":["network"]}}' '$s')"
+EXTRA="" OUT="$(run_retain STATE_LIST="module.bastion[0].x" RESOLVED="$R_PARTIAL_REQ_ABSENT")"
+case "$OUT" in *"unknown-levels gate"*) ok "CASE 17: a required level ABSENT from the resolved intents is refused";; *) bad "CASE 17: absent required level did not fire (got: $(printf '%s' "$OUT" | tr '\n' '|' | cut -c1-160))";; esac
+
+# CASE 18 — INVERTED BY ROUND-6 F2. It used to assert that an absent DEPENDENT
+# must NOT refuse, and so PINNED FAIL-OPEN: the script went on to `state rm` on a
+# payload whose graph names a level the resolver does not contain -- which
+# `validation.tf`'s unknown-levels precondition REJECTS at plan time. Reasoning
+# from "validation.tf reads `try(..., false)` so an absent dependent is not live"
+# was true about the ORPHAN rule in isolation and wrong about the config as a
+# whole, because a different precondition rejects it first. Mirroring one gate
+# faithfully is not the same as mirroring the gate SET.
+# `network` is being destroyed and the only level that requires it is absent.
+R_PARTIAL_DEP_ABSENT="$(jq -n --arg s '{"resolved":{"network":{"create":false,"delete":true,"intent":"decommission","source":"level"},"egress":{"create":false,"delete":false,"intent":"retain","source":"level"}},"requires":{"bastion":["network"]}}' '$s')"
+EXTRA="" OUT="$(run_retain STATE_LIST="module.egress[0].x" RESOLVED="$R_PARTIAL_DEP_ABSENT")"
+case "$OUT" in *"unknown-levels gate"*) ok "CASE 18: a graph naming an unresolved level is refused, not acted on";; *) bad "CASE 18: corrupt graph was not refused (got: $(printf '%s' "$OUT" | tr '\n' '|' | cut -c1-160))";; esac
+check "CASE 18b: and nothing was removed from state" "$(wc -l < "$RM_LOG" | tr -d ' ')" "0"
+
+# CASE 19 — AN UNUSABLE TMPDIR FAILS ON ITS REAL CAUSE (round-7b F9). `mktemp`'s
+# result was unchecked, so the script ran on with an empty path and blamed the
+# STATE READ ("could not read state, so it is unknown what is managed") for a
+# temp-file problem. It failed closed, which is why it was only [low] -- but a
+# guard that fails for a reason it cannot name sends the operator to the wrong
+# place, and this exact signature is the leading candidate for the one-off CASE 1
+# anomaly this file records.
+EXTRA="" OUT="$( ( cd "$WORK/cwd" && env TMPDIR=/nonexistent STATE_LIST="module.bastion[0].x" RESOLVED="$R_RETAIN_BASTION" bash "$ROOT/scripts/retain.sh" --dry-run 2>&1 ); echo "rc=$?" )"
+case "$OUT" in *"could not create a temporary file"*) ok "CASE 19: an unusable TMPDIR names the temp file, not the state";; *) bad "CASE 19: wrong cause reported (got: $(printf '%s' "$OUT" | tr '\n' '|' | cut -c1-160))";; esac
+case "$OUT" in *rc=1*) ok "CASE 19b: and it exits 1";; *) bad "CASE 19b: expected rc 1 (got: $(printf '%s' "$OUT" | tr '\n' '|' | cut -c1-80))";; esac
+check "CASE 19c: and nothing was removed from state" "$(wc -l < "$RM_LOG" | tr -d ' ')" "0"
 
 echo "test_o03_retain: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

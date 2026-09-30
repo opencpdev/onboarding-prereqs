@@ -112,7 +112,7 @@ variable "dns_service_ip" {
 }
 
 variable "outbound_type" {
-  description = "DERIVED from egress.enabled (B-02/local.outbound_type), not authored — I-11 wires the cross-module value."
+  description = "DERIVED from local.egress_present (B-02/local.outbound_type), not authored — I-11 wires the cross-module value."
   type        = string
 }
 

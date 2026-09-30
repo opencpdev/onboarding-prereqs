@@ -202,7 +202,7 @@ resource "terraform_data" "validation" {
         length(try(local.network.vnet.addressPrefixes, [])) > 0 &&
         length(try(local.network.subnets, [])) > 0
       )
-      error_message = "network.enabled requires network.vnet.name, a non-empty network.vnet.addressPrefixes, and a non-empty network.subnets."
+      error_message = "creating network requires network.vnet.name, a non-empty network.vnet.addressPrefixes, and a non-empty network.subnets. A level is CREATED when `enabled: true`, or when `lifecycle.create: true`, which WINS over `enabled` (DL-16)."
     }
 
     # ---- identity -------------------------------------------------------------
@@ -212,7 +212,7 @@ resource "terraform_data" "validation" {
         can(local.identity.kubeletUami) &&
         length(try(local.identity.roleAssignments, [])) > 0
       )
-      error_message = "identity.enabled requires controlPlaneUami, kubeletUami, and a non-empty roleAssignments list."
+      error_message = "creating identity requires controlPlaneUami, kubeletUami, and a non-empty roleAssignments list. A level is CREATED when `enabled: true`, or when `lifecycle.create: true`, which WINS over `enabled` (DL-16)."
     }
 
     # ---- identity: the R-5 GRANT ITSELF (N-04) -------------------------------
@@ -263,7 +263,7 @@ resource "terraform_data" "validation" {
       # review finding it untested. Deleting it left the suite 128/0 green, and
       # the R-30 three-answer rule says to classify before recording: it is an
       # EQUIVALENT MUTANT, not a coverage gap. The precondition whose message is
-      # "aks.enabled requires network.enabled and identity.enabled" — cited by
+      # "creating aks requires network and identity to be created" — cited by
       # that message and by its run `bad_aks_without_identity_fails` rather than
       # by a line number, because the line number I first used pointed at the
       # WRONG precondition (prose in the R-24 block, not the rule) and this is
@@ -292,7 +292,7 @@ resource "terraform_data" "validation" {
         can(local.egress.routeTable) &&
         length(try(local.egress.associateSubnets, [])) > 0
       )
-      error_message = "egress.enabled requires firewallName, firewallPublicIp, routeTable, and a non-empty associateSubnets list."
+      error_message = "creating egress requires firewallName, firewallPublicIp, routeTable, and a non-empty associateSubnets list. A level is CREATED when `enabled: true`, or when `lifecycle.create: true`, which WINS over `enabled` (DL-16)."
     }
 
     # ---- aks --------------------------------------------------------------------
@@ -308,7 +308,7 @@ resource "terraform_data" "validation" {
         can(local.aks.dnsServiceIp) &&
         can(local.aks.nodeVmSize)
       )
-      error_message = "aks.enabled requires name, dnsPrefix, kubernetesVersion, nodeSubnet, apiServerSubnet (\"\" allowed), podCidr, serviceCidr, dnsServiceIp, and nodeVmSize."
+      error_message = "creating aks requires name, dnsPrefix, kubernetesVersion, nodeSubnet, apiServerSubnet (\"\" allowed), podCidr, serviceCidr, dnsServiceIp, and nodeVmSize. A level is CREATED when `enabled: true`, or when `lifecycle.create: true`, which WINS over `enabled` (DL-16)."
     }
 
     # ---- bastion ------------------------------------------------------------------
@@ -318,7 +318,7 @@ resource "terraform_data" "validation" {
         can(local.bastion.publicIp) &&
         can(local.bastion.sku)
       )
-      error_message = "bastion.enabled requires name, publicIp, and sku."
+      error_message = "creating bastion requires name, publicIp, and sku. A level is CREATED when `enabled: true`, or when `lifecycle.create: true`, which WINS over `enabled` (DL-16)."
     }
 
     # J-03 (adversarial-review finding 2): converting PRD §8.5's literal
@@ -358,7 +358,7 @@ resource "terraform_data" "validation" {
     # ---- access -------------------------------------------------------------------
     precondition {
       condition     = !local.lifecycle_resolved["access"].create || length(try(local.access.aksRbacRoleAssignments, null) != null ? local.access.aksRbacRoleAssignments : []) > 0
-      error_message = "access.enabled requires a non-empty aksRbacRoleAssignments list."
+      error_message = "creating access requires a non-empty aksRbacRoleAssignments list. A level is CREATED when `enabled: true`, or when `lifecycle.create: true`, which WINS over `enabled` (DL-16)."
     }
 
     # ---- dnsResolver (optional) ------------------------------------------------------
@@ -368,7 +368,7 @@ resource "terraform_data" "validation" {
         can(local.dns_resolver.inboundEndpointName) &&
         can(local.dns_resolver.inboundSubnet)
       )
-      error_message = "dnsResolver.enabled requires name, inboundEndpointName, and inboundSubnet."
+      error_message = "creating dnsResolver requires name, inboundEndpointName, and inboundSubnet. A level is CREATED when `enabled: true`, or when `lifecycle.create: true`, which WINS over `enabled` (DL-16)."
     }
 
     # =========================================================================
@@ -454,12 +454,12 @@ resource "terraform_data" "validation" {
     # =========================================================================
     precondition {
       condition     = !local.lifecycle_resolved["egress"].create || contains([for s in try(local.network.subnets, []) : s.name], "AzureFirewallSubnet")
-      error_message = "egress.enabled requires a subnet named exactly \"AzureFirewallSubnet\" in network.subnets — this reserved name must not be renamed (DL-1)."
+      error_message = "creating egress requires a subnet named exactly \"AzureFirewallSubnet\" in network.subnets — this reserved name must not be renamed (DL-1)."
     }
 
     precondition {
       condition     = !local.lifecycle_resolved["bastion"].create || contains([for s in try(local.network.subnets, []) : s.name], "AzureBastionSubnet")
-      error_message = "bastion.enabled requires a subnet named exactly \"AzureBastionSubnet\" in network.subnets — this reserved name must not be renamed (DL-1)."
+      error_message = "creating bastion requires a subnet named exactly \"AzureBastionSubnet\" in network.subnets — this reserved name must not be renamed (DL-1)."
     }
 
     # =========================================================================
@@ -494,7 +494,7 @@ resource "terraform_data" "validation" {
       # removing it — the specific error message is worth keeping — but not
       # chasing fixture coverage for it either.
       condition     = !(local.lifecycle_resolved["aks"].create && try(local.aks.useUserAssignedIdentity, false)) || local.lifecycle_resolved["identity"].create
-      error_message = "aks.useUserAssignedIdentity requires identity.enabled = true (DL-4)."
+      error_message = "aks.useUserAssignedIdentity requires identity to be CREATED (DL-4)."
     }
 
     precondition {
@@ -504,27 +504,27 @@ resource "terraform_data" "validation" {
       # identity while network is disabled fails with a confusing null-value
       # error instead of a clear one.
       condition     = !local.lifecycle_resolved["identity"].create || local.lifecycle_resolved["network"].create
-      error_message = "identity.enabled requires network.enabled (DL-4) — the Network Contributor assignment needs a real VNet to scope to."
+      error_message = "creating identity requires network to be created (DL-4) — the Network Contributor assignment needs a real VNet to scope to."
     }
 
     precondition {
       condition     = !local.lifecycle_resolved["aks"].create || (local.lifecycle_resolved["network"].create && local.lifecycle_resolved["identity"].create)
-      error_message = "aks.enabled requires network.enabled and identity.enabled (DL-4/DL-5)."
+      error_message = "creating aks requires network and identity to be created (DL-4/DL-5)."
     }
 
     precondition {
       condition     = !local.lifecycle_resolved["access"].create || local.lifecycle_resolved["aks"].create
-      error_message = "access.enabled requires aks.enabled."
+      error_message = "creating access requires aks to be created."
     }
 
     precondition {
       condition     = !local.lifecycle_resolved["bastion"].create || local.lifecycle_resolved["network"].create
-      error_message = "bastion.enabled requires network.enabled."
+      error_message = "creating bastion requires network to be created."
     }
 
     precondition {
       condition     = !local.lifecycle_resolved["egress"].create || local.lifecycle_resolved["network"].create
-      error_message = "egress.enabled requires network.enabled."
+      error_message = "creating egress requires network to be created."
     }
 
     precondition {
@@ -532,7 +532,7 @@ resource "terraform_data" "validation" {
         local.lifecycle_resolved["network"].create &&
         contains(keys(local.subnet_cidrs), try(local.dns_resolver.inboundSubnet, ""))
       )
-      error_message = "dnsResolver.enabled requires network.enabled and dnsResolver.inboundSubnet to reference an existing network.subnets entry (DL-9)."
+      error_message = "creating dnsResolver requires network to be created and dnsResolver.inboundSubnet to reference an existing network.subnets entry (DL-9)."
     }
 
     # ---- R-32: DL-9 inbound-subnet FITNESS, not just existence ---------------
@@ -579,10 +579,15 @@ resource "terraform_data" "validation" {
     # ---- egress / outbound-type coherence -------------------------------------
     # outboundType is DERIVED (local.outbound_type, B-02) — this only rejects
     # an author contradicting that: writing userDefinedRouting by hand while
-    # egress is off (would route through a firewall that doesn't exist).
+    # there will be NO firewall to route through.
+    # READS `local.egress_present`, THE SAME PREDICATE locals.tf derives
+    # outbound_type from. It tested `lifecycle_resolved["egress"].create` for one
+    # round, which FALSELY REJECTED a retained-and-still-standing egress — the
+    # one case where UDR is the only correct value. Two places answering "does
+    # the firewall exist" must answer it identically; now they are one local.
     precondition {
-      condition     = !local.lifecycle_resolved["aks"].create || local.lifecycle_resolved["egress"].create || try(local.aks.outboundType, "loadBalancer") != "userDefinedRouting"
-      error_message = "aks.outboundType: userDefinedRouting requires egress to RESOLVE to created (DL-6) — that is `egress.enabled: true`, or `egress.lifecycle.create: true`, which wins over `enabled` (DL-16). outboundType is derived, not authored; leave it as loadBalancer when egress will not be built."
+      condition     = !local.lifecycle_resolved["aks"].create || local.egress_present || try(local.aks.outboundType, "loadBalancer") != "userDefinedRouting"
+      error_message = "aks.outboundType: userDefinedRouting requires the egress firewall to EXIST after this apply (DL-6) — either it is being created, or it is RETAINED and still standing (`egress.enabled: true` with `lifecycle: {create: false, delete: false}`). outboundType is derived, not authored; leave it as loadBalancer when there will be no firewall to route through."
     }
 
     # =========================================================================
@@ -693,5 +698,53 @@ check "aks_oms_agent_requires_workspace" {
     # otherwise be a completely silent no-op. This advisory surfaces it.
     condition     = !local.lifecycle_resolved["aks"].create || !try(local.aks.addons.monitoring, false) || try(local.aks.addons.logAnalyticsWorkspaceId, "") != ""
     error_message = "addons.monitoring is enabled but addons.logAnalyticsWorkspaceId is not set — oms_agent will be silently omitted from the cluster (PRD §16: reference an existing Log Analytics workspace, or provision one; not created by this mapping)."
+  }
+}
+
+check "egress_retained_without_prior_deployment" {
+  assert {
+    # DOES ANYONE KNOW WHETHER THE FIREWALL IS ACTUALLY THERE? Nothing in
+    # `input.yaml` records what is running in Azure, so when egress resolves to
+    # RETAIN the code cannot tell "it is standing, stop managing it" from "it
+    # never existed". `local.egress_present` has to pick one, and picking wrong
+    # rewrites a CREATE-TIME attribute — see the O-03 row and E-1/E-2 in
+    # `reviewer-agent-first-synthesis-items-tracker.md`, which close the question
+    # by ASKING the operator instead of inferring.
+    #
+    # ROUND-7b F3 — THIS FIRED ON EXACTLY THE WRONG ROWS. It used to repeat
+    # `intent == "retain" && source == "level"`, making it a THIRD hand-written
+    # copy of a predicate whose own stated lesson was "one local". Measured over
+    # 240 enumerated configs it fired 40/40 on rows that were already CORRECT
+    # and 0/18 on rows that were WRONG. An advisory anti-correlated with risk is
+    # worse than no advisory: it teaches the reader to ignore it.
+    #
+    # WHERE IT FIRES NOW, and the residue, stated rather than implied. Firing on
+    # EVERY retain was tried first and is WRONG in the other direction: plain
+    # `enabled: false` resolves to retain, so it fired on nearly every ordinary
+    # config and broke 10 suites. An advisory that fires always is ignored just
+    # as fast as one that never fires.
+    # KEYED ON THE KEY'S PRESENCE, not on `try(..., null) == null` (round-8 F6).
+    # A null-bodied `lifecycle:` is textually present but `try()` returns null for
+    # it, so the block-was-written reading went silent on a spelling the residue
+    # sentence did not name — the exact failure shape ("wrong on a spelling the
+    # previous round had not tried") that cost four rounds. `keys()` sees it.
+    # It fires on a retained egress that carries an EXPLICIT `lifecycle` block —
+    # the deliberate "stop managing this" act, where a standing firewall is
+    # actually plausible. Keyed on the BLOCK's presence, not on `source`, so it
+    # also catches `lifecycle: {delete: false}` and both-keys-null, the spellings
+    # round-7a F1 measured `source` missing.
+    # RESIDUE, measured against round-7b's 240-row enumeration: of its 18
+    # silently-wrong rows this covers the explicit-block ones and stays SILENT on
+    # the plain-sugar (`enabled: false`, no block) and defaults-driven retains.
+    # Those are exactly the rows E-1/E-2 exist to fix, and they cannot be
+    # separated here without the discriminator E-2 adds. 0/18 -> partial is an
+    # improvement, not a closure, and is recorded as such.
+    # It deliberately does NOT reuse `local.egress_present`: that local answers
+    # "will a firewall exist", this check asks "is that answer knowable". Two
+    # different questions, one definition each.
+    condition = (!local.lifecycle_resolved["aks"].create
+      || local.lifecycle_resolved["egress"].intent != "retain"
+    || !try(contains(keys(local.egress), "lifecycle"), false))
+    error_message = "egress resolves to RETAIN while the cluster is being created, so aks.outboundType is DERIVED from a guess: config cannot tell a still-standing firewall from one that never existed. CONFIRM in the portal whether the firewall and route table are deployed. outboundType is create-time — a wrong value proposes REPLACING the cluster (`task up` will refuse without execution.confirmDestroy). Tracked as E-1/E-2."
   }
 }

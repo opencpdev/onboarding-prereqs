@@ -40,7 +40,7 @@ resource "azurerm_kubernetes_cluster" "this" {
   # CNI Overlay + Cilium) — unlike sku_tier, these values need no transform
   # to match azurerm's schema, so there's no reason to hardcode them and
   # silently ignore the matching config field. outbound_type IS genuinely
-  # derived cross-module (from egress.enabled via root local.outbound_type,
+  # derived cross-module (from root local.egress_present via local.outbound_type,
   # B-02) — I-11 covers proving that cross-module wiring end-to-end.
   network_profile {
     network_plugin      = var.network_plugin
