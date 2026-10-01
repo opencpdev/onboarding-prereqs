@@ -21,7 +21,7 @@ your subscription id on a committable path.
 Two other environment knobs exist and are occasionally useful: `PLAN_OUT` (where
 `task plan` writes the saved plan) and `OUTPUT_JSON`.
 
-> **Scope of this guide.** Three pipeline features described in the project's
+> **Scope of this guide.** Two pipeline features described in the project's
 > design are **not built yet**; they are listed under
 > [Not yet implemented](#not-yet-implemented) rather than documented as working.
 
@@ -237,6 +237,58 @@ not left to you.
 
 ## 6. Interactive vs CI
 
+**What you see before an apply.** When `execution.humanInteraction: true`,
+`task up` hands the saved plan to `scripts/approve.sh`, which prints one row per
+change straight from the plan JSON — no resource type is special-cased, so
+anything Terraform can plan, this can list:
+
+```
+approve: 3 item(s) in tfplan (per-item LISTING, O-04; approval below is whole-plan U1):
+
+  ACTION   ADDRESS                                      CHANGED
+  create   module.network.azurerm_virtual_network.vnet  location, name
+  update   module.aks.azurerm_kubernetes_cluster.this   fqdn(unknown), node_count
+  replace  module.bastion.azurerm_bastion_host.this     sku
+```
+
+That block is the script's ACTUAL output, captured from a run against exactly
+the three changes above — not a sketch of it. An earlier version of this section
+was written by hand and differed from the shipped script in three ways at once
+(it claimed a `U6` gate this script explicitly disclaims, showed `-` for a
+create, and listed the attributes unsorted), which is why it is now pasted
+rather than described.
+
+`ACTION` is read from the plan, so a rebuild shows as **`replace`** (Terraform
+encodes it as delete+create), an adopted resource as **`import`**, and a `moved`
+block as **`move`**. `CHANGED` names the attributes that differ, **sorted**; a
+value Terraform cannot know until apply is marked **`(unknown)`**, which is
+different from a value that changed. A **create lists every attribute it will
+set**, because all of them differ from nothing — and so does a **delete**,
+because every attribute it had differs from nothing on the way out. `-` means
+`before` and `after` carry the same keys and the same values: a **`moved`
+block** that relocates a resource without changing it is the usual case.
+
+(This sentence has been wrong twice. It first said `-` was the create case,
+then said it was the delete case; both were written from intuition about what
+Terraform "should" emit. The answer above was obtained by running the script
+against a pure delete and against a move and reading what came out.)
+
+Note the header says **LISTING**, not gate: per-item `y`/`n`/`a`/`q` approval is
+Tracker **O-05**. What this script asks is U1's single whole-plan question.
+Routing on `execution.humanInteraction` already works — `scripts/up.sh` reads it
+and skips the prompt when it is `false`, which is what the table below
+documents; what **O-06** still owes is a dedicated Taskfile
+target for approval that no-ops under `humanInteraction: false` — it does not
+exist yet, so do not look for it.
+
+**It then asks once, for the whole plan** — `y/n/a/q` per item is Tracker O-05.
+A saved plan is atomic (PRD R-9), so a refusal aborts the entire apply; nothing
+is applied in part. If stdin is not a terminal it refuses rather than assuming
+approval: that is what `humanInteraction: false` is for, and that choice is
+visible in your config instead of hidden in a pipe.
+
+
+
 Two keys under `execution` in `input.yaml` control safety, but their effect
 depends on a third thing — whether stdin is a terminal:
 
@@ -247,7 +299,8 @@ catches CI out:
 
 | `humanInteraction` | `confirmDestroy` | plan destroys/replaces? | result |
 | --- | --- | --- | --- |
-| `true` | any | no, **on a terminal** | prompts once for the whole plan, then applies |
+| `true` | any | no, **on a terminal** | lists every item, then prompts once for the whole plan, and applies |
+| `true` | any | **plan changes nothing**, on a terminal | says so and applies without prompting — there is nothing to approve |
 | `true` | any | no, **no terminal** | **FAILS** — there is nobody to ask; CI must set `humanInteraction: false` |
 | `true` | `false` | yes, **on a terminal** | you must **re-type the FIRST destroyed address exactly** (one address, however many the plan destroys), and then still answer the ordinary whole-plan prompt — **two** confirmations, not one |
 | `true` | `false` | yes, **no terminal** | **FAILS** — a destroy needs confirmation and stdin is not a tty |
@@ -258,7 +311,7 @@ catches CI out:
 | `false` | `true` | yes | applies, destroys included |
 
 So `humanInteraction: false` + `confirmDestroy: false` is the right CI setting:
-a destructive plan is rejected rather than applied. **But note the two "no
+a destructive plan is rejected rather than applied. **But note the three "no
 terminal" rows** —
 `humanInteraction: true` in an environment with no terminal does not fall back
 to prompting-less apply, it *fails*. CI must set `humanInteraction: false`
@@ -434,7 +487,7 @@ them yet:
 
 | Feature | Status | Tracker |
 | --- | --- | --- |
-| Per-item approval prompts (`y/n/a/q` per change) | not yet implemented — `task up` confirms once for the whole plan | O-04, O-05 |
+| Per-item approval **prompts** (`y/n/a/q` per change) | not yet implemented — `task up` LISTS every item (O-04 shipped that) but confirms once for the whole plan | O-05 |
 | A `decommission` task | not yet implemented — use `task destroy` for a full teardown | O-06 |
 
 **Retain is no longer on this list — it shipped at O-03, and §9 is the

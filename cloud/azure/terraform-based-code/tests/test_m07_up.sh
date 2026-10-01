@@ -141,7 +141,11 @@ make_stubs() {
     delete)  json='{"format_version":"1.2","resource_changes":[{"address":"module.bastion.azurerm_bastion_host.this","change":{"actions":["delete"]}}]}' ;;
     replace) json='{"format_version":"1.2","resource_changes":[{"address":"module.aks.azurerm_kubernetes_cluster.this","change":{"actions":["delete","create"]}}]}' ;;
     none)    json='{"format_version":"1.2","resource_changes":[]}' ;;
-    # `forget` is the RETAIN path: `removed { lifecycle { destroy = false } }`
+    # `forget` is the RETAIN path. (This cited
+    # `removed { lifecycle { destroy = false } }` until the O-04 round-2 review
+    # found it: O-03 measured `removed {}` unusable here and retain ships as
+    # `task retain` / `terraform state rm`. The FIXTURE is unaffected — what
+    # matters is the `forget` ACTION in the plan JSON, whatever produces it.)
     # drops a resource from state without touching infrastructure (Tracker
     # O-03), so U8 must NOT gate it. up.sh says so in a comment ending "Do not
     # 'fix' that by adding it" — and nothing asserted it: adding `forget` to
@@ -601,7 +605,9 @@ else
 fi
 
 # CASE 14 — U6 delegation: when scripts/approve.sh exists (O-04) it runs, and
-# its refusal aborts. O-04 is Backlog, so this asserts the SEAM, not O-04.
+# O-04 HAS SHIPPED; this still asserts the SEAM with a stub, not the real
+# script — the sandbox omits scripts/approve.sh deliberately so the absent
+# branch stays exercised.
 # =============================================================================
 P="$WORK/p14"; scratch_project "$P" yes true false
 make_stubs "$WORK/bin14" terraform create

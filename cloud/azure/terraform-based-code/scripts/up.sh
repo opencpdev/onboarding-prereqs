@@ -33,12 +33,16 @@
 # makes exactly that the egress toggle's behaviour, so it is the common case,
 # not a corner one.
 #
-# U6 (per-item prompting) belongs to `scripts/approve.sh`, Tracker O-04, which
-# is not built yet. This script DELEGATES to it when present and otherwise
-# applies U1's coarse whole-plan approval, saying so. Refusing to run without
-# it would make `task up` unusable under the default config for the sake of a
-# finer gate that does not exist yet; applying without any approval would be
-# worse. The seam is asserted by CASE 14 in tests/test_m07_up.sh, which is
+# U6 (per-item prompting) belongs to `scripts/approve.sh`, Tracker O-04, WHICH
+# HAS SHIPPED. It renders the per-item rows and holds the approval; the
+# `y`/`n`/`a`/`q` prompts themselves are O-05. This script DELEGATES to it when
+# present and otherwise applies U1's coarse whole-plan approval, saying so —
+# the absent case is now reached only by a sandbox that omits the file, which
+# tests/test_m07_up.sh does deliberately to exercise that branch.
+# (This paragraph said "is not built yet" and "a finer gate that does not exist
+# yet" for a full round AFTER the file landed. The round-1 fix corrected the
+# identical sentence further down this file and stopped there — exactly the
+# R-30 rule "grep for it, the same sentence is usually copy-pasted".) The seam is asserted by CASE 14 in tests/test_m07_up.sh, which is
 # why that citation ends mid-sentence: a trailing period is absorbed into
 # the filename token (`.` is a legal path character), so the reference
 # stops ending in `.sh` and the gate reports it malformed. Third time.
@@ -399,8 +403,16 @@ fi
 #
 # `index("delete")` catches BOTH a lone delete and a replace's
 # ["delete","create"] / ["create","delete"] (create_before_destroy), and
-# deposed entries. It deliberately does NOT gate `forget`: `removed {}` with
-# destroy=false is this repo's RETAIN path (removed.tf), which drops a resource
+# deposed entries. It deliberately does NOT gate `forget`: a `forget` action
+# drops a resource from state without touching infrastructure, which is what
+# this repo's RETAIN path does.
+# (This said "`removed {}` with destroy=false is this repo's RETAIN path
+# (removed.tf)". O-03 FALSIFIED that — `removed {}` is mutually exclusive with a
+# count-driven module block on both engines and rejects `for_each`, retain is
+# `task retain` / `terraform state rm`, and CLAUDE.md states there is no
+# removed.tf. O-03's "47-site re-point" missed this one and the twin in
+# tests/test_m07_up.sh; both found by the O-04 round-2 review.)
+# The gate is unchanged either way: `forget` drops a resource
 # from state without touching infrastructure — nothing is destroyed, so there
 # is nothing for U8 to guard. Do not "fix" that by adding it.
 if ! DESTROYS="$(jq -r '
@@ -479,7 +491,8 @@ if [ "$HUMAN" != "true" ]; then
 elif [ -f "scripts/approve.sh" ]; then
   # U6's per-item gate (O-04). It owns the prompting, including whether it can
   # run without a terminal, so this delegates BEFORE the tty check below.
-  echo "up: per-item approval via scripts/approve.sh (U6)."
+  echo "up: per-item LISTING via scripts/approve.sh (O-04); approval is"
+  echo "  whole-plan (U1) until the y/n/a/q prompts land with O-05."
   if ! bash scripts/approve.sh "$PLAN_OUT"; then
     echo "up: ABORTED — approval was refused; nothing was applied." >&2
     exit 1
@@ -491,10 +504,14 @@ elif [ ! -t 0 ]; then
   echo "  set execution.humanInteraction: false for CI (U7)." >&2
   exit 1
 else
-  # U1's coarse whole-plan gate. Per-item (U6) arrives with O-04; until then
-  # this is the approval, and it says so rather than implying more.
-  echo "up: per-item approval (U6) needs scripts/approve.sh, which Tracker O-04"
-  echo "  will add. Falling back to whole-plan approval (U1)."
+  # U1's coarse whole-plan gate, used when approve.sh is absent.
+  # REACHED ONLY WHEN scripts/approve.sh IS ABSENT, which in this repo means a
+  # sandbox that omits it (tests/test_m07_up.sh does exactly that to exercise
+  # this branch). O-04 has shipped the file; the old wording said it "will add"
+  # it, which stopped being true the day it landed — R-30 holds a comment to the
+  # same standard as code.
+  echo "up: scripts/approve.sh is not present here, so the per-item gate (U6,"
+  echo "  Tracker O-04) cannot run. Falling back to whole-plan approval (U1)."
   printf 'up: apply the saved plan? type yes> '
   IFS= read -r ANSWER || ANSWER=""
   if [ "$ANSWER" != "yes" ]; then

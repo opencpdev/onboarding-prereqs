@@ -124,6 +124,8 @@ owns them (named in each row's Deps).
 
 | R-44 | O-03 round 8 (2026-09-29) | O-03 | `tests/enumerate_egress_spellings.py` exists, runs against an initialised workspace, and its printed WRONG count is what every quoted figure is re-derived from. A decision is recorded for how (or whether) it is automated. | S | Backlog |
 
+| R-45 | **`tests/new_surface.py` scans `.tf` only, so a SHELL-script item contributes NOTHING to the R-30 mutation list.** O-04 added `scripts/approve.sh` — ~200 lines of decision logic — and the tool reported "no new falsifiable surface", leaving the list hand-enumerated. **Measured, not hypothetical:** that fallback missed TWO live decision points the reviewer then found by its own sweep — the `["create","delete"]` create-before-destroy branch (whose comment CLAIMED to handle it) and the `SHOW_RC` guard. Both reachable, both left the suite green. A repo whose hard rule is "derive the mutation list from the DIFF, never from memory" currently cannot derive it for any `scripts/*.sh` change. | O-04 | Extend `new_surface.py` to emit decision points from added/modified `scripts/*.sh`, or add a companion shell-mutation helper, so a shell item produces an R-30 list the same way a `.tf` item does. | M | Backlog |
+
 ## Enhancements Required (design changes; NOT defects, NOT audit findings, GATES NOTHING)
 
 Rows here are **deliberate design changes the operator has approved but deferred**.

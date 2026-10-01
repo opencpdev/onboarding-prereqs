@@ -13,7 +13,8 @@
 #     operator plans around a capability the project does not have.
 # CASES 3-6 and 10-12 police the first; CASES 7-9 police the second, which matters for
 # THIS item specifically because CLAUDE.md's required contents list two features
-# that are not built yet (`approve.sh` = O-04, the `decommission` task = O-06)
+# that are not built yet (the `y/n/a/q` per-item PROMPTS = O-05, the
+# `decommission` task = O-06; `approve.sh` itself shipped with O-04)
 # (retain shipped at O-03 via `task retain`; `removed {}` is a rejected
 #  mechanism, not an unbuilt one -- see CASE 7).
 #
@@ -26,7 +27,7 @@
 # that breaks it, because writing it forces the question "what would make this
 # fail?" before the assertion ships.
 #
-# CASES: 1-12 — see the banners below. CASES 4, 6, 8 and 11 are SELF-PROOFS: each
+# CASES: 1-13 — see the banners below. CASES 4, 6, 8 and 11 are SELF-PROOFS: each
 # plants a defect in a COPY of the guide and requires the check above it to
 # report. A checker that has never been shown to fire is not evidence.
 #
@@ -131,13 +132,16 @@ has 'not_a_real_script.sh' "$missing_p" && ok 'a planted missing script is repor
   || bad 'a planted missing script is reported' "detector returned:[$missing_p]"
 
 # ---------------------------------------------------------------------------
-# CASE 7 — THE ONE THAT MATTERS MOST FOR THIS ROW. Three features CLAUDE.md
-#          lists are NOT BUILT: scripts/approve.sh (O-04), the `decommission`
-#          task (O-06). Retain SHIPPED at O-03, so it is no longer probed. The guide may
+# CASE 7 — THE ONE THAT MATTERS MOST FOR THIS ROW. ONE probed feature is NOT
+#          BUILT: the `decommission` task (O-06). Retain SHIPPED at O-03 and
+#          `scripts/approve.sh` SHIPPED at O-04, so neither is probed. (This
+#          said "Three ... " and then NAMED TWO, one of which had shipped —
+#          a miscount that outlived two corrections of the same shape
+#          elsewhere.) The guide may
 #          mention them, but only as not-yet-available. Anything else tells an
 #          operator to plan around a capability that does not exist.
 case_ 7 "unbuilt features are marked unavailable, never described as working"
-# THREE probes, matching this file's header. An earlier version claimed to
+# ONE probe now, matching this file's header. An earlier version claimed to
 # police three unbuilt features and looped over TWO -- retain/`removed` was
 # never probed, so the guide's own loudest warning had no assertion behind it
 # and deleting that paragraph left the suite green.
@@ -189,7 +193,13 @@ printf '%s' "$RETAIN_SECTION" | grep -qiE 'propose a DESTROY|plans a \*\*destroy
   && ok "§9 warns that planning first proposes a destroy" \
   || bad "§9 warns that planning first proposes a destroy" "without the why, the ordering reads as arbitrary"
 
-for probe in approve.sh decommission; do
+# ROUND-3 F2: `approve.sh` was in this list and SHIPPED at O-04, so the probe
+# required every guide line naming it to carry a not-yet-available marker —
+# which MECHANICALLY BLOCKED the guide from documenting a script that exists,
+# while CLAUDE.md requires the guide to cover "per-item approval + CI mode".
+# The unbuilt half is the `y`/`n`/`a`/`q` PROMPTS (O-05) and the `decommission`
+# task (O-06), not the script.
+for probe in decommission; do
   if grep -qi "$probe" "$GUIDE"; then
     # every line naming it must also carry the not-implemented marker
     bare="$(grep -in "$probe" "$GUIDE" | grep -viE 'NOT YET|not implemented|unavailable|Tracker O-0|planned' | head -3)"
@@ -211,10 +221,23 @@ grep -qiE 'not yet implemented|not available yet' "$GUIDE" \
 # ---------------------------------------------------------------------------
 # CASE 8 — SELF-PROOF for CASE 7
 case_ 8 "SELF-PROOF: describing an unbuilt feature as working IS reported"
-cp "$GUIDE" "$WORK/g3.md"
-printf '\nRun `scripts/approve.sh` to approve each change in turn.\n' >> "$WORK/g3.md"
-bare_p="$(grep -in 'approve.sh' "$WORK/g3.md" | grep -viE 'NOT YET|not implemented|unavailable|Tracker O-0|planned' | head -3)"
-[ -n "$bare_p" ] && ok 'an unmarked mention of an unbuilt feature is reported' \
+# THIS CASE WAS HOLLOW (round-5 F2). It planted `approve.sh` -- but `approve.sh`
+# SHIPPED, left CASE 7's probe list, and the real guide now carries many
+# legitimate unmarked mentions of it. So the detector fired on the COPY whatever
+# the plant did: measured, DELETING the planted line left this case reporting
+# PASS. A self-proof that passes with its own plant removed proves nothing.
+# Fixed two ways: plant the token CASE 7 ACTUALLY probes (`decommission`), and
+# -- the part that was missing -- assert the detector is SILENT on the unplanted
+# copy FIRST. Without that negative control a self-proof cannot distinguish
+# "the detector works" from "the detector always fires".
+_det() { grep -in 'decommission' "$1" | grep -viE 'NOT YET|not implemented|unavailable|Tracker O-0|planned' | head -3; }
+grep -ivE 'decommission' "$GUIDE" > "$WORK/g3_clean.md"
+[ -z "$(_det "$WORK/g3_clean.md")" ] \
+  && ok 'NEGATIVE CONTROL: the detector is silent with nothing to find' \
+  || bad 'NEGATIVE CONTROL: the detector is silent with nothing to find' "fires on a clean copy"
+cp "$WORK/g3_clean.md" "$WORK/g3.md"
+printf '\nRun `task decommission` to tear the environment down.\n' >> "$WORK/g3.md"
+[ -n "$(_det "$WORK/g3.md")" ] && ok 'an unmarked mention of an unbuilt feature is reported' \
   || bad 'an unmarked mention of an unbuilt feature is reported' 'detector stayed silent'
 
 # ---------------------------------------------------------------------------
@@ -327,6 +350,43 @@ sed -n '/^preflight →/p' "$GUIDE" | grep -q 'backend:bootstrap' \
   && ok 'and the pipeline summary line names it too' \
   || bad 'the pipeline summary line names backend:bootstrap' 'the arrow line omits it'
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# CASE 13 — THE APPROVE SECTION IS PINNED POSITIVELY (round-5 F1).
+# `approve.sh` SHIPPED at O-04, so round-3 F2 correctly removed it from CASE 7's
+# unbuilt-probe list -- and replaced it with NOTHING. MEASURED: deleting the
+# entire "What you see before an apply" block (the captured table, the
+# ACTION/CHANGED prose, the U1 paragraph -- the whole round-4 F3 deliverable,
+# and what CLAUDE.md requires the guide to cover under "per-item approval + CI
+# mode") left this suite at 28 passed, 0 failed.
+# THIS IS THE SAME MISTAKE AS THE RETAIN ONE, ONE FEATURE OVER AND IN THE SAME
+# COMMIT: the comment 40 lines above already says "RETAIN IS NOW BUILT, so
+# instead of probing it as unavailable, assert its PROCEDURE is present.
+# Dropping `removed {}` from the probe list left the guide's retain section
+# pinned by nothing." Writing that sentence did not stop me repeating it.
+# So: anchor on §6 and require the SUBSTANCE, the way §9 requires the retain
+# procedure.
+case_ 13 "the approve section documents the shipped script, not nothing"
+APPROVE_SECTION="$(awk '/^## 6\./{f=1} f&&/^## /&&!/^## 6\./{exit} f' "$GUIDE")"
+[ -n "$APPROVE_SECTION" ] \
+  && ok "the guide has an interactive/CI section (## 6)" \
+  || bad "the guide has an interactive/CI section (## 6)" "approve.sh shipped at O-04; §6 is where it is documented"
+for frag in 'scripts/approve.sh' 'ACTION' 'ADDRESS' 'CHANGED' 'O-05'; do
+  printf '%s' "$APPROVE_SECTION" | grep -qF -- "$frag" \
+    && ok "§6 carries \`$frag\`" \
+    || bad "§6 carries \`$frag\`" "the approve listing is undocumented without it"
+done
+# The rendered table must be SHOWN, not merely described -- §6 advertises the
+# block as the script's ACTUAL captured output, so an empty fence is a lie.
+printf '%s' "$APPROVE_SECTION" | grep -qE '^ +(create|update|replace) +[a-z_]+\.' \
+  && ok '§6 shows at least one real rendered row' \
+  || bad '§6 shows at least one real rendered row' 'the captured table is missing or empty'
+# And the per-item prompts must still be flagged as NOT built, so the guide
+# cannot quietly start describing O-05 as working (CASE 7 no longer covers it,
+# because `approve.sh` left the probe list).
+printf '%s' "$APPROVE_SECTION" | grep -qE 'O-05' \
+  && ok '§6 attributes the per-item y/n/a/q prompts to O-05' \
+  || bad '§6 attributes the per-item y/n/a/q prompts to O-05' 'unbuilt prompts described as available'
+
 GUIDE_SUM_AFTER="$(md5sum "$GUIDE" 2>/dev/null || echo absent)"
 [ "$GUIDE_SUM_BEFORE" = "$GUIDE_SUM_AFTER" ] && ok 'the real guide was never written to' \
   || bad 'the real guide was never written to' 'checksum moved'

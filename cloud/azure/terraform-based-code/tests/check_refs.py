@@ -420,6 +420,7 @@ DECLARING_SUITES = frozenset({
     "tests/test_n06_opentofu.sh",
     "tests/test_n09_guide.sh",
     "tests/test_o03_retain.sh",
+    "tests/test_o04_approve.sh",
     "tests/test_preflight.sh",
     "tests/test_validate.sh",
 })
