@@ -370,7 +370,15 @@ APPROVE_SECTION="$(awk '/^## 6\./{f=1} f&&/^## /&&!/^## 6\./{exit} f' "$GUIDE")"
 [ -n "$APPROVE_SECTION" ] \
   && ok "the guide has an interactive/CI section (## 6)" \
   || bad "the guide has an interactive/CI section (## 6)" "approve.sh shipped at O-04; §6 is where it is documented"
-for frag in 'scripts/approve.sh' 'ACTION' 'ADDRESS' 'CHANGED' 'O-05'; do
+# `O-05` WAS IN THIS LIST AND HAD TO COME OUT. It was required while the
+# per-item prompts were unbuilt and §6 had to say whose row they were. O-05
+# SHIPPED them, so the deferral notice became false -- and because this check
+# only asked whether the STRING was present, the suite stayed green at 37/37
+# while §6 told the operator that y/n/a/q "is Tracker O-05". A fragment list is
+# a presence test, not a truth test; that is the same shape as round-3 F2
+# (probing `approve.sh` as UNBUILT after it shipped), caught here one feature
+# later. The replacements below assert the SHIPPED behaviour instead.
+for frag in 'scripts/approve.sh' 'ACTION' 'ADDRESS' 'CHANGED'; do
   printf '%s' "$APPROVE_SECTION" | grep -qF -- "$frag" \
     && ok "§6 carries \`$frag\`" \
     || bad "§6 carries \`$frag\`" "the approve listing is undocumented without it"
@@ -380,12 +388,23 @@ done
 printf '%s' "$APPROVE_SECTION" | grep -qE '^ +(create|update|replace) +[a-z_]+\.' \
   && ok '§6 shows at least one real rendered row' \
   || bad '§6 shows at least one real rendered row' 'the captured table is missing or empty'
-# And the per-item prompts must still be flagged as NOT built, so the guide
-# cannot quietly start describing O-05 as working (CASE 7 no longer covers it,
-# because `approve.sh` left the probe list).
-printf '%s' "$APPROVE_SECTION" | grep -qE 'O-05' \
-  && ok '§6 attributes the per-item y/n/a/q prompts to O-05' \
-  || bad '§6 attributes the per-item y/n/a/q prompts to O-05' 'unbuilt prompts described as available'
+# THE SHIPPED WALK MUST BE DOCUMENTED. All four answers, because an operator
+# who does not know `q` exists will reach for ctrl-C.
+for ans in 'y' 'n' 'a' 'q'; do
+  printf '%s' "$APPROVE_SECTION" | grep -qE "\`$ans\`" \
+    && ok "§6 documents the '$ans' answer" \
+    || bad "§6 documents the '$ans' answer" 'an undocumented answer is an unusable one'
+done
+# --partial AND THE REASON IT RE-PLANS. The hazard is the whole point: a
+# targeted apply handed the saved plan silently ignores -target and applies the
+# SKIPPED items, measured on both binaries. A guide that offers --partial
+# without that warning is worse than one that omits the feature.
+printf '%s' "$APPROVE_SECTION" | grep -qF -- '--partial' \
+  && ok '§6 documents --partial' \
+  || bad '§6 documents --partial' 'the only way to apply part of a plan is undocumented'
+printf '%s' "$APPROVE_SECTION" | grep -qiE 'silently ignores .*-target|ignores `-target`' \
+  && ok '§6 warns that a saved plan SILENTLY IGNORES -target' \
+  || bad '§6 warns that a saved plan SILENTLY IGNORES -target' 'the measured hazard behind --partial is undocumented'
 
 GUIDE_SUM_AFTER="$(md5sum "$GUIDE" 2>/dev/null || echo absent)"
 [ "$GUIDE_SUM_BEFORE" = "$GUIDE_SUM_AFTER" ] && ok 'the real guide was never written to' \

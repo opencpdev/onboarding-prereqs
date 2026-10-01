@@ -2,21 +2,34 @@
 # =============================================================================
 # scripts/approve.sh — the per-item review gate (O-04, PRD §10 U6 / DL-17).
 #
-# WHAT THIS ROW OWNS, and what it deliberately does not. Tracker O-04 is
-# "`terraform show -json tfplan` -> per-item rows (action/address/diff)", and
-# its Acceptance is "rows rendered; JSON-driven (resource-agnostic)". The
-# neighbouring rows own the rest and are NOT implemented here:
-#   O-05 — the `y`/`n`/`a`/`q` per-item prompts, the elevated destroy confirm
-#          (U8), the CI destroy-guard, and `--partial` via `-target`.
-#   O-06 — `humanInteraction` routing inside `up`, and the `decommission` task.
+# WHAT THIS FILE OWNS. Two Tracker rows built it:
+#   O-04 — `terraform show -json tfplan` -> per-item rows (action/address/
+#          diff). Acceptance "rows rendered; JSON-driven (resource-agnostic)".
+#   O-05 — the `y`/`n`/`a`/`q` per-item walk and `--partial` via `-target`.
+# Still NOT here:
+#   U8's elevated destroy confirm and the CI destroy-guard live in
+#          `scripts/up.sh` (M-07), which runs them BEFORE delegating here.
+#          O-05 deliberately did not duplicate them; see the --partial block
+#          near the end for the one place that distinction bites.
+#   O-06 — `humanInteraction` routing inside `up`, the `decommission` task,
+#          and a dedicated `approve` Taskfile target.
 #
-# WHY IT STILL ASKS A QUESTION, even though prompting is O-05's row.
-# `scripts/up.sh` delegates here THE MOMENT THIS FILE EXISTS and treats exit 0
-# as "approved". If this only rendered and exited 0, creating it would DELETE
-# U1's whole-plan gate: `task up` would print a table and then apply without
-# asking anybody. The file's mere existence would make the repo less safe. So
-# this keeps U1's coarse confirmation and says plainly that the per-item
-# prompts arrive with O-05. It does not pretend to be U6.
+# THIS HEADER SAID "O-05 ... NOT implemented here" AND "it does not pretend to
+# be U6" UNTIL O-05 SHIPPED, which made four separate claims in this block
+# false at once. Round-1 review found them (F3) in the same diff where line
+# ~331 had already been corrected for exactly this reason: a header that
+# understates the gate is as misleading as one that overstates it. The lesson
+# is the one taught a day earlier by the fix to
+# CASE 13 in tests/test_n09_guide.sh -- when a deferral
+# lands, the sentence deferring it becomes a lie, and nothing greps for that.
+#
+# WHY IT ASKS AT ALL, which predates the walk. `scripts/up.sh` delegates here
+# THE MOMENT THIS FILE EXISTS and treats exit 0 as "approved". If this only
+# rendered and exited 0, creating it would have DELETED U1's whole-plan gate:
+# `task up` would print a table and then apply without asking anybody. The
+# file's mere existence would have made the repo less safe. O-04 therefore
+# shipped U1's coarse confirmation as a placeholder; O-05 replaced it with the
+# per-item walk PRD U6 specifies.
 #
 # IT ALSO INHERITS U7'S TTY GATE, and that was learned the hard way: `up.sh`
 # delegates here BEFORE its own `[ ! -t 0 ]` check, so the first version of this
@@ -25,12 +38,13 @@
 # while the gate was being dropped. Whatever else changes, the tty test below
 # must stay, or creating a finer gate keeps removing a coarser one.
 #
-# ALL-OR-NOTHING IS THE SPEC, not a shortcut. `terraform apply <planfile>`
-# cannot apply part of a saved plan, and PRD R-9 chose that deliberately:
-# "default to review-all-then-apply the saved `tfplan` atomically", with
-# `-target` reserved for an advanced `--partial` mode because Terraform flags
-# targeting as exceptional. So a rejection here aborts the whole apply; that is
-# the intended semantics, not a limitation of this script.
+# ALL-OR-NOTHING IS THE DEFAULT, not a shortcut, and since O-05 it is the
+# DEFAULT rather than the only behaviour. `terraform apply <planfile>` cannot
+# apply part of a saved plan, and PRD R-9 chose that deliberately: "default to
+# review-all-then-apply the saved `tfplan` atomically", with `-target`
+# reserved for an advanced `--partial` mode because Terraform flags targeting
+# as exceptional. So a rejection here aborts the whole apply UNLESS --partial
+# was asked for explicitly; that is the intended semantics, not a limitation.
 #
 # JSON-DRIVEN, WHICH IS THE POINT OF THE ROW. Every row is derived from
 # `resource_changes[]` — nothing switches on resource TYPE anywhere below, so a
@@ -53,7 +67,19 @@ set -uo pipefail
 NL=$'\n'
 indent() { while IFS= read -r __l; do printf '  %s\n' "$__l"; done; }
 
-PLAN_FILE="${1:-tfplan}"
+# ARGUMENTS: an optional --partial anywhere, then the plan file.
+# --partial IS THE EXCEPTIONAL PATH (PRD R-9), so it is opt-in per invocation
+# and never inferred.
+PARTIAL=0
+PLAN_FILE=""
+for __a in "$@"; do
+  case "$__a" in
+    --partial) PARTIAL=1 ;;
+    -*)        echo "approve: FAILED — unknown option \"$__a\"." >&2; exit 1 ;;
+    *)         [ -z "$PLAN_FILE" ] && PLAN_FILE="$__a" ;;
+  esac
+done
+PLAN_FILE="${PLAN_FILE:-tfplan}"
 
 # ---- the IaC binary ---------------------------------------------------------
 IAC=""
@@ -66,6 +92,19 @@ fi
 
 if ! command -v jq >/dev/null 2>&1; then
   echo "approve: FAILED — jq is required to read the plan JSON." >&2
+  exit 1
+fi
+
+# THE TARGETS FILE IS CLEARED BEFORE ANYTHING CAN EXIT. `up.sh` reads it to
+# decide between an atomic apply and a targeted one, so a file left behind by
+# an EARLIER run would make this run apply the PREVIOUS run's selection. It is
+# removed here rather than on the write path because several paths exit 0
+# without ever reaching the walk.
+TARGETS_FILE="${PLAN_FILE}.targets"
+rm -f "$TARGETS_FILE" 2>/dev/null
+if [ -e "$TARGETS_FILE" ]; then
+  echo "approve: FAILED — a stale $TARGETS_FILE could not be removed." >&2
+  echo "  up.sh would read it and apply the PREVIOUS run's selection." >&2
   exit 1
 fi
 
@@ -306,7 +345,10 @@ OUT_CHANGED_ALL="$(printf '%s' "$SHOW_JSON" | jq -r '
       | select((.value.actions // ["no-op"]) != ["no-op"]) | .key ] | join(", ")
   ' 2>/dev/null)"
 
-echo "approve: $COUNT item(s) in $PLAN_FILE (per-item LISTING, O-04; approval below is whole-plan U1):"
+# "LISTING ... approval below is whole-plan U1" until O-05. That wording was
+# accurate while this script held U1's placeholder; O-05 made it FALSE, and a
+# header that understates the gate is as misleading as one that overstates it.
+echo "approve: $COUNT item(s) in $PLAN_FILE (per-item review, U6):"
 if [ -n "$OUT_CHANGED_ALL" ]; then
   echo "approve: OUTPUT values also change: $OUT_CHANGED_ALL"
 fi
@@ -357,27 +399,174 @@ if [ "${__NOTHING_TO_APPROVE:-0}" = "1" ]; then
   exit 0
 fi
 
-# ---- the gate ---------------------------------------------------------------
-# U1's coarse whole-plan confirmation, held here so that creating this file
-# does not remove a gate. O-05 replaces this block with the per-item
-# y/n/a/q walk; until then this says what it is rather than implying more.
-echo "approve: per-item y/n/a/q prompts are Tracker O-05; this is the whole-plan"
-echo "  gate (U1). A rejection aborts the entire apply — a saved plan is atomic"
-echo "  and cannot be applied in part (PRD R-9)."
-printf 'approve: apply all %s item(s)? type yes> ' "$COUNT"
-if ! IFS= read -r ANSWER; then
-  # NO ANSWER AVAILABLE — stdin closed or not a terminal. up.sh delegates here
-  # BEFORE its own tty check, so this script owns the decision, and the only
-  # safe one is to refuse. Approving because nobody said no is the shape every
-  # fail-open defect in this repo has taken.
-  echo >&2
-  echo "approve: FAILED — there is nobody to ask (stdin is not readable)." >&2
-  echo "  set execution.humanInteraction: false for CI (U7). Nothing approved." >&2
+# ---- the per-item gate (U6, Tracker O-05) -----------------------------------
+# WHY THE ROWS WERE ALREADY PRINTED ABOVE AND ARE PRINTED AGAIN HERE: the table
+# is the OVERVIEW -- the operator sees the whole plan before answering anything
+# about any of it, which is the invariant CASE 12 in tests/test_o04_approve.sh
+# protects. The walk then re-states each item as it asks, so the question is
+# never about a row that scrolled off.
+#
+# U8 IS NOT RE-IMPLEMENTED HERE, DELIBERATELY. `scripts/up.sh` already runs the
+# destroy guard BEFORE delegating to this script: a plan that destroys or
+# replaces anything needs execution.confirmDestroy:true, or an elevated
+# re-type of a destroyed address at a terminal, or it fails fast when nobody
+# can be asked. That is the "CI fails on unguarded destroy" half of O-05's
+# acceptance and it shipped at M-07 with tests/test_m07_up.sh covering it.
+# Duplicating it here would ask the operator to confirm the same destroy twice
+# and give two places for the rule to drift apart.
+echo "approve: per-item review (U6). y=apply this one, n=skip it,"
+echo "  a=apply this and all remaining, q=quit and apply nothing."
+if [ "$PARTIAL" -eq 1 ]; then
+  echo "approve: --partial is ON — skipped items will be EXCLUDED and the rest"
+  echo "  applied with -target (PRD R-9: exceptional, logged)."
+else
+  echo "approve: --partial is off, so a single 'n' aborts the whole apply —"
+  echo "  a saved plan is atomic and cannot be applied in part (PRD R-9)."
+fi
+echo
+
+APPROVED=""
+APPROVED_DESTRUCTIVE=""
+APPROVE_ALL=0
+REJECTED=0
+IDX=0
+
+# ROWS ARE READ ON FD 3, NOT STDIN. A `while read <<<"$ROWS"` loop owns stdin,
+# so the `read` that asks the operator would consume the NEXT ROW as the
+# answer instead of waiting for a keystroke -- every item after the first
+# would be "answered" by its own table row, and a row beginning with "a" would
+# approve the entire remaining plan. Keeping stdin on the terminal is the
+# whole reason for the 3<<< redirection.
+# Splitting on TAB is safe because the renderer replaces every control
+# character (tab included) in all three columns -- see the $act/$addr/$sk
+# gsub calls above.
+while IFS=$'\t' read -r _act _addr _diff <&3; do
+  [ -z "$_act$_addr" ] && continue
+  IDX=$((IDX + 1))
+  # A REPLACE IS A DESTROY (scripts/up.sh records the same rule), so both the
+  # bare `delete` label and every compound carrying it count here.
+  case "$_act" in
+    delete|replace|*delete*|*replace*) _destructive=1 ;;
+    *)                                 _destructive=0 ;;
+  esac
+  if [ "$APPROVE_ALL" -eq 1 ]; then
+    APPROVED="${APPROVED}${_addr}${NL}"
+    [ "$_destructive" -eq 1 ] && APPROVED_DESTRUCTIVE="${APPROVED_DESTRUCTIVE}${_addr}${NL}"
+    echo "  [$IDX/$COUNT] $_act $_addr — approved by 'a'"
+    continue
+  fi
+  echo "  [$IDX/$COUNT] $_act $_addr"
+  [ -n "$_diff" ] && [ "$_diff" != "-" ] && echo "        changes: $_diff"
+  while :; do
+    printf 'approve: apply this item? [y/n/a/q] > '
+    if ! IFS= read -r ANS; then
+      # OUT OF ANSWERS MID-WALK. Running out of input is not consent: the
+      # operator closed the terminal, the pipe ended, the harness supplied
+      # fewer answers than there are items. Every one of those means nobody
+      # is there to ask, and the only safe reading is refusal.
+      echo >&2
+      echo "approve: FAILED — there is nobody left to ask (stdin ended with" >&2
+      echo "  $((COUNT - IDX + 1)) item(s) unanswered). Nothing approved." >&2
+      echo "  set execution.humanInteraction: false for CI (U7)." >&2
+      exit 1
+    fi
+    case "$ANS" in
+      y|Y) APPROVED="${APPROVED}${_addr}${NL}"
+           [ "$_destructive" -eq 1 ] && APPROVED_DESTRUCTIVE="${APPROVED_DESTRUCTIVE}${_addr}${NL}"
+           break ;;
+      n|N) REJECTED=1; echo "        skipped."; break ;;
+      a|A) APPROVE_ALL=1; APPROVED="${APPROVED}${_addr}${NL}"
+           [ "$_destructive" -eq 1 ] && APPROVED_DESTRUCTIVE="${APPROVED_DESTRUCTIVE}${_addr}${NL}"
+           break ;;
+      q|Q) echo "approve: QUIT — nothing will be applied." >&2; exit 1 ;;
+      *)   echo "        \"$ANS\" is not an answer. y, n, a or q." ;;
+    esac
+  done
+done 3<<<"$ROWS"
+
+APPROVED_COUNT=0
+if [ -n "$APPROVED" ]; then
+  while IFS= read -r _l; do [ -n "$_l" ] && APPROVED_COUNT=$((APPROVED_COUNT + 1)); done <<<"$APPROVED"
+fi
+
+echo
+if [ "$APPROVED_COUNT" -eq 0 ]; then
+  echo "approve: REFUSED — no items were approved; nothing will be applied." >&2
   exit 1
 fi
-if [ "$ANSWER" != "yes" ]; then
-  echo "approve: REFUSED — nothing will be applied." >&2
+
+if [ "$REJECTED" -eq 0 ]; then
+  # NOTHING WAS SKIPPED, so there is nothing to target and the saved plan is
+  # the better instrument: it is exactly what was reviewed, and applying it
+  # whole is atomic. This is the R-9 default, and it is taken even under
+  # --partial -- targeting is a cost, not a preference.
+  echo "approve: approved all $APPROVED_COUNT item(s) — applying the saved plan atomically."
+  exit 0
+fi
+
+if [ "$PARTIAL" -eq 0 ]; then
+  echo "approve: ABORTED — $((COUNT - APPROVED_COUNT)) item(s) were skipped and" >&2
+  echo "  --partial was not given. A saved plan is ATOMIC: it cannot be applied" >&2
+  echo "  in part, so the choice is all of it or none (PRD R-9). Nothing applied." >&2
+  echo "  re-run with: task up -- --partial    (applies only approved addresses" >&2
+  echo "  via -target, which Terraform treats as exceptional)" >&2
   exit 1
 fi
-echo "approve: approved (U1 whole-plan)."
+
+# ---- --partial: hand up.sh the approved addresses ----------------------------
+# THE SAVED PLAN MUST NOT BE USED FOR THIS, AND THAT IS A MEASURED FACT, not a
+# preference. `terraform apply -target=X <saved-plan>` SILENTLY IGNORES
+# -target: measured 2026-10-01 on Terraform v1.15.8 AND OpenTofu v1.12.5 with
+# a two-resource plan and -target naming one of them -- "Apply complete!
+# Resources: 2 added", both in state, NO warning and NO error on either
+# binary. So targeting the saved plan would apply every item INCLUDING the
+# ones just skipped, while reporting that only the approved ones were applied.
+# up.sh therefore applies FROM CONFIGURATION with these -target flags and
+# discards the plan; see its partial-apply block.
+# --partial MUST NOT TARGET A DESTROY OR A REPLACE (round-1 F6).
+# U8's elevated re-type runs in up.sh against THE SAVED PLAN. --partial
+# discards that plan and applies -target from CONFIGURATION, so a destroy on
+# that path would be gated by nothing stronger than terraform's generic
+# "Enter a value:" -- the reflex keystroke U8's address re-type exists to
+# defeat. up.sh cannot re-gate it either: CASE 21 in tests/test_m07_up.sh
+# asserts `up` NEVER runs `plan` in any arm ("it applies what was shown"), so
+# no plan document for the re-plan exists to inspect. Rather than ship an
+# ungated destroy path, refuse the combination HERE, where the action per row
+# is known. SKIPPING a destroy is fine -- it is approving one that is not --
+# so this is not a blanket ban on --partial for plans that destroy.
+# RESIDUAL, STATED RATHER THAN HIDDEN: the re-plan could still introduce a
+# destroy through DRIFT that was not in the reviewed plan. On that path
+# terraform's own interactive approval is the only gate, and up.sh runs the
+# targeted apply WITHOUT -auto-approve precisely so that it exists.
+if [ -n "$APPROVED_DESTRUCTIVE" ]; then
+  echo "approve: REFUSED — --partial cannot target a destroy or a replace (U8)." >&2
+  while IFS= read -r _l; do [ -n "$_l" ] && echo "    $_l" >&2; done <<<"$APPROVED_DESTRUCTIVE"
+  echo "  U8's elevated confirmation gates the SAVED plan, and --partial does" >&2
+  echo "  not apply the saved plan — it re-plans from configuration, where" >&2
+  echo "  that gate cannot run. Nothing has been applied." >&2
+  echo "  either apply the whole plan atomically (drop --partial, and U8 will" >&2
+  echo "  ask you to re-type the address), or SKIP the destroying items and" >&2
+  echo "  re-run with --partial." >&2
+  rm -f "$TARGETS_FILE" 2>/dev/null
+  exit 1
+fi
+
+if ! printf '%s' "$APPROVED" > "$TARGETS_FILE"; then
+  echo "approve: FAILED — could not write $TARGETS_FILE; nothing approved." >&2
+  rm -f "$TARGETS_FILE" 2>/dev/null
+  exit 1
+fi
+if [ ! -s "$TARGETS_FILE" ]; then
+  echo "approve: FAILED — $TARGETS_FILE is empty after writing it." >&2
+  echo "  an empty target list is not 'apply nothing' to terraform." >&2
+  rm -f "$TARGETS_FILE" 2>/dev/null
+  exit 1
+fi
+echo "approve: PARTIAL — $APPROVED_COUNT of $COUNT item(s) approved."
+echo "  these will be applied with -target, which Terraform flags as"
+echo "  exceptional (PRD R-9; the U5 targeting caveat applies):"
+while IFS= read -r _l; do [ -n "$_l" ] && echo "    -target=$_l"; done <<<"$APPROVED"
+echo "  the saved plan is NOT used for a targeted apply — terraform and tofu"
+echo "  both IGNORE -target when given a saved plan, which would apply the"
+echo "  skipped items too. up.sh re-plans from configuration instead."
 exit 0

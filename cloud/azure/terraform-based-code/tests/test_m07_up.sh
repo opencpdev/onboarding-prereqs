@@ -375,7 +375,7 @@ run_up_tty() {  # run_up_tty <projdir> <stubdir> <keystrokes> -> OUT, RC
 }
 
 # =============================================================================
-# CASES: 1-27 — the case set this file declares. check_refs.py asserts that the
+# CASES: 1-34 — the case set this file declares. check_refs.py asserts that the
 # banners it finds EQUAL this set, so a `# CASE n —` the author did not intend
 # is a LOUD mismatch rather than a silently-minted extra definition. Scoped
 # honestly: that holds for files the checker SCANS (tests/*.sh, scripts/*.sh)
@@ -1203,6 +1203,96 @@ else
     || check "task up PLAN_OUT=<alt> reaches the apply" 1
 fi
 
+# ---------------------------------------------------------------------------
+# HELPERS FOR THE --partial CASES. DEFINED HERE, ABOVE THEIR FIRST USE: they
+# started life in the CASE 28-31 block, which sits LATER in this file, so
+# CASE 33 called an undefined function -- bash printed "command not found",
+# left $OUT and $RC holding CASE 32's values, and the case PASSED-then-FAILED
+# on stale data rather than on anything it had measured.
+run_up_args() {  # <projdir> <stubdir> <args...> -> OUT, RC   (stdin: /dev/null)
+  local proj="$1" stub="$2"; shift 2
+  OUT="$(cd "$proj" && env -i PATH="$stub" HOME="$WORK" \
+        /bin/bash scripts/up.sh "$@" </dev/null 2>&1)"
+  RC=$?
+}
+run_up_partial_tty() {  # <projdir> <stubdir> <keystrokes> -> OUT, RC
+  local proj="$1" stub="$2" keys="$3"
+  ln -sf "$SCRIPT_BIN" "$stub/script"
+  printf '%b' "$keys" > "$WORK/ttyp.$$"
+  OUT="$(cd "$proj" && env -i PATH="$stub" HOME="$WORK" \
+        "$stub/script" -qec "/bin/bash scripts/up.sh --partial" /dev/null \
+        < "$WORK/ttyp.$$" 2>&1)"
+  RC=$?
+  OUT="$(printf '%s' "$OUT" | tr -d '\r')"
+}
+
+# ---------------------------------------------------------------------------
+# CASE 32 — THE PARTIAL RE-PLAN MUST READ THE OPERATOR'S INPUT FILE (round-1
+# F1, HIGH). The normal path does not need `-var input_file=` because the
+# variables are baked into the saved plan; THIS path plans afresh and does.
+# `variables.tf` defaults `input_file` to inputs/input.example.yaml, which
+# EXISTS -- so omitting it is silent: `INPUT=inputs/prod.yaml task up --
+# --partial` would review prod rows and then apply the EXAMPLE config against
+# prod state. Every sibling script passes it (plan.sh, destroy.sh, refresh.sh,
+# up_level.sh, retain.sh); this one did not.
+# A DEFAULT-INPUT FIXTURE WOULD PASS EITHER WAY, so this uses a non-default one.
+P="$WORK/p32"; scratch_project "$P" yes true true
+cp "$UP" "$P/scripts/up.sh"; cp "${SELF_DIR}/scripts/approve.sh" "$P/scripts/approve.sh"
+cp "$P/inputs/input.example.yaml" "$P/inputs/prod.yaml"
+make_stubs "$WORK/bin32" terraform mixed 0 clean
+if [ -n "$SCRIPT_BIN" ]; then
+  ln -sf "$SCRIPT_BIN" "$WORK/bin32/script"
+  printf 'y\ny\nn\nn\nn\nn\n' > "$WORK/tty32.in"   # see CASE 30: destroys are skipped
+  OUT="$(cd "$P" && env -i PATH="$WORK/bin32" HOME="$WORK" INPUT=inputs/prod.yaml \
+        "$WORK/bin32/script" -qec "/bin/bash scripts/up.sh --partial" /dev/null \
+        < "$WORK/tty32.in" 2>&1)"; RC=$?
+  APPLY_LINE="$(grep -a 'apply -input' "$CALLS" | tail -1)"
+  has "$APPLY_LINE" "input_file=inputs/prod.yaml" \
+    && check "CASE 32: the partial apply reads the INPUT that was set" 0 \
+    || check "CASE 32: the partial apply reads the INPUT that was set (got [$APPLY_LINE])" 1
+else
+  skip_check "CASE 32: no 'script' binary, cannot drive a pty"
+fi
+
+# CASE 33 — --partial WITH approve.sh ABSENT must not apply the WHOLE plan
+# (round-1 F7). PARTIAL_TARGETS is only ever set inside the approve.sh branch,
+# so the U1 fallback would apply everything on a single `type yes` -- the same
+# shape already refused for humanInteraction:false ("applying the whole plan
+# under a flag that says partial is the worst reading of an ambiguous
+# request"). Unreachable in the shipped repo, but the fallback is a real,
+# tested branch.
+P="$WORK/p33"; scratch_project "$P" yes true true   # NO approve.sh copied in
+make_stubs "$WORK/bin33" terraform create 0 clean
+run_up_args "$P" "$WORK/bin33" --partial
+[ "$RC" -ne 0 ] && check "CASE 33: --partial without approve.sh is refused" 0 \
+  || check "CASE 33: --partial without approve.sh is refused" 1
+has "$(cat "$CALLS")" "apply" && check "CASE 33b: and it applied nothing" 1 \
+  || check "CASE 33b: and it applied nothing" 0
+
+# CASE 34 — A PLAIN `task up` MUST NOT BE OPTED INTO --partial (round-1 F5).
+# `APPROVE_ARGS=""` was unproven: mutating it to "--partial" left m07 at 180/180
+# and o04 at 80/80, so a plain run where the operator skips one item would have
+# become a targeted partial apply instead of the PRD R-9 abort -- the
+# exceptional path, taken without anyone asking for it.
+P="$WORK/p34"; scratch_project "$P" yes true true
+cp "$UP" "$P/scripts/up.sh"; cp "${SELF_DIR}/scripts/approve.sh" "$P/scripts/approve.sh"
+make_stubs "$WORK/bin34" terraform mixed 0 clean
+if [ -n "$SCRIPT_BIN" ]; then
+  ln -sf "$SCRIPT_BIN" "$WORK/bin34/script"
+  printf 'y\nn\nn\nn\nn\nn\n' > "$WORK/tty34.in"   # a skip, no --partial => abort
+  OUT="$(cd "$P" && env -i PATH="$WORK/bin34" HOME="$WORK" \
+        "$WORK/bin34/script" -qec "/bin/bash scripts/up.sh" /dev/null \
+        < "$WORK/tty34.in" 2>&1)"; RC=$?
+  OUT="$(printf '%s' "$OUT" | tr -d '\r')"
+  [ "$RC" -ne 0 ] && check "CASE 34: a skip WITHOUT --partial aborts" 0 \
+    || check "CASE 34: a skip WITHOUT --partial aborts" 1
+  has "$OUT" "ABORTED" && check "CASE 34b: and says ABORTED" 0 || check "CASE 34b: and says ABORTED" 1
+  has "$(cat "$CALLS")" "apply" && check "CASE 34c: and applies NOTHING" 1 \
+    || check "CASE 34c: and applies NOTHING" 0
+else
+  skip_check "CASE 34: no 'script' binary, cannot drive a pty"
+fi
+
 # CASE 21 — `up` NEVER re-plans, in ANY arm. Placed last and read from the
 # never-truncated log, because an invariant over every run has to run after
 # every run — M-06 put its equivalent mid-file and left seven cases outside it.
@@ -1261,6 +1351,88 @@ done < "$WORK/all_calls.log"
 
 # =============================================================================
 echo
+# ---------------------------------------------------------------------------
+# CASE 28-31 — O-05's `--partial`. THE MEASURED FACT THAT SHAPES IT:
+# `terraform apply -target=X <saved-plan>` SILENTLY IGNORES -target -- measured
+# 2026-10-01 on Terraform v1.15.8 AND OpenTofu v1.12.5 with a two-resource plan
+# and -target naming ONE of them: "Apply complete! Resources: 2 added", both in
+# state, NO warning and NO error on either binary. So a targeted apply MUST NOT
+# be handed the saved plan, or it applies the items the operator just SKIPPED
+# while reporting that it did not. CASE 30b is the assertion that pins it.
+
+# CASE 28 — an unknown argument is refused rather than ignored
+P="$WORK/p28"; scratch_project "$P" yes false false
+make_stubs "$WORK/bin28" terraform create 0 clean
+run_up_args "$P" "$WORK/bin28" --bogus
+[ "$RC" -ne 0 ] && check "an unknown up.sh argument fails" 0 || check "an unknown up.sh argument fails" 1
+has "$OUT" "unknown argument" && check "and the message names it" 0 \
+  || check "and the message names it" 1
+
+# CASE 29 — --partial with humanInteraction:false is a CONTRADICTION, not a
+# no-op: there is no walk, so there is no selection, and applying the WHOLE
+# plan under a flag that says "partial" is the worst reading of the request.
+P="$WORK/p29"; scratch_project "$P" yes false false
+make_stubs "$WORK/bin29" terraform create 0 clean
+run_up_args "$P" "$WORK/bin29" --partial
+[ "$RC" -ne 0 ] && check "--partial with humanInteraction:false is refused" 0 \
+  || check "--partial with humanInteraction:false is refused" 1
+has "$OUT" "nobody to choose" && check "and says why" 0 || check "and says why" 1
+has "$(cat "$CALLS")" "apply" && check "and it applied nothing" 1 \
+  || check "and it applied nothing" 0
+
+# CASE 30 — THE PARTIAL APPLY ITSELF: approve.sh present, a terminal, one item
+# approved and one skipped. The apply must carry -target and must NOT carry
+# the saved plan.
+P="$WORK/p30"; scratch_project "$P" yes true true
+cp "$UP" "$P/scripts/up.sh"; cp "${SELF_DIR}/scripts/approve.sh" "$P/scripts/approve.sh"
+make_stubs "$WORK/bin30" terraform mixed 0 clean
+if [ -n "$SCRIPT_BIN" ]; then
+  # `mixed` is SIX items: create, update, delete, replace, replace, delete.
+  # Approve the two NON-destructive ones and skip the four destructive ones:
+  # --partial refuses to TARGET a destroy (round-1 F6, approve.sh), because
+  # U8's re-type gates the saved plan and a targeted apply does not use it.
+  # So the state this case needs is "something approved, something skipped,
+  # nothing destructive approved".
+  run_up_partial_tty "$P" "$WORK/bin30" 'y\ny\nn\nn\nn\nn\n'
+  APPLY_LINE="$(grep -a 'apply -input' "$CALLS" | tail -1)"
+  has "$APPLY_LINE" "-target=" && check "CASE 30: the partial apply carries -target" 0 \
+    || check "CASE 30: the partial apply carries -target (got [$APPLY_LINE])" 1
+  has "$APPLY_LINE" "tfplan" \
+    && check "CASE 30b: and is NOT handed the saved plan -- -target is SILENTLY IGNORED with one, so this would apply the SKIPPED items (got [$APPLY_LINE])" 1 \
+    || check "CASE 30b: and is NOT handed the saved plan" 0
+  has "$OUT" "R-9" && check "CASE 30c: the exceptional path is logged (R-9)" 0 \
+    || check "CASE 30c: the exceptional path is logged (R-9)" 1
+  [ -e "$P/tfplan.targets" ] && check "CASE 30d: the targets file is cleaned up" 1 \
+    || check "CASE 30d: the targets file is cleaned up" 0
+  # CASE 30e — THE SAVED PLAN IS CONSUMED ON THE PARTIAL PATH TOO (round-1 F4).
+  # `consume_plan || true` in the partial block survived mutation: deleting it
+  # left m07 at 180/180. Not equivalent -- up.sh only checks that $PLAN_OUT
+  # EXISTS, with no staleness test, so a surviving tfplan means the next
+  # `task up` applies the whole stale plan INCLUDING the items just skipped,
+  # which is precisely the hazard --partial exists to avoid.
+  [ -e "$P/tfplan" ] && check "CASE 30e: the saved plan is consumed by a partial apply" 1 \
+    || check "CASE 30e: the saved plan is consumed by a partial apply" 0
+else
+  skip_check "CASE 30: no 'script' binary, cannot drive a pty"
+fi
+
+# CASE 31 — WITHOUT a skip, --partial still applies the saved plan ATOMICALLY.
+# Targeting is a cost, not a preference (PRD R-9), so approving everything must
+# take the normal path even when --partial was passed.
+P="$WORK/p31"; scratch_project "$P" yes true true
+cp "$UP" "$P/scripts/up.sh"; cp "${SELF_DIR}/scripts/approve.sh" "$P/scripts/approve.sh"
+make_stubs "$WORK/bin31" terraform mixed 0 clean
+if [ -n "$SCRIPT_BIN" ]; then
+  run_up_partial_tty "$P" "$WORK/bin31" 'a\n'   # approve ALL six
+  APPLY_LINE="$(grep -a 'apply -input' "$CALLS" | tail -1)"
+  has "$APPLY_LINE" "-target=" && check "CASE 31: nothing skipped => NO targeting (got [$APPLY_LINE])" 1 \
+    || check "CASE 31: nothing skipped => no targeting" 0
+  has "$APPLY_LINE" "tfplan" && check "CASE 31b: the saved plan is applied atomically" 0 \
+    || check "CASE 31b: the saved plan is applied atomically (got [$APPLY_LINE])" 1
+else
+  skip_check "CASE 31: no 'script' binary, cannot drive a pty"
+fi
+
 echo "test_m07_up: $pass passed, $fail failed, $skipped skipped"
 [ "$skipped" -eq 0 ] || echo "  NOTE: skipped assertions are NOT evidence — see the SKIP lines above."
 [ "$fail" -eq 0 ] || exit 1

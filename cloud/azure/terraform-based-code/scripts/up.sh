@@ -55,12 +55,24 @@ set -uo pipefail
 
 # Refused rather than silently dropped — M-06's review found this class reached
 # all the way through the Taskfile, where go-task ate `--` args entirely.
-if [ "$#" -gt 0 ]; then
-  echo "up: FAILED — this task takes no positional arguments, but got: $*" >&2
-  echo "  for a targeted apply, use the per-level tasks: task up:<level>" >&2
-  echo "  (or task up:incremental) — Tracker M-10/PRD U5." >&2
-  exit 1
-fi
+# O-05 ADDED EXACTLY ONE ACCEPTED ARGUMENT, `--partial`, and the allowlist is
+# deliberately an allowlist: the reason this guard exists is that an arbitrary
+# `-target=...` smuggled through `task up --` would bypass the reviewed plan,
+# so widening it to "anything starting with --" would reopen what it closed.
+PARTIAL=0
+PARTIAL_TARGETS=""
+for __a in "$@"; do
+  case "$__a" in
+    --partial) PARTIAL=1 ;;
+    *)
+      echo "up: FAILED — unknown argument \"$__a\"; this task takes none except --partial." >&2
+      echo "  for a targeted apply, use the per-level tasks: task up:<level>" >&2
+      echo "  (or task up:incremental) — Tracker M-10/PRD U5." >&2
+      echo "  to apply only the items you approve in the per-item walk:" >&2
+      echo "      task up -- --partial          (PRD R-9; exceptional)" >&2
+      exit 1 ;;
+  esac
+done
 
 _src_dir="${BASH_SOURCE[0]%/*}"
 [ "$_src_dir" = "${BASH_SOURCE[0]}" ] && _src_dir="."
@@ -72,6 +84,7 @@ cd "$PROJECT_DIR" || exit 2
 
 INPUT="${INPUT:-inputs/input.example.yaml}"
 PLAN_OUT="${PLAN_OUT:-tfplan}"
+
 
 # ---- the IaC binary ---------------------------------------------------------
 IAC=""
@@ -415,88 +428,141 @@ fi
 # The gate is unchanged either way: `forget` drops a resource
 # from state without touching infrastructure — nothing is destroyed, so there
 # is nothing for U8 to guard. Do not "fix" that by adding it.
-if ! DESTROYS="$(jq -r '
-  [ .resource_changes[]? | select(.change.actions | index("delete")) ] as $d
-  | ($d | map(select((.address | type) != "string"      # equivalent-mutant: see note
-                     or (.address | length) == 0
-                     or (.address | explode
-                         | any(. < 32 or . == 127)))) | length) as $unusable
-  | if $unusable > 0 then
-      error("\($unusable) destroy(s) have an address that cannot be shown")
-    else $d[].address
-    end' <<<"$SHOW_JSON")"; then
-  echo "up: FAILED — this plan destroys resources whose addresses cannot be" >&2
-  echo "  shown (missing, empty, or spanning lines), so they cannot be" >&2
-  echo "  reviewed or confirmed. Refusing (U8)." >&2
+# ---- U8's destroy gate, AS A FUNCTION so it can run TWICE ------------------
+# Extracted at O-05. It used to be straight-line code that ran once, against
+# the saved plan. `--partial` then DISCARDS that plan and builds a different
+# one, so a destroy introduced by the re-plan -- through drift, or through a
+# different input file -- would have been gated by nothing but terraform's
+# generic "Enter a value:" prompt, which is exactly the reflex keystroke U8's
+# address re-type exists to defeat. Round-1 review raised this (F6); the
+# alternative was a second copy of the rule, which is how two copies drift.
+# Takes the `show -json` of the plan to gate. Returns non-zero to refuse.
+destroy_gate() {
+  local _json="$1" _destroys _count=0 _addr _first _typed
+  if ! _destroys="$(jq -r '
+    [ .resource_changes[]? | select(.change.actions | index("delete")) ] as $d
+    | ($d | map(select((.address | type) != "string"      # equivalent-mutant: see note
+                       or (.address | length) == 0
+                       or (.address | explode
+                           | any(. < 32 or . == 127)))) | length) as $unusable
+    | if $unusable > 0 then
+        error("\($unusable) destroy(s) have an address that cannot be shown")
+      else $d[].address
+      end' <<<"$_json")"; then
+    echo "up: FAILED — this plan destroys resources whose addresses cannot be" >&2
+    echo "  shown (missing, empty, or spanning lines), so they cannot be" >&2
+    echo "  reviewed or confirmed. Refusing (U8)." >&2
+    return 1
+  fi
+
+  # Counted FROM THE NAMES. The `[ -n ]` filter is what turns a name lost in
+  # transit into a lost COUNT, so it is safe only because the rule above
+  # guarantees nothing jq emits can arrive empty. That is a dependency between
+  # two places, written down here because it is not visible from either alone.
+  _count=0
+  while IFS= read -r _addr; do
+    [ -n "$_addr" ] && _count=$((_count + 1))
+  done <<<"$_destroys"
+
+  # ---- U8: destroy safety ------------------------------------------------------
+  if [ "$_count" -gt 0 ]; then
+    echo "up: this plan _destroys or REPLACES ($_count):"
+    # A read loop, not `printf '%s\n' $_destroys`: unquoted, an address with a
+    # space in it — `module.access.azurerm_role_assignment.this["my key"]` is
+    # legal — was split across lines, so the listing misreported what was about
+    # to be destroyed and the address the operator is asked to re-type was
+    # unreadable.
+    while IFS= read -r _addr; do
+      [ -n "$_addr" ] && echo "  $_addr"
+    done <<<"$_destroys"
+    if [ "$CONFIRM_DESTROY" = "true" ]; then
+      echo "up: execution.confirmDestroy=true — destroy permitted (U8)."
+    elif [ "$HUMAN" != "true" ]; then
+      # U8's headline: the non-interactive, unconfirmed case must not proceed.
+      echo "up: FAILED — this plan destroys or replaces resources, but" >&2
+      echo "  execution.humanInteraction=false and execution.confirmDestroy=false." >&2
+      echo "  Refusing to destroy without a confirmation nobody can give (U8)." >&2
+      echo "  set execution.confirmDestroy: true to allow it, or re-plan." >&2
+      return 1
+    elif [ ! -t 0 ]; then
+      echo "up: FAILED — a destroy needs confirmation and stdin is not a" >&2
+      echo "  terminal, so there is nobody to ask (U8)." >&2
+      echo "  set execution.confirmDestroy: true for unattended runs." >&2
+      return 1
+    else
+      # Elevated confirmation: re-type the address. Deliberately NOT y/n — the
+      # point is that it cannot be satisfied by a reflex keystroke.
+      # A here-string into `read`, not `| head -1`: both are builtins, so this
+      # forks nothing and cannot take SIGPIPE under `pipefail` (R-34). It also
+      # removes a dependency on `head` being present, which the suite only
+      # satisfied by accident through a second PATH entry.
+      IFS= read -r _first <<<"$_destroys"
+      echo "up: to confirm, re-type this address exactly:"
+      echo "      $_first"
+      printf 'up: address> '
+      IFS= read -r _typed || _typed=""
+      if [ "$_typed" != "$_first" ]; then
+        echo "up: ABORTED — that does not match; nothing was applied." >&2
+        return 1
+      fi
+      echo "up: destroy confirmed (U8)."
+    fi
+  fi
+  return 0
+}
+
+destroy_gate "$SHOW_JSON" || exit 1
+
+# ---- U1 / U6 / U7: approval --------------------------------------------------
+if [ "$HUMAN" != "true" ] && [ "$PARTIAL" -eq 1 ]; then
+  # --partial SELECTS items during the per-item walk. With humanInteraction
+  # false there IS no walk, so there is no selection -- and silently applying
+  # the WHOLE plan under a flag that says "partial" is the worst reading of
+  # an ambiguous request. Refuse instead of guessing which half they meant.
+  echo "up: FAILED — --partial needs the per-item walk to choose items, but" >&2
+  echo "  execution.humanInteraction=false, so there is nobody to choose (U7)." >&2
+  echo "  drop --partial to apply the whole saved plan, or set" >&2
+  echo "  execution.humanInteraction: true to select items." >&2
   exit 1
 fi
 
-# Counted FROM THE NAMES. The `[ -n ]` filter is what turns a name lost in
-# transit into a lost COUNT, so it is safe only because the rule above
-# guarantees nothing jq emits can arrive empty. That is a dependency between
-# two places, written down here because it is not visible from either alone.
-DESTROY_COUNT=0
-while IFS= read -r _addr; do
-  [ -n "$_addr" ] && DESTROY_COUNT=$((DESTROY_COUNT + 1))
-done <<<"$DESTROYS"
-
-# ---- U8: destroy safety ------------------------------------------------------
-if [ "$DESTROY_COUNT" -gt 0 ]; then
-  echo "up: this plan DESTROYS or REPLACES ($DESTROY_COUNT):"
-  # A read loop, not `printf '%s\n' $DESTROYS`: unquoted, an address with a
-  # space in it — `module.access.azurerm_role_assignment.this["my key"]` is
-  # legal — was split across lines, so the listing misreported what was about
-  # to be destroyed and the address the operator is asked to re-type was
-  # unreadable.
-  while IFS= read -r _addr; do
-    [ -n "$_addr" ] && echo "  $_addr"
-  done <<<"$DESTROYS"
-  if [ "$CONFIRM_DESTROY" = "true" ]; then
-    echo "up: execution.confirmDestroy=true — destroy permitted (U8)."
-  elif [ "$HUMAN" != "true" ]; then
-    # U8's headline: the non-interactive, unconfirmed case must not proceed.
-    echo "up: FAILED — this plan destroys or replaces resources, but" >&2
-    echo "  execution.humanInteraction=false and execution.confirmDestroy=false." >&2
-    echo "  Refusing to destroy without a confirmation nobody can give (U8)." >&2
-    echo "  set execution.confirmDestroy: true to allow it, or re-plan." >&2
-    exit 1
-  elif [ ! -t 0 ]; then
-    echo "up: FAILED — a destroy needs confirmation and stdin is not a" >&2
-    echo "  terminal, so there is nobody to ask (U8)." >&2
-    echo "  set execution.confirmDestroy: true for unattended runs." >&2
-    exit 1
-  else
-    # Elevated confirmation: re-type the address. Deliberately NOT y/n — the
-    # point is that it cannot be satisfied by a reflex keystroke.
-    # A here-string into `read`, not `| head -1`: both are builtins, so this
-    # forks nothing and cannot take SIGPIPE under `pipefail` (R-34). It also
-    # removes a dependency on `head` being present, which the suite only
-    # satisfied by accident through a second PATH entry.
-    IFS= read -r FIRST_DESTROY <<<"$DESTROYS"
-    echo "up: to confirm, re-type this address exactly:"
-    echo "      $FIRST_DESTROY"
-    printf 'up: address> '
-    IFS= read -r TYPED || TYPED=""
-    if [ "$TYPED" != "$FIRST_DESTROY" ]; then
-      echo "up: ABORTED — that does not match; nothing was applied." >&2
-      exit 1
-    fi
-    echo "up: destroy confirmed (U8)."
-  fi
-fi
-
-# ---- U1 / U6 / U7: approval --------------------------------------------------
 if [ "$HUMAN" != "true" ]; then
   echo "up: execution.humanInteraction=false — applying the saved plan (U7)."
 elif [ -f "scripts/approve.sh" ]; then
   # U6's per-item gate (O-04). It owns the prompting, including whether it can
   # run without a terminal, so this delegates BEFORE the tty check below.
-  echo "up: per-item LISTING via scripts/approve.sh (O-04); approval is"
-  echo "  whole-plan (U1) until the y/n/a/q prompts land with O-05."
-  if ! bash scripts/approve.sh "$PLAN_OUT"; then
+  echo "up: per-item review via scripts/approve.sh (U6 — O-04 rendered the"
+  echo "  rows, O-05 added the y/n/a/q walk and --partial)."
+  if [ "$PARTIAL" -eq 1 ]; then
+    APPROVE_ARGS="--partial"
+  else
+    APPROVE_ARGS=""
+  fi
+  # shellcheck disable=SC2086 -- APPROVE_ARGS is a controlled literal, not input
+  if ! bash scripts/approve.sh $APPROVE_ARGS "$PLAN_OUT"; then
     echo "up: ABORTED — approval was refused; nothing was applied." >&2
     exit 1
   fi
+  # approve.sh writes this ONLY when items were skipped under --partial. Its
+  # absence means "apply the saved plan whole", which is the default and the
+  # safer instrument.
+  if [ -s "${PLAN_OUT}.targets" ]; then
+    PARTIAL_TARGETS="${PLAN_OUT}.targets"
+  fi
+elif [ "$PARTIAL" -eq 1 ]; then
+  # --partial SELECTS items during the per-item walk, and the walk lives in
+  # scripts/approve.sh. Without that file there is no selection, so the U1
+  # fallback below would apply the WHOLE plan on a single `type yes` -- under
+  # a flag that says "partial". That is the same worst-reading-of-an-ambiguous
+  # -request this script already refuses for humanInteraction:false, and it is
+  # refused here for the same stated reason (round-1 F7). Unreachable in the
+  # shipped repo, because approve.sh is committed; the fallback branch is real
+  # and tested, so the hole would be real too.
+  echo "up: FAILED — --partial needs the per-item walk, and" >&2
+  echo "  scripts/approve.sh is not present here, so there is no walk and no" >&2
+  echo "  selection. Refusing rather than applying the whole plan under a flag" >&2
+  echo "  that says partial. Drop --partial to apply it all." >&2
+  exit 1
 elif [ ! -t 0 ]; then
   echo "up: FAILED — execution.humanInteraction=true means this task asks" >&2
   echo "  before applying, but stdin is not a terminal, so there is nobody to" >&2
@@ -535,6 +601,68 @@ consume_plan() {
   fi
   return 0
 }
+
+# ---- --partial: a TARGETED apply, FROM CONFIGURATION, never from the plan ---
+# THE SAVED PLAN CANNOT BE TARGETED, AND THAT IS MEASURED, not assumed.
+# `terraform apply -target=X <saved-plan>` SILENTLY IGNORES -target: measured
+# 2026-10-01 on Terraform v1.15.8 AND OpenTofu v1.12.5 with a two-resource
+# plan and -target naming one of them -- "Apply complete! Resources: 2 added",
+# both resources in state, NO warning and NO error on either binary. Handing
+# the saved plan to a targeted apply would therefore apply the items the
+# operator JUST SKIPPED, while printing that only the approved ones were
+# applied. That is worse than having no --partial at all, so this branch
+# re-plans from configuration and the saved plan is discarded.
+# NO -auto-approve HERE, deliberately: a targeted run from configuration is
+# NOT the plan that was reviewed, so terraform shows its own plan and asks.
+# That is the safety net for the drift between the two.
+if [ -n "$PARTIAL_TARGETS" ]; then
+  TARGET_ARGS=()
+  while IFS= read -r _t; do
+    [ -n "$_t" ] && TARGET_ARGS+=("-target=$_t")
+  done < "$PARTIAL_TARGETS"
+  # UNREACHABLE BY CONSTRUCTION, AND SAID SO RATHER THAN LEFT LOOKING COVERED
+  # (round-1 F8). Mutating `-eq 0` to `-eq 99` leaves m07 green, because
+  # nothing can reach it: PARTIAL_TARGETS is only set when the file is `-s`
+  # (non-empty), and approve.sh refuses to write an empty one. It survives as
+  # defence in depth against a future approve.sh that writes blank lines --
+  # `[ -n "$_t" ]` would filter them all out and leave the array empty, and an
+  # empty -target list means EVERYTHING to terraform, not nothing. Recorded as
+  # untested-because-unreachable, per R-30, instead of counted as covered.
+  if [ "${#TARGET_ARGS[@]}" -eq 0 ]; then
+    echo "up: FAILED — --partial produced no targets; refusing to apply." >&2
+    echo "  an empty -target list does NOT mean 'apply nothing' to terraform." >&2
+    exit 1
+  fi
+  echo "up: PARTIAL APPLY (PRD R-9 — exceptional, and logged because of it):"
+  printf '  %s\n' "${TARGET_ARGS[@]}"
+  echo "up: the reviewed plan is NOT used — terraform and tofu both IGNORE"
+  echo "  -target when given a saved plan, which would apply the skipped items"
+  echo "  too. Re-planning from configuration instead; the U5 targeting caveat"
+  echo "  applies, and terraform will show its own plan and ask."
+  consume_plan || true
+  rm -f "$PARTIAL_TARGETS" 2>/dev/null
+  # `-var input_file=` IS REQUIRED HERE AND NOWHERE ELSE IN THIS SCRIPT
+  # (round-1 F1, HIGH). The normal path applies a SAVED plan, which already has
+  # the variables baked in; this path re-plans from configuration and so needs
+  # the operator's input file. Omitting it was SILENT, not an error:
+  # variables.tf defaults `input_file` to inputs/input.example.yaml, which
+  # EXISTS -- so `INPUT=inputs/prod.yaml task up -- --partial` reviewed prod
+  # rows and would then have applied the EXAMPLE config against prod state.
+  # plan.sh, destroy.sh, refresh.sh, up_level.sh and retain.sh all pass it;
+  # this was the one that did not. Taskfile.yml:331 records the same defect
+  # class for a sibling task.
+  echo "up: $IAC apply -input=false -var input_file=$INPUT ${TARGET_ARGS[*]}"
+  "$IAC" apply -input=false -var "input_file=$INPUT" "${TARGET_ARGS[@]}"
+  APPLY_RC=$?
+  if [ "$APPLY_RC" -ne 0 ]; then
+    echo "up: FAILED — $IAC apply exited $APPLY_RC (see the output above)." >&2
+    exit 1
+  fi
+  echo "up: partial apply complete. State has moved, so the old plan was"
+  echo "  discarded: re-run 'task plan' before the next apply."
+  echo "  next: task output   (terraform output -json -> report)"
+  exit 0
+fi
 
 echo "up: $IAC apply -input=false $PLAN_OUT"
 # NOT captured: a long apply must stream, and the operator watching it is the

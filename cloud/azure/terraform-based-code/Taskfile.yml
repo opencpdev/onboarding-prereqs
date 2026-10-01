@@ -221,9 +221,14 @@ tasks:
       confirmDestroy:false a plan containing destroys FAILS FAST instead of
       nuking silently (U8); interactively it demands the address be re-typed.
 
-      Per-item approval (U6) is scripts/approve.sh, Tracker O-04 — delegated
-      to when present, otherwise this falls back to whole-plan approval and
-      says so.
+      Per-item approval (U6) is scripts/approve.sh — O-04 renders the rows,
+      O-05 added the y/n/a/q walk. Delegated to when present, otherwise this
+      falls back to whole-plan approval and says so.
+
+      `task up -- --partial` applies ONLY the items approved in the walk, via
+      -target (PRD R-9: exceptional, and logged). It re-plans from
+      configuration because terraform and tofu BOTH silently ignore -target
+      when given a saved plan, which would apply the skipped items too.
 
       The plan is CONSUMED whether the apply succeeds or fails: a partial
       apply has moved state, so that plan is stale.

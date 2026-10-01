@@ -243,12 +243,21 @@ change straight from the plan JSON — no resource type is special-cased, so
 anything Terraform can plan, this can list:
 
 ```
-approve: 3 item(s) in tfplan (per-item LISTING, O-04; approval below is whole-plan U1):
+approve: 3 item(s) in tfplan (per-item review, U6):
 
   ACTION   ADDRESS                                      CHANGED
   create   module.network.azurerm_virtual_network.vnet  location, name
   update   module.aks.azurerm_kubernetes_cluster.this   fqdn(unknown), node_count
   replace  module.bastion.azurerm_bastion_host.this     sku
+
+approve: per-item review (U6). y=apply this one, n=skip it,
+  a=apply this and all remaining, q=quit and apply nothing.
+approve: --partial is off, so a single 'n' aborts the whole apply —
+  a saved plan is atomic and cannot be applied in part (PRD R-9).
+
+  [1/3] create module.network.azurerm_virtual_network.vnet
+        changes: location, name
+approve: apply this item? [y/n/a/q] >
 ```
 
 That block is the script's ACTUAL output, captured from a run against exactly
@@ -273,19 +282,62 @@ then said it was the delete case; both were written from intuition about what
 Terraform "should" emit. The answer above was obtained by running the script
 against a pure delete and against a move and reading what came out.)
 
-Note the header says **LISTING**, not gate: per-item `y`/`n`/`a`/`q` approval is
-Tracker **O-05**. What this script asks is U1's single whole-plan question.
-Routing on `execution.humanInteraction` already works — `scripts/up.sh` reads it
-and skips the prompt when it is `false`, which is what the table below
-documents; what **O-06** still owes is a dedicated Taskfile
-target for approval that no-ops under `humanInteraction: false` — it does not
-exist yet, so do not look for it.
+**You answer one item at a time.** `y` applies this one, `n` skips it, `a`
+applies this one and every remaining item without asking again, and `q` quits
+without applying anything. An answer it does not recognise — including a bare
+ENTER — is **not** approval; it asks again. If the input runs out before the
+last item, it refuses rather than treating silence as consent.
 
-**It then asks once, for the whole plan** — `y/n/a/q` per item is Tracker O-05.
-A saved plan is atomic (PRD R-9), so a refusal aborts the entire apply; nothing
-is applied in part. If stdin is not a terminal it refuses rather than assuming
-approval: that is what `humanInteraction: false` is for, and that choice is
-visible in your config instead of hidden in a pipe.
+**Skipping an item aborts the whole apply, by default.** That is not
+timidity: a saved plan is a single atomic artefact, so it is all of it or none
+(PRD R-9). If you genuinely want only some of it, say so explicitly:
+
+```bash
+task up -- --partial
+```
+
+With `--partial`, skipped items are excluded and the approved ones are applied
+with `-target`. Terraform treats targeting as exceptional, so it is logged
+every time, and the U5 targeting caveat applies.
+
+> **Why `--partial` re-plans instead of using the plan you just reviewed.**
+> `terraform apply -target=… <saved-plan>` **silently ignores `-target`** —
+> measured on Terraform v1.15.8 and OpenTofu v1.12.5: a two-resource plan
+> applied with `-target` naming one of them reports `Resources: 2 added`, with
+> no warning and no error. Had `--partial` been built the obvious way, it
+> would have applied the items you just skipped while telling you it had not.
+> So it re-plans from configuration with the approved addresses, discards the
+> saved plan, and does **not** pass `-auto-approve` — Terraform shows its own
+> plan and asks, because a targeted run is not the plan you reviewed.
+
+`--partial` needs the walk, so combining it with `humanInteraction: false` is
+refused rather than quietly applying everything.
+
+**`--partial` will not target a destroy or a replace.** If you approve a
+destroying item *and* skip something else, it refuses and tells you so. The
+reason is U8: the elevated "re-type the address" confirmation gates the
+**saved** plan, and a targeted apply does not use the saved plan — so on that
+path a destroy would be gated by nothing stronger than Terraform's ordinary
+`Enter a value:`. Your two options are both safe:
+
+- drop `--partial` and apply the whole plan — U8 will ask you to re-type the
+  address; or
+- **skip** the destroying items and re-run with `--partial` — the targeted set
+  is then destroy-free.
+
+Skipping a destroy is fine; approving one under `--partial` is what is refused.
+Note that approving *everything* under `--partial` is also fine: nothing is
+skipped, so no targeted apply is built and the ordinary atomic path runs.
+
+Routing on `execution.humanInteraction` already works — `scripts/up.sh` reads it
+and skips the prompts when it is `false`, which is what the table below
+documents; what **O-06** still owes is a dedicated Taskfile target for approval
+that no-ops under `humanInteraction: false` — it does not exist yet, so do not
+look for it.
+
+If stdin is not a terminal it refuses rather than assuming approval: that is
+what `humanInteraction: false` is for, and that choice is visible in your
+config instead of hidden in a pipe.
 
 
 

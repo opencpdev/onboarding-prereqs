@@ -79,10 +79,13 @@ rc() { # action-json, address, before, after
 # U1 prompt. Piping INTO `script` is what makes the child see a terminal —
 # piping inside it does not, and that distinction is the whole point: a piped
 # "yes" is deliberately NOT approval, which CASE 16 pins.
-run_approve_tty() { # answer, plan-json -> stdout (CR-stripped), then rc=N
+run_approve_tty() { # answer(s), plan-json -> stdout (CR-stripped), then rc=N
+  # `%b`, not `%s`: O-05's walk asks once PER ITEM, so a multi-item case needs
+  # several answers and passes them as 'y\nn'. With %s that arrives as the
+  # literal four characters and the walk sees ONE unparseable answer.
   : > "$CALL_LOG"
   local out rc
-  out="$( cd "$WORK/cwd" && printf '%s\n' "$1" \
+  out="$( cd "$WORK/cwd" && printf '%b\n' "$1" \
           | PLAN_JSON="$2" script -qec "bash '$ROOT/scripts/approve.sh' tfplan" /dev/null 2>&1 )"
   rc=$?
   printf '%s\nrc=%s\n' "$(printf '%s' "$out" | tr -d '\r')" "$rc"
@@ -127,9 +130,14 @@ OUT="$(run_approve_tty "" "$(mkplan '')")"
 has "rc=0" "$OUT" "CASE 5: an empty plan exits 0 AT A TERMINAL"
 case "$OUT" in *"type yes"*) bad "CASE 5b: an empty plan must not prompt";; *) ok "CASE 5b: and does not prompt";; esac
 
-# CASE 6 — U1's gate is PRESERVED: 'yes' approves, anything else refuses
-OUT="$(run_approve_tty yes "$P_TWO")"
-has "rc=0" "$OUT" "CASE 6: typing yes at a TERMINAL approves (exit 0)"
+# CASE 6 — THE GATE IS PRESERVED: an affirmative approves, anything else
+# refuses. THE ANSWER VOCABULARY CHANGED AT O-05: this said `yes` because
+# O-04 held U1's single whole-plan question as a placeholder. O-05 replaced it
+# with the per-item y/n/a/q walk that PRD U6 specifies, so `a` (apply this and
+# all remaining) is the one-keystroke equivalent. The INVARIANT under test is
+# unchanged and is what matters: an affirmative at a TERMINAL exits 0.
+OUT="$(run_approve_tty a "$P_TWO")"
+has "rc=0" "$OUT" "CASE 6: an affirmative at a TERMINAL approves (exit 0)"
 OUT="$(run_approve n "$P_TWO")"
 case "$OUT" in *rc=0*) bad "CASE 6b: a non-yes answer must REFUSE";; *) ok "CASE 6b: a non-yes answer refuses (non-zero)";; esac
 
@@ -184,16 +192,28 @@ case "$OUT" in *rc=0*) bad "CASE 11: with no answer available it must not approv
 
 # CASE 12 — rows are rendered BEFORE the question, or the operator is being
 # asked to approve something they have not been shown.
-OUT="$(run_approve no "$P_TWO")"
+# AT A PTY, AND MATCHING THE REAL PROMPT (round-1/O-05 F10). This used
+# `run_approve` (a pipe) and grepped for `yes` -- but O-05 removed the last
+# `type yes` prompt, so the only line containing "yes" became the TTY-GATE
+# REFUSAL. The case was then asserting "rows precede the refusal message",
+# which is not what its name says and is true for an uninteresting reason.
+# A pty run and the actual prompt string restore the meaning.
+OUT="$(run_approve_tty q "$P_TWO")"
 ROW_LINE="$(printf '%s' "$OUT" | grep -n 'azurerm_virtual_network' | head -1 | cut -d: -f1)"
-ASK_LINE="$(printf '%s' "$OUT" | grep -n 'yes' | head -1 | cut -d: -f1)"
+ASK_LINE="$(printf '%s' "$OUT" | grep -n 'y/n/a/q' | head -1 | cut -d: -f1)"
 { [ -n "$ROW_LINE" ] && [ -n "$ASK_LINE" ] && [ "$ROW_LINE" -lt "$ASK_LINE" ]; } \
   && ok "CASE 12: rows are shown before the approval question" \
   || bad "CASE 12: rows must precede the question (row=$ROW_LINE ask=$ASK_LINE)"
 
-# CASE 13 — it says per-item prompts are O-05, rather than implying it is U6.
-OUT="$(run_approve_tty no "$P_TWO")"
-has "O-05" "$OUT" "CASE 13: it names O-05 as the owner of per-item prompts"
+# CASE 13 — IT IS U6 NOW, SO IT SAYS SO. This asserted the string "O-05",
+# because O-04 shipped a whole-plan placeholder and had to say the per-item
+# prompts were somebody else's row. O-05 BUILT them, so that notice would now
+# be false; asserting it would have mechanically blocked the feature from
+# landing -- the same trap tests/test_n09_guide.sh fell into when it probed
+# `approve.sh` as UNBUILT after it shipped (round-3 F2). The replacement
+# asserts the thing that is now true: the walk offers the four U6 answers.
+OUT="$(run_approve_tty q "$P_TWO")"
+has "y/n/a/q" "$OUT" "CASE 13: the per-item walk offers U6's four answers"
 
 # CASE 14 — a plan with NO resource_changes key at all (terraform omits it when
 # empty) is still a valid plan, not a parse failure.
@@ -292,7 +312,13 @@ case "$OUT" in *rc=0*) bad "CASE 23b: an OUTPUT-ONLY plan piped must not approve
 # it stops at the tty gate and never reaches the answer check — mutation-proven
 # dead: `if false` for the answer test left the suite green while a real pty
 # answering `n` flipped rc 1 -> 0.
-OUT="$(run_approve_tty n "$P_TWO")"
+# O-05 NOTE: `P_TWO` has two items and the walk asks once per item, so a lone
+# `n` now leaves the second item unanswered -- which fails closed for a
+# DIFFERENT reason (nobody left to ask) and would let this case pass without
+# the answer check it exists to prove. Both answers are supplied so the
+# refusal is attributed to the `n`, not to the EOF.
+OUT="$(run_approve_tty 'n
+n' "$P_TWO")"
 case "$OUT" in *rc=0*) bad "CASE 24: answering 'n' AT A TERMINAL must refuse";; *) ok "CASE 24: answering 'n' at a terminal refuses";; esac
 has "REFUSED" "$OUT" "CASE 24b: and says so"
 
