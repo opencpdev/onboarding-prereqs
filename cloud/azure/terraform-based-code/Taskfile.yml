@@ -11,8 +11,11 @@
 #   task --list
 # Still to land as EPIC M *TASKS* as of M-12: CI wiring (M-11) only — and M-11
 # is BLOCKED on N-02 (secrets handling), not just on this row. M-13 (pre-commit)
-# adds no task and is Partial. `approve` (O-04) and `decommission` (O-06)
-# are Epic O and were listed here in error. Epic M also has M-13 (pre-commit
+# adds no task and is Partial. `approve` and `decommission` SHIPPED at
+# O-06 and are defined below; they were listed here as outstanding, which is
+# the same "shipped, documented as pending" shape O-06 fixed in the guide,
+# surviving in this file because test_n09_guide.sh CASE 14 scans the guide
+# only. Epic M also has M-13 (pre-commit
 # slice) at Partial, which adds no task and so appears nowhere in this file.
 # This list has been wrong in every form it has taken, which is why the lines
 # above tell you to derive it from `task --list` instead of trusting it.
@@ -242,6 +245,78 @@ tasks:
       # `{{.CLI_ARGS}}` so the script's refusal of positional arguments is
       # reachable through the task — without it go-task drops `--` args.
       - bash scripts/up.sh {{.CLI_ARGS}}
+
+  approve:
+    desc: >
+      Review the SAVED plan per item (U6, Tracker O-04/O-05) — delegates to
+      scripts/approve.sh. NO-OP when execution.humanInteraction is false
+      (PRD §10 U7), so a CI pipeline can run plan -> approve -> up
+      unconditionally and this step simply steps aside.
+
+      It only REVIEWS: it never plans and never applies. `task up` runs it
+      again on the way to applying, so running it here is a safe dry
+      inspection of exactly what `up` will ask about.
+
+      `--partial` belongs on `task up -- --partial`, NOT here: this task never
+      applies, and the selection it would write is cleared the next time
+      approval runs, so `task approve -- --partial` has no durable effect.
+      Note --partial refuses to target a destroy or a replace: U8's
+      confirmation gates the saved plan, and a targeted apply does not use it.
+
+      When the flag cannot be read — no yq, no input file, a value that is
+      neither true nor false — it PROMPTS rather than skipping. The no-op
+      direction exits 0, and up.sh reads exit 0 as approval, so "cannot tell"
+      must never mean "skip the gate".
+
+      Override the input with INPUT=inputs/your.yaml, the plan with PLAN_OUT.
+    env:
+      INPUT: '{{.INPUT}}'
+      # PLAN_OUT IS REQUIRED HERE (round-3 F1, HIGH). go-task CLI arguments are
+      # template VARIABLES, not environment variables, so without this line
+      # `task approve PLAN_OUT=plans/prod.tfplan` reviewed `tfplan` while
+      # `task up PLAN_OUT=plans/prod.tfplan` APPLIED prod — the operator
+      # approves one plan and a different one runs. Measured: a prod plan
+      # DELETING the cluster was never shown; the review listed a resource-group
+      # create from the default file. `plan`, `up` and `policy` all declare it;
+      # this target shipped without it, which is round-1 F4 ("reviewing a stale
+      # plan silently") reintroduced one layer up, in the target O-06 added.
+      PLAN_OUT: '{{.PLAN_OUT}}'
+    cmds:
+      - bash scripts/approve.sh {{.CLI_ARGS}}
+
+  decommission:
+    desc: >
+      Tear down the levels whose resolved lifecycle intent is DECOMMISSION
+      (create:false, delete:true) — Tracker O-06, DL-16.
+
+      It destroys NOTHING itself and never calls `terraform apply`. Each
+      level's module count is already driven by its resolved intent, so a
+      level marked delete:true resolves to count 0 and the plan proposes its
+      destruction; this routes through `plan` and `up`, where U8's destroy
+      confirmation and the U6 approval walk already live. One home per rule.
+
+      What it adds: it REFUSES when no level is marked for deletion rather
+      than planning a no-op and exiting 0; it REFUSES a DL-16 conflict that
+      `terraform plan` would reject (console evaluates locals only, so it
+      does not run the validation resource); and it NAMES the levels before
+      anything runs.
+
+      `enabled: false` RETAINS — only `delete: true` destroys. To stop
+      managing a level without destroying it, use `task retain`.
+
+      `task decommission -- --dry-run` names the set and stops.
+    env:
+      INPUT: '{{.INPUT}}'
+      # Its `plan.sh`/`up.sh` children both read PLAN_OUT, so without this the
+      # override is SILENTLY DROPPED and both fall back to `tfplan` --
+      # CLOBBERING the saved plan the operator may be holding, then applying
+      # it. (This comment first said "or the teardown writes and applies
+      # different files", which is WRONG: both children fall back to the SAME
+      # file, so they never disagree. Measured with echoing stubs at round 4;
+      # a comment is a claim, R-30.)
+      PLAN_OUT: '{{.PLAN_OUT}}'
+    cmds:
+      - bash scripts/decommission.sh {{.CLI_ARGS}}
 
   retain:
     desc: "Stop managing levels whose resolved lifecycle intent is RETAIN (create:false, delete:false) — `terraform state rm`, nothing is destroyed (O-03, DL-16)"

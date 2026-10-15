@@ -114,6 +114,9 @@ task lint               # yamllint + cue vet over input.yaml, + check_refs (M-12
 task test               # terraform test (mock_provider) + shell suites + opa test (M-05, M-12)
 task plan               # terraform plan -out, with a saved plan (M-06)
 task policy             # OPA/Rego guardrails over the SAVED plan (M-12)
+task approve            # review the saved plan per item (y/n/a/q) WITHOUT applying;
+                        #   a no-op when execution.humanInteraction:false, so CI can
+                        #   run it unconditionally (O-04/O-05/O-06, PRD U6/U7)
 task up                 # approve → apply the saved plan (M-07)
 task up:<level>         # targeted apply, one level (M-10)
 task up:incremental     # every level in dependency order, one at a time (M-10)
@@ -122,10 +125,14 @@ task output             # terraform output -json -> report (M-08)
 task refresh            # refresh-only plan (M-09)
 task retain             # stop managing levels resolved to RETAIN -- `terraform state rm`,
                         #   nothing destroyed (O-03, DL-16). `task retain -- --dry-run` previews.
+task decommission       # tear down levels resolved to DECOMMISSION (lifecycle.delete:
+                        #   true). Names the set, refuses when nothing is marked, and
+                        #   routes through plan/up so U8's destroy guard runs (O-06).
+                        #   `task decommission -- --dry-run` previews.
 task destroy            # guarded destroy (M-09)
 ```
 
-All of the above exist as of M-12. For what is still outstanding, read
+All of the above exist. (This read "as of M-12" until O-06 added `approve` and `decommission` to the list above it — a date stamp on a list that keeps growing goes stale the next time the list grows.) For what is still outstanding, read
 `tracker-status.md` — this paragraph used to enumerate it and was wrong again
 within one commit, so it now points rather than lists. DERIVE the real task
 list with `task --list` rather

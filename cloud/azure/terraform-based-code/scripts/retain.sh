@@ -35,9 +35,22 @@
 # NO CONFIRMATION PROMPT YET, and this header used to overclaim by saying it
 # "refuses to guess" -- it prints what it will forget and then mutates state
 # without asking. CLAUDE.md's per-item human-in-loop rule (execution.humanInteraction)
-# should gate this the way `up` is gated; that routing is O-06's item and is
-# recorded there rather than half-built here. Until then `--dry-run` is the
-# preview, and it is the honest description of what this script does.
+# should gate this the way `up` is gated. That was deferred to O-06, which
+# has NOW SHIPPED and did NOT add a prompt here -- so this is no longer a
+# pending deferral but an open question nobody owns. (Left as a pointer
+# rather than silently deleted: a deferral to a CLOSED item is a dangling
+# claim, which is the class O-06 round 5 found in four places.)
+# I REWROTE THE FIRST HALF OF THIS PARAGRAPH AND LEFT THE SECOND HALF SAYING
+# THE OPPOSITE (round-6 F9): it still read "It is recorded there rather than
+# half-built here. Until then ..." -- but it is NOT recorded in O-06 (grep the
+# row: no retain-prompt question appears anywhere in it), and "until then" had
+# lost its antecedent the moment the deferral stopped existing. That is the
+# same half-sweep R-30 warns about, committed while fixing an instance of it.
+# FILED AT LAST, as R-47 in `reviewer-agent-first-synthesis-items-tracker.md`
+# (O-06 round 10). It stayed un-owned for four epics BECAUSE it lived only
+# here: a question in a code comment is invisible to every tracker scan, so
+# nothing could ever surface it for a decision. `--dry-run` remains the
+# preview and the honest description of what this script does.
 #
 # Usage: bash scripts/retain.sh [--dry-run]
 # =============================================================================

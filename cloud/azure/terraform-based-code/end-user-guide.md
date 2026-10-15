@@ -180,7 +180,7 @@ throwaway trial. Never the `pg` backend — it is not supported here.
 ## 5. The pipeline
 
 ```
-preflight → install → lint → backend:bootstrap → init → validate → test → plan → up → output
+preflight → install → lint → backend:bootstrap → init → validate → test → plan → approve → up → output
 ```
 
 | Command | What it does | Needs Azure? |
@@ -194,9 +194,11 @@ preflight → install → lint → backend:bootstrap → init → validate → t
 | `task test` | full offline suite: native tests, shell suites, `opa test` | no |
 | `task plan` | writes the saved plan `tfplan` | yes |
 | `task policy` | Rego guardrails against the **saved plan** | yes (needs `tfplan`) |
-| `task up` | applies the saved plan | yes |
+| `task approve` | reviews the saved plan per item (`y`/`n`/`a`/`q`) without applying anything; a **no-op** when `execution.humanInteraction: false`, so CI can run it unconditionally | yes (needs `tfplan`) |
+| `task up` | applies the saved plan — runs the same approval again on the way | yes |
 | `task output` | the JSON + table report | yes |
 | `task refresh` | reconciles state with reality (drift) | yes |
+| `task decommission` | tears down the levels resolved to **decommission** (`lifecycle.delete: true`). Names the set first, refuses when nothing is marked, and routes through `plan`/`up` so the U8 destroy guard runs there. `task decommission -- --dry-run` previews | **yes** |
 | `task retain` | stops MANAGING levels resolved to RETAIN (`terraform state rm`); destroys nothing in Azure. `task retain -- --dry-run` previews. Reads the intent from your **config**, so edit `input.yaml` first | **yes** — it reads and writes STATE, which lives in the azurerm backend |
 | `task destroy` | tears down the whole state | yes |
 
@@ -329,11 +331,11 @@ Skipping a destroy is fine; approving one under `--partial` is what is refused.
 Note that approving *everything* under `--partial` is also fine: nothing is
 skipped, so no targeted apply is built and the ordinary atomic path runs.
 
-Routing on `execution.humanInteraction` already works — `scripts/up.sh` reads it
-and skips the prompts when it is `false`, which is what the table below
-documents; what **O-06** still owes is a dedicated Taskfile target for approval
-that no-ops under `humanInteraction: false` — it does not exist yet, so do not
-look for it.
+Routing on `execution.humanInteraction` works throughout: `scripts/up.sh` skips
+the prompts when it is `false`, and **`task approve`** (O-06) is a no-op in that
+case — which is what lets a CI pipeline run `plan → approve → up` unconditionally.
+Running `task approve` by itself reviews the saved plan and applies nothing, so
+it is a safe way to see exactly what `task up` will ask about.
 
 If stdin is not a terminal it refuses rather than assuming approval: that is
 what `humanInteraction: false` is for, and that choice is visible in your
@@ -444,14 +446,59 @@ absent — so a `null` means "not enabled", not "failed".
 
 ---
 
-## 9. Lifecycle: keeping a level without destroying it (retain)
+## 9. Lifecycle: decommission (destroy on purpose) and retain (keep)
+
+> **Tearing a level DOWN is `task decommission`; keeping it is `task retain`.**
+> Both are below. The whole section is about telling those two apart, because
+> `enabled: false` on its own does neither safely.
+
+### 9a. Decommissioning a level (destroying it on purpose)
+
+A level whose resolved intent is **decommission** (`lifecycle.delete: true`)
+has its module count driven to zero, so the plan proposes destroying
+everything it owns. `task decommission` is the front door:
+
+```bash
+# 1. edit your input: mark the level for deletion
+#      bastion:
+#        lifecycle:
+#          create: false
+#          delete: true
+
+# 2. SEE the set and the caveats -- plans nothing, applies nothing
+INPUT=inputs/your.yaml task decommission -- --dry-run
+
+# 3. do it -- this routes through `plan` and `up`
+INPUT=inputs/your.yaml task decommission
+
+# 4. read the plan `up` shows you BEFORE approving it (see step 2's warning)
+```
+
+**Two things to know before you run it, both of which it also prints:**
+
+- **It applies the WHOLE plan, not only the deletions.** `task decommission`
+  plans the entire configuration, so levels marked `present` may be **created
+  or updated in the same run**. The task names the deletion set up front and
+  warns about this, but the plan `task up` shows you is the authority — read it.
+- **Unattended runs need `execution.confirmDestroy: true`.** With
+  `humanInteraction: false` and `confirmDestroy: false`, U8 fails fast on any
+  delete, so a CI teardown refuses rather than proceeding. That is the correct
+  default; set `confirmDestroy: true` deliberately when you mean it.
+
+It **refuses** rather than doing nothing surprising: if no level is marked for
+deletion it fails and tells you which key to set (a task that succeeds having
+destroyed nothing is indistinguishable from one that worked), and it refuses a
+`create: true` + `delete: true` conflict that `terraform plan` would reject
+anyway.
+
+### 9b. Keeping a level without destroying it (retain)
 
 DL-16 gives each level three intents. Two are automatic; **one is not**.
 
 | you write | intent | what happens |
 |---|---|---|
 | `enabled: true` (or `lifecycle.create: true`) | **present** | built and managed |
-| `lifecycle: {create: false, delete: true}` | **decommission** | destroyed by `task up` (a dedicated task for this is NOT YET implemented — Tracker O-06) |
+| `lifecycle: {create: false, delete: true}` | **decommission** | destroyed by `task decommission` (O-06), which names the set and routes through `plan`/`up` so the U8 guard runs |
 | `enabled: false`, or `lifecycle: {create: false, delete: false}` | **retain** | **two steps — see below** |
 
 > **KNOWN LIMITATION for `egress` only — read this before retaining a firewall.**
@@ -474,8 +521,9 @@ DL-16 gives each level three intents. Two are automatic; **one is not**.
 > block when you never wanted a firewall, and check the plan before applying
 > whenever you are retaining one that really exists.** The fix is tracked as **E-1/E-2** in
 > `reviewer-agent-first-synthesis-items-tracker.md`: `outboundType` becomes
-> something you write, and a `lifecycle.deployed` key records what exists, so
-> nothing is inferred. Greenfield users with no firewall are unaffected.
+> something you write, and a `lifecycle.deployed` key (NOT YET implemented —
+> E-2) records what exists, so nothing is inferred. Greenfield users with no
+> firewall are unaffected.
 
 **Retain is NOT automatic, and getting the order wrong destroys what you meant
 to keep.** Setting `enabled: false` gives the module `count = 0`, and `count = 0`
@@ -539,11 +587,16 @@ them yet:
 
 | Feature | Status | Tracker |
 | --- | --- | --- |
-| Per-item approval **prompts** (`y/n/a/q` per change) | not yet implemented — `task up` LISTS every item (O-04 shipped that) but confirms once for the whole plan | O-05 |
-| A `decommission` task | not yet implemented — use `task destroy` for a full teardown | O-06 |
+| An **authored** `aks.outboundType` | not yet implemented — it is DERIVED from whether egress is present, which is why the egress toggle below is a known limitation | E-1 |
+| `lifecycle.deployed` (recording what EXISTS in Azure, separately from what you WANT) | not yet implemented — the config describes desired state only, so the egress inference has nothing authoritative to read | E-2 |
 
-**Retain is no longer on this list — it shipped at O-03, and §9 is the
-procedure.** What has not changed is the underlying behaviour: **setting
+**Three features have come OFF this list and the rows were deleted rather than
+reworded.** Retain shipped at O-03 (§9 is the procedure). The per-item
+`y`/`n`/`a`/`q` prompts shipped at O-05 — §6 is the procedure — and that row
+stayed here, false, through the whole of O-05; it was caught at O-06 by looking
+rather than by any check, which is why the probe in `tests/test_n09_guide.sh`
+now points at a key that is genuinely unbuilt. A `decommission` task shipped at
+O-06 (§9 covers it). What has not changed is the underlying behaviour: **setting
 `enabled: false` on a level that already exists will plan to DESTROY it.**
 Retention is the two-step in §9 (`task retain`, then plan), not something
 `enabled: false` does on its own.

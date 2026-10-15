@@ -2,26 +2,25 @@
 # =============================================================================
 # scripts/approve.sh — the per-item review gate (O-04, PRD §10 U6 / DL-17).
 #
-# WHAT THIS FILE OWNS. Two Tracker rows built it:
+# WHAT THIS FILE OWNS. THREE Tracker rows built it:
 #   O-04 — `terraform show -json tfplan` -> per-item rows (action/address/
 #          diff). Acceptance "rows rendered; JSON-driven (resource-agnostic)".
 #   O-05 — the `y`/`n`/`a`/`q` per-item walk and `--partial` via `-target`.
-# Still NOT here:
-#   U8's elevated destroy confirm and the CI destroy-guard live in
-#          `scripts/up.sh` (M-07), which runs them BEFORE delegating here.
-#          O-05 deliberately did not duplicate them; see the --partial block
-#          near the end for the one place that distinction bites.
-#   O-06 — `humanInteraction` routing inside `up`, the `decommission` task,
-#          and a dedicated `approve` Taskfile target.
+#   O-06 — the U7 no-op below (`humanInteraction: false` => exit 0), which is
+#          what makes `task approve` safe to run unconditionally in CI.
 #
-# THIS HEADER SAID "O-05 ... NOT implemented here" AND "it does not pretend to
-# be U6" UNTIL O-05 SHIPPED, which made four separate claims in this block
-# false at once. Round-1 review found them (F3) in the same diff where line
-# ~331 had already been corrected for exactly this reason: a header that
-# understates the gate is as misleading as one that overstates it. The lesson
-# is the one taught a day earlier by the fix to
-# CASE 13 in tests/test_n09_guide.sh -- when a deferral
-# lands, the sentence deferring it becomes a lie, and nothing greps for that.
+# STILL NOT HERE: U8's elevated destroy confirmation and the CI destroy-guard.
+# They live in `scripts/up.sh` (M-07) and run BEFORE it delegates here, so the
+# rule has one home. See the --partial block near the end for the single place
+# that distinction bites.
+#
+# THIS BLOCK HAS NOW GONE STALE THREE TIMES, ON THE SAME MECHANISM. It said
+# "O-05 ... NOT implemented here" until O-05 shipped the walk; it said "it does
+# not pretend to be U6" after it did; and it listed O-06's routing under "still
+# not here" while that routing sat 70 lines below. Each time the sentence
+# describing a DEFERRAL became a lie the moment the deferral landed, and
+# nothing greps for that. CASE 14 in tests/test_n09_guide.sh now checks the
+# guide for this shape; THIS file is still on the author.
 #
 # WHY IT ASKS AT ALL, which predates the walk. `scripts/up.sh` delegates here
 # THE MOMENT THIS FILE EXISTS and treats exit 0 as "approved". If this only
@@ -51,7 +50,12 @@
 # provider or resource this repo has never heard of renders correctly with no
 # change here. PRD U6: "new resource types need no wrapper change".
 #
-# FAILS CLOSED, EVERY TIME. A plan it cannot read, a document that is not a
+# FAILS CLOSED, EVERY TIME ONCE PAST THE U7 NO-OP.
+# (The scope matters and was missing: with humanInteraction:false this exits 0
+# with NO plan file at all, because the no-op is checked before the plan is
+# read — deliberately, so CI can run plan->approve->up unconditionally. The
+# sentence below asserted the opposite three lines above the branch that
+# falsifies it.) A plan it cannot read, a document that is not a
 # plan, junk on stdout, a missing file, or no way to ask the operator all exit
 # non-zero. "I cannot tell" must never reach `up.sh` as "approved" — that is
 # the same rule `up.sh` enforces for a plan it cannot read, and the same one
@@ -71,15 +75,93 @@ indent() { while IFS= read -r __l; do printf '  %s\n' "$__l"; done; }
 # --partial IS THE EXCEPTIONAL PATH (PRD R-9), so it is opt-in per invocation
 # and never inferred.
 PARTIAL=0
-PLAN_FILE=""
+PLAN_ARG=""
 for __a in "$@"; do
   case "$__a" in
     --partial) PARTIAL=1 ;;
     -*)        echo "approve: FAILED — unknown option \"$__a\"." >&2; exit 1 ;;
-    *)         [ -z "$PLAN_FILE" ] && PLAN_FILE="$__a" ;;
+    *)         [ -z "$PLAN_ARG" ] && PLAN_ARG="$__a" ;;
   esac
 done
-PLAN_FILE="${PLAN_FILE:-tfplan}"
+# PLAN_OUT IS HONOURED (round-1 F4). The Taskfile's `approve` description
+# promised "override ... the plan with PLAN_OUT" and nothing here read it, so
+# `PLAN_OUT=plans/prod.tfplan task approve` reviewed `tfplan` -- a DIFFERENT,
+# possibly stale plan from the one `task up` would apply, with no warning.
+# A positional argument still wins, so `approve.sh some.tfplan` is unchanged.
+# PRECEDENCE: positional > PLAN_OUT > tfplan. NOT PROVEN, AND SAID SO
+# (round-3 F9): inverting the two tiers survives every suite, because
+# `scripts/up.sh` passes "$PLAN_OUT" POSITIONALLY, so on the shipped path the
+# two always agree and the mutant is equivalent. It matters only to someone
+# invoking this script directly with both set. Recorded as a documented
+# intention rather than a tested guarantee. It was written as
+# `${PLAN_FILE:-${PLAN_OUT:-tfplan}}` with the loop assigning PLAN_FILE, so the
+# `PLAN_FILE` tier was DEAD -- the loop blanked it first, and an operator
+# setting PLAN_FILE in the environment silently got `tfplan`. Renaming the loop
+# variable makes the three real tiers visible instead of implying four.
+PLAN_FILE="${PLAN_ARG:-${PLAN_OUT:-tfplan}}"
+
+# THE TARGETS FILE IS CLEARED BEFORE ANY PATH THAT CAN EXIT **ZERO**.
+# Not "before anything can exit", which is what this said and which the
+# unknown-option branch above falsifies -- `approve.sh --bogus` exits 1 with a
+# stale targets file still on disk. That is harmless today (a non-zero exit
+# makes up.sh abort, and up.sh only reads the file on the HUMAN=true path), but
+# the claim was load-bearing and wrong. What matters is that no path returns
+# SUCCESS with a previous run'"'"'s selection still readable. `up.sh` reads it to
+# decide between an atomic apply and a targeted one, so a file left behind by
+# an EARLIER run would make this run apply the PREVIOUS run's selection. It is
+# removed here rather than on the write path because several paths exit 0
+# without ever reaching the walk.
+TARGETS_FILE="${PLAN_FILE}.targets"
+rm -f "$TARGETS_FILE" 2>/dev/null
+if [ -e "$TARGETS_FILE" ]; then
+  echo "approve: FAILED — a stale $TARGETS_FILE could not be removed." >&2
+  echo "  up.sh would read it and apply the PREVIOUS run's selection." >&2
+  exit 1
+fi
+
+# ---- U7 ROUTING (Tracker O-06, PRD.md:325 "no-op when humanInteraction:false")
+# `task approve` is a pipeline step: CI runs plan -> approve -> up
+# unconditionally, so with humanInteraction:false this must simply step aside
+# and succeed. It is checked HERE, before the plan is read and before the tty
+# gate, for two reasons: a CI runner has no terminal, so if the tty refusal won
+# the race the task would fail every CI run; and a true no-op should not depend
+# on a plan file existing.
+#
+# THE DEFAULT DIRECTION IS THE WHOLE SAFETY ARGUMENT. The no-op exits 0, and
+# `scripts/up.sh` reads exit 0 from this script as "approved". So an unreadable
+# config -- no yq, no input file, a value that is neither true nor false --
+# must behave like humanInteraction:TRUE and prompt. Defaulting the other way
+# would turn a typo in input.yaml, or a missing yq, into a silent apply. That
+# is why the default below is `true` and why there is no branch that treats
+# "cannot tell" as "skip the gate".
+INPUT="${INPUT:-inputs/input.example.yaml}"
+__human() {
+  local v=""
+  # EQUIVALENT MUTANT, RECORDED NOT COUNTED (R-30). Replacing this guard with
+  # `if true` leaves every suite green, and that is correct rather than a gap:
+  # without yq the command substitution fails, with an unreadable $INPUT yq
+  # errors, and both land on v="" -> the `true` default -> prompt. The guard
+  # buys clarity and one less subprocess, not behaviour. The DEFAULT is what
+  # carries the safety here, and that IS pinned -- flipping it to `false`
+  # fails 93 assertions (derived:
+  # 62 o04 + 25 o05 + 6 o06; re-derive, do not copy. It read 91 until O-06
+  # round 2 — the figure was taken before later cases widened the surface,
+  # which is precisely why R-30 says a number must be derived at the time it
+  # is written, not carried forward).
+  if command -v yq >/dev/null 2>&1 && [ -r "$INPUT" ]; then
+    v="$(yq -r '.execution.humanInteraction' "$INPUT" 2>/dev/null)" || v=""
+  fi
+  case "$v" in
+    true|false) printf '%s' "$v" ;;
+    *)          printf 'true' ;;   # cannot tell => ASK. Never skip the gate.
+  esac
+}
+if [ "$(__human)" = "false" ]; then
+  echo "approve: execution.humanInteraction=false — nothing to approve here (U7)."
+  echo "  per-item approval is skipped deliberately and auditably in the config;"
+  echo "  scripts/up.sh applies the saved plan non-interactively. ($INPUT)"
+  exit 0
+fi
 
 # ---- the IaC binary ---------------------------------------------------------
 IAC=""
@@ -92,19 +174,6 @@ fi
 
 if ! command -v jq >/dev/null 2>&1; then
   echo "approve: FAILED — jq is required to read the plan JSON." >&2
-  exit 1
-fi
-
-# THE TARGETS FILE IS CLEARED BEFORE ANYTHING CAN EXIT. `up.sh` reads it to
-# decide between an atomic apply and a targeted one, so a file left behind by
-# an EARLIER run would make this run apply the PREVIOUS run's selection. It is
-# removed here rather than on the write path because several paths exit 0
-# without ever reaching the walk.
-TARGETS_FILE="${PLAN_FILE}.targets"
-rm -f "$TARGETS_FILE" 2>/dev/null
-if [ -e "$TARGETS_FILE" ]; then
-  echo "approve: FAILED — a stale $TARGETS_FILE could not be removed." >&2
-  echo "  up.sh would read it and apply the PREVIOUS run's selection." >&2
   exit 1
 fi
 

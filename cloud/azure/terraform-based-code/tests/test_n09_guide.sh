@@ -12,9 +12,13 @@
 #   * it describes an UNBUILT feature as though it worked, which is worse — the
 #     operator plans around a capability the project does not have.
 # CASES 3-6 and 10-12 police the first; CASES 7-9 police the second, which matters for
-# THIS item specifically because CLAUDE.md's required contents list two features
-# that are not built yet (the `y/n/a/q` per-item PROMPTS = O-05, the
-# `decommission` task = O-06; `approve.sh` itself shipped with O-04)
+# THIS item specifically. (This said CLAUDE.md "lists TWO features that are not
+# built yet -- the `y/n/a/q` per-item PROMPTS = O-05, the `decommission` task
+# = O-06". BOTH HAVE SINCE SHIPPED -- the prompts at O-05, `decommission` at
+# O-06 -- and the sentence sat false in the file whose JOB is to catch exactly
+# that, found at O-06 round 5. The probed feature is now a config KEY,
+# `lifecycle.deployed` (E-2), because tasks are already covered by the
+# "every cited task exists in Taskfile.yml" check.)
 # (retain shipped at O-03 via `task retain`; `removed {}` is a rejected
 #  mechanism, not an unbuilt one -- see CASE 7).
 #
@@ -27,9 +31,15 @@
 # that breaks it, because writing it forces the question "what would make this
 # fail?" before the assertion ships.
 #
-# CASES: 1-13 — see the banners below. CASES 4, 6, 8 and 11 are SELF-PROOFS: each
-# plants a defect in a COPY of the guide and requires the check above it to
+# CASES: 1-15 — see the banners below. CASES 4, 6, 8, 11, 14b, 14d, 14f and 14g
+# carry SELF-PROOFS: each plants a defect and requires the check above it to
 # report. A checker that has never been shown to fire is not evidence.
+# WHERE they plant differs and the distinction matters: 4, 6, 8, 11 and 14d
+# plant into a COPY OF THE GUIDE, so they also prove the check survives the
+# real document; 14b, 14f and 14g plant into SMALL FIXTURES, which round 6
+# made structural for speed -- and that is exactly what hid the hard-wrap
+# residual for seven rounds (round-7 F1). This sentence named only the first
+# four for eight rounds, while four more self-proofs existed (round-8 F6).
 #
 # The real guide is never written to; plants go to a temp copy.
 # =============================================================================
@@ -37,14 +47,49 @@ set -uo pipefail
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$SELF_DIR" || exit 99
+# EVERY `printf '%s' "$X" | grep -q ...` IN THIS FILE IS A HERESTRING
+# (round-6 F4). With `set -o pipefail`, `grep -q` exits on its FIRST match
+# while `printf` still has data to write; printf takes SIGPIPE, the pipeline
+# reports 141, and the `&&` arm fails -- so a PASSING assertion randomly
+# reports FAIL. Review measured ~2.1% per pipeline over 3000 iterations and
+# saw 1 of 5 clean suite runs fail spuriously; 16 such pipelines existed here,
+# SEVEN of them added by O-06. `<<<` feeds grep from a temp file, so there is
+# no pipe and no signal. This repo already knew the class -- `scripts/up.sh`
+# cites it as "R-34's flake, which cost hours in M-05" -- and it was
+# reintroduced here anyway, which is why the rule is now written at the top of
+# the file rather than left as folklore.
+# SCOPE, STATED HONESTLY (round-7 F6): this converted the
+# `printf '%s' "$X" | grep -q` shape ONLY. FIVE other `cmd | grep -q`
+# pipelines remain in this file, and tests/test_m13_precommit.sh carries the
+# same shape. They are not currently flakeable -- every left-hand payload is
+# far under the 64 KB pipe buffer, which is also why TWO synthetic attempts
+# to reproduce the 2.1% rate failed -- but the fix was scoped by TEXTUAL
+# SHAPE, not by the defect, and a banner reading as "class closed" when it
+# closed one spelling is precisely the stale-claim defect this file exists
+# to catch. Left as-is deliberately, and named here rather than implied.
 pass=0; fail=0
 ok()    { pass=$((pass+1)); printf '  PASS  %s\n' "$1"; }
 bad()   { fail=$((fail+1)); printf '  FAIL  %s -- %s\n' "$1" "${2:-}"; }
 die()   { echo "FATAL: $*" >&2; exit 99; }
 case_() { printf '\nCASE %s: %s\n' "$1" "$2"; }
 has()   { case "$2" in *"$1"*) return 0 ;; *) return 1 ;; esac; }
+# `check` WAS NEVER DEFINED IN THIS FILE, and 11 call sites used it (round-5
+# F1). This suite defines ok/bad/case_/has/die; `check` exists in 22 SIBLING
+# suites and was copy-pasted in. Every call emitted `check: command not found`,
+# incremented NOTHING, and the suite still reported "62 passed, 0 failed" --
+# so the detector's entire FALSE-POSITIVE direction had ZERO assertions, and
+# deleting it would not have failed one of them.
+# THOSE 11 ERRORS WERE IN THE GATE LOG, THREE TIMES READ AND NEVER SEEN,
+# because the gate is grepped for `^RC_`, `suite(s)`, `Success!` and `^ *FAIL`
+# -- a vocabulary that structurally cannot see a shell error. A test that never
+# RUNS is invisible to every pass/fail oracle. Gate reads now also grep for
+# `command not found`, `No such file` and `syntax error`.
+check() {  # <label> <got> <want>
+  if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "got [$2] want [$3]"; fi
+}
 
 GUIDE="end-user-guide.md"
+TASKFILE="Taskfile.yml"   # CASE 14 oracles against the real target list
 WORK="$(mktemp -d)"
 [ -n "${WORK:-}" ] && [ -d "$WORK" ] || die "mktemp -d failed"
 trap 'rm -rf "$WORK"' EXIT INT TERM HUP
@@ -132,12 +177,15 @@ has 'not_a_real_script.sh' "$missing_p" && ok 'a planted missing script is repor
   || bad 'a planted missing script is reported' "detector returned:[$missing_p]"
 
 # ---------------------------------------------------------------------------
-# CASE 7 — THE ONE THAT MATTERS MOST FOR THIS ROW. ONE probed feature is NOT
-#          BUILT: the `decommission` task (O-06). Retain SHIPPED at O-03 and
-#          `scripts/approve.sh` SHIPPED at O-04, so neither is probed. (This
-#          said "Three ... " and then NAMED TWO, one of which had shipped —
-#          a miscount that outlived two corrections of the same shape
-#          elsewhere.) The guide may
+# CASE 7 — THE ONE THAT MATTERS MOST FOR THIS ROW. ONE probed thing is NOT
+#          BUILT: the `lifecycle.deployed` CONFIG KEY (E-2). Retain shipped at
+#          O-03, `scripts/approve.sh` at O-04, the prompts at O-05 and
+#          `decommission` at O-06 — so none of them is probed. (This banner
+#          named `decommission` as unbuilt until O-06 round 5, and before that
+#          said "Three ..." while naming TWO. The probe list has gone stale
+#          once per epic; keying it to a config KEY rather than a task is the
+#          structural fix, since tasks are covered by the Taskfile existence
+#          check.) The guide may
 #          mention them, but only as not-yet-available. Anything else tells an
 #          operator to plan around a capability that does not exist.
 case_ 7 "unbuilt features are marked unavailable, never described as working"
@@ -170,7 +218,7 @@ RETAIN_SECTION="$(awk '/^## 9\./{f=1} f&&/^## /&&!/^## 9\./{exit} f' "$GUIDE")"
 
 # The THREE commands of the two-step, each required INSIDE §9.
 for cmd in 'task retain -- --dry-run' 'task retain' 'task plan'; do
-  printf '%s' "$RETAIN_SECTION" | grep -qF "$cmd" \
+  grep -qF "$cmd" <<<"$RETAIN_SECTION" \
     && ok "§9 carries \`$cmd\`" \
     || bad "§9 carries \`$cmd\`" "the retain procedure is incomplete without it"
 done
@@ -182,16 +230,45 @@ done
 # "task retain", so matching the first occurrence made this check pass even with
 # steps 3 and 4 SWAPPED -- measured: the swap left the suite at 28 passed. It is
 # the first STATE-MUTATING retain that must precede the plan.
-_r="$(printf '%s' "$RETAIN_SECTION" | grep -nF 'task retain' | grep -vF -- '--dry-run' | head -1 | cut -d: -f1)"
-_p="$(printf '%s' "$RETAIN_SECTION" | grep -nF 'task plan' | head -1 | cut -d: -f1)"
+# ANCHORED ON THE RUNNABLE STEPS, NOT ON PROSE (round-3 F2). This scanned the
+# whole of §9 and took the FIRST mention of each command, so O-06's new §9
+# blockquote ("Tearing a level DOWN is `task decommission`; keeping it is
+# `task retain`") became line 3 and won the race — and the check silently went
+# hollow. MEASURED: swapping §9b's steps 3 and 4, so `task plan` runs BEFORE
+# the state-mutating `task retain` — the inversion that DESTROYS what the
+# operator meant to keep — left the suite at 56 passed, 0 failed.
+# The comment below already recorded this exact defect being found and fixed
+# once (N-09 round 4, "the swap left the suite at 28 passed"), and a prose edit
+# three epics later reopened it. Two changes make that much harder: restrict to
+# the ### 9b subsection, and to FENCED COMMAND LINES (`^INPUT=`), which prose
+# cannot satisfy.
+RETAIN_STEPS="$(printf '%s' "$RETAIN_SECTION" | awk '/^### 9b\./{f=1} f&&/^### /&&!/^### 9b\./{exit} f' | grep -E '^INPUT=')"
+[ -n "$RETAIN_STEPS" ] \
+  && ok "§9b has runnable retain steps to order-check" \
+  || bad "§9b has runnable retain steps to order-check" "no ^INPUT= lines found -- the ordering check below would be vacuous"
+_r="$(printf '%s' "$RETAIN_STEPS" | grep -nF 'task retain' | grep -vF -- '--dry-run' | head -1 | cut -d: -f1)"
+_p="$(printf '%s' "$RETAIN_STEPS" | grep -nF 'task plan' | head -1 | cut -d: -f1)"
 { [ -n "$_r" ] && [ -n "$_p" ] && [ "$_r" -lt "$_p" ]; } \
   && ok "§9 orders retain BEFORE plan (line $_r < $_p)" \
   || bad "§9 orders retain BEFORE plan" "retain=$_r plan=$_p -- plan-before-retain proposes a DESTROY"
 
 # And the warning that makes the order make sense.
-printf '%s' "$RETAIN_SECTION" | grep -qiE 'propose a DESTROY|plans a \*\*destroy\*\*|plans a destroy' \
+grep -qiE 'propose a DESTROY|plans a \*\*destroy\*\*|plans a destroy' <<<"$RETAIN_SECTION" \
   && ok "§9 warns that planning first proposes a destroy" \
   || bad "§9 warns that planning first proposes a destroy" "without the why, the ordering reads as arbitrary"
+
+# ONE DETECTOR, CALLED FROM BOTH THE PROBE AND ITS SELF-PROOF (round-1 F8).
+# They were two separate expressions -- the probe used `grep -in` (BRE, so the
+# `.` in `lifecycle.deployed` matched ANY character) with one marker list, and
+# the self-proof used `grep -inF` with that list PLUS `E-2`. A line marked only
+# "— E-2" would be flagged by the probe and cleared by the self-proof, so the
+# controls did not bound the check that actually runs. `-F` throughout, since
+# every probe here is a literal.
+_unmarked() {  # <file> <literal> -> lines naming it WITHOUT a not-yet marker
+  grep -inF "$2" "$1" \
+    | grep -viE 'NOT YET|not implemented|unavailable|Tracker O-0|planned|E-1|E-2' \
+    | head -3
+}
 
 # ROUND-3 F2: `approve.sh` was in this list and SHIPPED at O-04, so the probe
 # required every guide line naming it to carry a not-yet-available marker —
@@ -199,10 +276,29 @@ printf '%s' "$RETAIN_SECTION" | grep -qiE 'propose a DESTROY|plans a \*\*destroy
 # while CLAUDE.md requires the guide to cover "per-item approval + CI mode".
 # The unbuilt half is the `y`/`n`/`a`/`q` PROMPTS (O-05) and the `decommission`
 # task (O-06), not the script.
-for probe in decommission; do
-  if grep -qi "$probe" "$GUIDE"; then
+# `decommission` CAME OFF THIS LIST AT O-06, FOR THE THIRD TIME IN THREE ITEMS.
+# `removed {}` left it at O-03, `approve.sh` at O-04, and the per-item prompts
+# at O-05 -- each time the feature SHIPPED and the probe then mechanically
+# blocked the guide from documenting it. O-06 built `task decommission`, so
+# requiring a "not yet" marker beside the word would have forbidden §9 from
+# describing the task it now has.
+# THE REPLACEMENT IS A KEY, NOT A TASK, AND THAT IS DELIBERATE. Tasks are
+# already covered: the "every cited task exists in Taskfile.yml" check above
+# fails on any `task <name>` the Taskfile does not define -- it caught a
+# `task approve` citation during O-06 before that target existed. What is NOT
+# covered is a CONFIG KEY described as usable before it exists, so the probe
+# now points at `lifecycle.deployed` (E-2): approved, deferred, discussed in
+# the egress limitation, and genuinely unbuilt. The dotted form is used rather
+# than the bare word `deployed`, which appears in ordinary prose ("what is
+# actually deployed in Azure") and would false-positive on every line of it.
+for probe in lifecycle.deployed; do
+  # `-F`: the comment above claims "-F throughout" and this gate was the one
+  # exception, so `.` in `lifecycle.deployed` matched any character and a line
+  # containing `lifecycleXdeployed` would enter the branch and PASS with
+  # nothing checked (round-2 F10).
+  if grep -qiF "$probe" "$GUIDE"; then
     # every line naming it must also carry the not-implemented marker
-    bare="$(grep -in "$probe" "$GUIDE" | grep -viE 'NOT YET|not implemented|unavailable|Tracker O-0|planned' | head -3)"
+    bare="$(_unmarked "$GUIDE" "$probe")"
     [ -z "$bare" ] && ok "'$probe' appears only alongside a not-yet-available marker" \
       || bad "'$probe' appears only alongside a not-yet-available marker" "unmarked: $bare"
   else
@@ -230,13 +326,13 @@ case_ 8 "SELF-PROOF: describing an unbuilt feature as working IS reported"
 # -- the part that was missing -- assert the detector is SILENT on the unplanted
 # copy FIRST. Without that negative control a self-proof cannot distinguish
 # "the detector works" from "the detector always fires".
-_det() { grep -in 'decommission' "$1" | grep -viE 'NOT YET|not implemented|unavailable|Tracker O-0|planned' | head -3; }
-grep -ivE 'decommission' "$GUIDE" > "$WORK/g3_clean.md"
+_det() { _unmarked "$1" lifecycle.deployed; }
+grep -ivF 'lifecycle.deployed' "$GUIDE" > "$WORK/g3_clean.md"
 [ -z "$(_det "$WORK/g3_clean.md")" ] \
   && ok 'NEGATIVE CONTROL: the detector is silent with nothing to find' \
   || bad 'NEGATIVE CONTROL: the detector is silent with nothing to find' "fires on a clean copy"
 cp "$WORK/g3_clean.md" "$WORK/g3.md"
-printf '\nRun `task decommission` to tear the environment down.\n' >> "$WORK/g3.md"
+printf '\nSet `lifecycle.deployed: true` to record what exists.\n' >> "$WORK/g3.md"
 [ -n "$(_det "$WORK/g3.md")" ] && ok 'an unmarked mention of an unbuilt feature is reported' \
   || bad 'an unmarked mention of an unbuilt feature is reported' 'detector stayed silent'
 
@@ -263,13 +359,13 @@ case "$FLAT" in
     has_en=1 ;;
   *) has_en=0 ;;
 esac
-if [ "$has_en" = "1" ] && printf '%s' "$FLAT" | grep -qiE 'enabled: *.?false.?[^.]{0,220}(destroy|destruction)'; then
+if [ "$has_en" = "1" ] && grep -qiE 'enabled: *.?false.?[^.]{0,220}(destroy|destruction)' <<<"$FLAT"; then
   ok 'the guide states that enabled:false plans destruction'
 else
   bad 'the guide states that enabled:false plans destruction' 'missing -- an operator would lose a level silently'
 fi
 # and B must tie the replacement to the CLUSTER, not merely to the word
-printf '%s' "$FLAT" | grep -qiE 'egress[^.]{0,220}(replace|replacement)[^.]{0,120}(cluster|AKS)|egress[^.]{0,220}(cluster|AKS)[^.]{0,120}(replace|replacement)' \
+grep -qiE 'egress[^.]{0,220}(replace|replacement)[^.]{0,120}(cluster|AKS)|egress[^.]{0,220}(cluster|AKS)[^.]{0,120}(replace|replacement)' <<<"$FLAT" \
   && ok 'and that toggling egress REPLACES the cluster (outbound_type is create-time)' \
   || bad 'the guide names the egress cluster-replacement' 'the worst instance of the warning is missing'
 
@@ -379,19 +475,19 @@ APPROVE_SECTION="$(awk '/^## 6\./{f=1} f&&/^## /&&!/^## 6\./{exit} f' "$GUIDE")"
 # (probing `approve.sh` as UNBUILT after it shipped), caught here one feature
 # later. The replacements below assert the SHIPPED behaviour instead.
 for frag in 'scripts/approve.sh' 'ACTION' 'ADDRESS' 'CHANGED'; do
-  printf '%s' "$APPROVE_SECTION" | grep -qF -- "$frag" \
+  grep -qF -- "$frag" <<<"$APPROVE_SECTION" \
     && ok "§6 carries \`$frag\`" \
     || bad "§6 carries \`$frag\`" "the approve listing is undocumented without it"
 done
 # The rendered table must be SHOWN, not merely described -- §6 advertises the
 # block as the script's ACTUAL captured output, so an empty fence is a lie.
-printf '%s' "$APPROVE_SECTION" | grep -qE '^ +(create|update|replace) +[a-z_]+\.' \
+grep -qE '^ +(create|update|replace) +[a-z_]+\.' <<<"$APPROVE_SECTION" \
   && ok '§6 shows at least one real rendered row' \
   || bad '§6 shows at least one real rendered row' 'the captured table is missing or empty'
 # THE SHIPPED WALK MUST BE DOCUMENTED. All four answers, because an operator
 # who does not know `q` exists will reach for ctrl-C.
 for ans in 'y' 'n' 'a' 'q'; do
-  printf '%s' "$APPROVE_SECTION" | grep -qE "\`$ans\`" \
+  grep -qE "\`$ans\`" <<<"$APPROVE_SECTION" \
     && ok "§6 documents the '$ans' answer" \
     || bad "§6 documents the '$ans' answer" 'an undocumented answer is an unusable one'
 done
@@ -399,12 +495,698 @@ done
 # targeted apply handed the saved plan silently ignores -target and applies the
 # SKIPPED items, measured on both binaries. A guide that offers --partial
 # without that warning is worse than one that omits the feature.
-printf '%s' "$APPROVE_SECTION" | grep -qF -- '--partial' \
+grep -qF -- '--partial' <<<"$APPROVE_SECTION" \
   && ok '§6 documents --partial' \
   || bad '§6 documents --partial' 'the only way to apply part of a plan is undocumented'
-printf '%s' "$APPROVE_SECTION" | grep -qiE 'silently ignores .*-target|ignores `-target`' \
+grep -qiE 'silently ignores .*-target|ignores `-target`' <<<"$APPROVE_SECTION" \
   && ok '§6 warns that a saved plan SILENTLY IGNORES -target' \
   || bad '§6 warns that a saved plan SILENTLY IGNORES -target' 'the measured hazard behind --partial is undocumented'
+
+# ---------------------------------------------------------------------------
+# CASE 14 — THE OTHER DIRECTION: A SHIPPED TASK DESCRIBED AS UNBUILT.
+# CASE 7 catches "unbuilt described as working". Nothing caught the REVERSE,
+# and the reverse is what has actually bitten, four items running: `removed {}`
+# at O-03, `approve.sh` at O-04, the `y/n/a/q` prompts at O-05 (that row sat
+# false in the guide for a whole item), and at O-06 a paragraph still telling
+# the operator a dedicated approve target "does not exist yet, so do not look
+# for it" while the table above documented `task approve`.
+#
+# THE ORACLE IS WORD ORDER, NOT PROXIMITY, and that is the round-2 fix.
+# Earlier versions asked "does this line/sentence contain BOTH a disclaimer
+# and a task name?", which conflates two opposite shapes:
+#     REMEDY  — "<thing> is not available, so run `task x`."   task AFTER
+#     DEFECT  — "`task x` is not implemented."                 task BEFORE
+# Review measured the proximity version at FIVE false positives (every one a
+# remedy with a comma or `so`/`until`/`because` instead of a full stop, which
+# the sentence-splitting "fix" did not reach) and SEVEN false negatives (drop
+# "yet" from O-06's own sentence and it went blind). Testing only the text
+# BEFORE the disclaimer kills all five FPs and six of the seven FNs.
+#
+# RESIDUALS, ENUMERATED RATHER THAN COUNTED. This said "AND ONLY ONE REMAINS"
+# and that was FALSE when written (round-4 F1) -- the same diff had just
+# blinded the detector to four phrasings. A count is the wrong shape for a
+# limit you have not measured exhaustively; a list you can check is better.
+# Known to be MISSED today:
+#   1. Prose that disclaims a capability WITHOUT naming its command. No oracle
+#      keyed on the task name can see it -- which is exactly how O-06's own
+#      wording ("a dedicated Taskfile target for approval") escaped.
+#   2. Vocabulary outside DISCLAIM_RE: "is a stub", "is TODO", "does not work
+#      yet", "We have not built `task x`". Measured SILENT.
+#   3. Anything the subordinator cut still swallows beyond a two-comma or
+#      two-em-dash aside.
+#   4. A real defect phrased with a CAPABILITY verb after a leading
+#      subordinator (round-6 F1's deliberate trade) -- pinned by CASE 14e.
+#   5a. FIXED at round 9, kept as the record of a WRONG CONCLUSION. This
+#      said a two-word appositive was unreachable because "no word COUNT can
+#      separate" it from a verb+object. The premise is true and was measured;
+#      the conclusion was false. A DETERMINER ANCHOR separates them, catches
+#      the appositive, and leaves 0 of 21 CASE 14c controls firing.
+#   5b. FIXED at round 9 by the same change: with the determiner rule
+#      carrying the appositives, the bare rule was restricted to ZERO
+#      intervening words, which silences "Run `task output` afterwards,
+#      which ..." -- previously defended here as "ambiguous, errs loud".
+#   5c. A GENUINELY MID-SENTENCE WHOLLY-BOLD LINE splits the sentence and
+#      the defect is lost: "`task decommission` is / **not implemented** /
+#      in this release." -> silent. That is the COST of the bold-heading
+#      rule round 7 had to add, undocumented until round 8 (F5). MEASURED:
+#      0 of the guide's 13 wholly-bold lines are preceded by a non-blank
+#      line, so there is no live instance; recorded, not fixed.
+#   5d. FIXED at round 10, and the record of a TRADE THAT WAS NEVER REAL.
+#      Round 9's determiner rule allowed any two words before the comma, so
+#      a clause-referring `which` fired; that was recorded here as an
+#      accepted price with "FP count unchanged". Round 10 measured the claim
+#      FALSE: the same looseness re-admitted the verb+object shape round-7
+#      F2 exists to reject, and ONE leading determiner defeated the CASE 14c
+#      control it was validated against ("The `task up` applies tfplan,
+#      which ..." -> fires). Five more natural remedies fired, and 5b came
+#      back. Requiring a noun head FROM A CLOSED 20-WORD LIST closes the
+#      measured FP shapes; the cost of the list being closed is residual 5f
+#      on the recall side and 5g on the precision side. The validation was
+#      worthless because
+#      NOT ONE of the 21 controls then carried a determiner -- the per-axis
+#      fixture-distinctness rule, violated in the very change that cited
+#      "0 of 21 controls firing" as its evidence. Six determiner-prefixed
+#      controls now exist so the axis is covered.
+#   5e. LAZY CONTINUATION: an unquoted line continuing a quoted paragraph is
+#      NOT joined to it, because a quote boundary flushes. CommonMark says
+#      it continues the paragraph; the detector treats it as a new one. The
+#      opposite choice would re-create the adjacent-bullet merge in another
+#      costume, so this is a deliberate trade. 0 live instances (derived).
+#   5f. THE RECALL COST OF 5d's FIX, measured rather than implied
+#      (round-11 F3). The noun head must come from a CLOSED 20-word list, so
+#      a legitimate appositive with any other head is a SILENT MISS.
+#      MEASURED over 19 plausible heads: 6 caught, 13 MISSED --
+#      entrypoint, pipeline, workflow, routine, procedure, phase, hook,
+#      action, shortcut, report, verb, invocation, flow. All 13 WERE caught
+#      by round 9's looser rule, so this is a real trade, not a free
+#      improvement. It is cheap only because the guide contains 0 live
+#      instances of the shape (derived). Widening the LIST is the fix if one
+#      appears; widening the MODIFIER slot is not -- that re-opens the false
+#      positive, and CASE 14c now pins it.
+#   5g. THE PRECISION COST OF 5d's FIX, the mirror of 5f (round-12 F1). A
+#      verb phrase whose OBJECT is one of the twenty allowlisted nouns is
+#      exempted exactly like an appositive, so the disclaimer survives the
+#      clause cut and the sentence FIRES. MEASURED, all six:
+#        The `task up` spawns scripts, which is not implemented.
+#        The `task up` runs commands, which does not exist.
+#        The `task plan` writes targets, which does not exist.
+#        The `task up` invokes script, which does not exist.
+#        The `task policy` evaluates rule, which does not exist.
+#        A `task up` emits steps, which are not implemented.
+#      0 live instances in the guide (derived). Closing this needs a real
+#      verb/noun distinction, which no form-based oracle in this file has;
+#      the honest position is that the list buys precision on the shapes it
+#      was measured against and nothing beyond them. Pinned in CASE 14i so a
+#      future narrowing turns RED rather than passing unnoticed.
+#   5h. A CHARACTER-CLASS WIDENING OF THE MODIFIER SLOT IS UNPINNED
+#      (round-12 F5): replacing `([[:space:]]+[A-Za-z]+)?` with
+#      `([[:space:]]+[^[:space:]]+)?` leaves the suite at 151/151 while
+#      changing behaviour on three shapes (`post-apply step`, a backticked
+#      `delete` step, a backticked `tfplan` target all go SILENT -> FIRES).
+#      Mostly a RECALL gain, which is why it is parked rather than fixed --
+#      but the round-11 claim that "no other widening slips through
+#      unpinned" was about the WORD-COUNT axis only, and is false as a
+#      general statement. Narrowing IS pinned: `{0,0}` kills the two-word
+#      appositive assertion.
+#   6. A multi-task list: "`task retain`, `task approve` and `task
+#      decommission` are not implemented" reports the last two and drops the
+#      first, because the final comma cut keeps only the tail. MEASURED at
+#      round 6, left open deliberately rather than claimed as fixed.
+# (This list said "AND ONLY ONE REMAINS" at round 5 and was false when
+# written; it is kept as an ENUMERATION precisely so each entry can be
+# checked, and it has now grown twice as new mechanisms were added.)
+# The attack lists in CASE 14b/14c are 49 hand-written sentences (21 defect
+# phrasings, 28 remedy controls -- DERIVED from the run, not counted by eye;
+# the figures have gone stale in FIVE separate rounds, most recently when
+# round-10 F3 added six determiner-prefixed controls), not a
+# corpus: they establish that the detector works on the shapes seen so far,
+# and bound nothing beyond them. This narrows the class; it does not close it.
+case_ 14 "no shipped task is described as unbuilt"
+# `is ([a-z]+ )?missing` and `will (be )?add` close two one-adverb gaps
+# measured at round 5: "is STILL missing" and "we WILL ADD ... in a later
+# epic" both slipped through the earlier literals.
+DISCLAIM_RE='does not exist|do(es)? not yet exist|there is no|not yet implemented|not implemented|not ((been|yet) )?built|will (be )?add|coming in a later|still owes|is unavailable|not (yet )?available|not (yet )?supported|is ([a-z]+ )?missing'
+# A SECOND, TIGHT RULE for existential negations where the task is the OBJECT
+# rather than the subject: "There is no `task x` yet." Word order cannot see
+# these, and loosening the main rule to "task anywhere after a disclaimer"
+# would re-admit every remedy. The tightness IS the safety: the task must
+# follow within 20 characters with NO clause break, which
+# "...is not available in CI, so the pipeline runs `task plan`" fails twice.
+# `will (be )?add` belongs HERE, not in DISCLAIM_RE: in "We will add `task x`
+# in a later epic" the disclaimer PRECEDES the task, so the subject-side cut
+# can never see it. Same trailing-object shape as "we do not ship `task x`".
+OBJECT_RE='(there is no|there.s no|we do not ship|we don.t ship|will (be )?add(ed)?)[^,.;]{0,20}task '
+# The ABSENCE half of DISCLAIM_RE. A sentence-initial subordinator cannot
+# make an absence claim conditional, so these are never skipped (round-6 F1).
+EXISTENCE_RE='not (yet )?implemented|does not exist|do(es)? not yet exist|not (been )?built|is ([a-z]+ )?missing|there is no|will (be )?add'
+_disclaimed_tasks() {  # <file> -> SHIPPED task names that are the SUBJECT of a disclaimer
+  local f="$1"
+  # DOUBLE-QUOTED SPANS ARE STRIPPED FIRST. A troubleshooting heading quotes
+  # the error it is about -- **`task policy` fails with "the saved plan tfplan
+  # does not exist"** -- and that quoted ERROR MESSAGE is not a claim about the
+  # task. Word order alone cannot tell them apart: the task genuinely precedes
+  # the phrase. Backticked code is KEPT, because that is where task names live.
+  # SPLIT ON COORDINATING CLAUSES TOO (`, so` / `;`). `sed` cuts at the FIRST
+  # disclaimer in a sentence, so "Tearing down is not yet implemented, so
+  # `task decommission` is missing." was consumed by its first clause and the
+  # real defect in the second was never examined. Two independent clauses are
+  # two claims.
+  # PARENTHESISED SPANS ARE STRIPPED LIKE QUOTED ONES (round-5 F2). A
+  # disclaimer inside parentheses is an aside about something else:
+  # "Remedy: run `task plan` (the saved plan does not exist yet)." Removing
+  # the span leaves no disclaimer, so the sentence is never examined.
+  # A PARENTHETICAL OPENING WITH `which`/`that` IS A RELATIVE CLAUSE ON THE
+  # SUBJECT, not an aside about something else (round-6 F2). In
+  # "`task decommission` (which does not exist yet) is planned for later"
+  # the disclaimer IS the task's predicate, and stripping the span removed
+  # the only disclaimer in the sentence. Protected exactly as `, which` is.
+  # (BRE, not ERE: `sed -e` without -E treats `(` as LITERAL and `\(` as a
+  # GROUP -- the first attempt wrote `\([^)]*\)` and matched nothing, so the
+  # rule was inert and its own self-proof caught it. The SECOND attempt then
+  # REPLACED the span with ' which ' -- stripping the parentheses AND the
+  # disclaimer inside them, which is the very thing the rule exists to keep.
+  # It must drop the brackets and PRESERVE the text.)
+  # JOIN HARD-WRAPPED PROSE FIRST (round-7 F1, HIGH). This split sentences but
+  # never JOINED the guide's line wrapping, and the guide is hard-wrapped --
+  # 287 of its lines are 60-85 columns INCLUSIVE (re-derived at round-9 F5;
+  # it read 285 in both copies, which matches neither the inclusive 287 nor
+  # the exclusive 284 -- the same diff that edited the guide moved it, and
+  # nobody re-derived it). MEASURED: the item's own
+  # canonical defect sentence plants GREEN when wrapped across two lines and
+  # RED when flat, one newline apart. So the checker built to REPLACE looking
+  # was blind to the shape the document actually uses, and round 6's one-line
+  # fixtures made every self-proof blind to it too -- a residual far larger
+  # than the capability-verb one that got three pinned assertions and a
+  # twenty-line comment, and it went unnamed for seven rounds.
+  # Fenced code, table rows and headings pass through untouched; only prose
+  # paragraphs are joined, and a blank line still ends one.
+  awk '
+    BEGIN { inq = 0 }
+    {
+      # STRIP QUOTE MARKERS IN A LOOP, BEFORE ANYTHING ELSE (round-9 F4).
+      # Round 8 fixed the one-level case with a single sub(), which left a
+      # NESTED quote ("> > - item") still carrying a marker -- so the list
+      # rule below could not see it and F2s bullet merge came straight back.
+      # The fence test also ran on $0, so a fence INSIDE a quote never
+      # toggled and quoted CODE was joined as prose. Both are fixed by
+      # deriving `line` first and testing `line` everywhere after.
+      line = $0; isq = 0
+      while (sub(/^[[:space:]]*>[[:space:]]?/, "", line)) { isq = 1 }
+      if (fence) { if (line ~ /^```/) fence = 0; print $0; next }
+      if (isq != inq) { if (buf != "") { print buf; buf = "" } inq = isq }
+      if (line ~ /^```/) { fence = 1; if (buf != "") { print buf; buf = "" } print $0; next }
+      if (line ~ /^[[:space:]]*$/) { if (buf != "") { print buf; buf = "" } print; next }
+      if (line ~ /^[|#]/) { if (buf != "") { print buf; buf = "" } print; next }
+      # A LIST ITEM STARTS A NEW CLAIM (round-8 F2). Round 7 added the join
+      # with no list rule, so two ADJACENT BULLETS merged into one
+      # "sentence" and a task in the first fired against a disclaimer in
+      # the second. Flush, then KEEP the line in `buf` so a WRAPPED bullet
+      # still joins its own continuation.
+      if (line ~ /^[[:space:]]*([-*+]|[0-9]+\.)[[:space:]]/) { if (buf != "") { print buf; buf = "" } buf = line; next }
+      # A WHOLLY-BOLD LINE IS A HEADING IN THIS DOCUMENT S STYLE, not prose
+      # to join. Without this the joiner merges a bold heading with the
+      # sentence under it and re-creates the round-5 heading-merge false
+      # positive -- the joiner found it on its first run.
+      if (line ~ /^\*\*.*\*\*[[:space:]]*$/) { if (buf != "") { print buf; buf = "" } print; next }
+      buf = (buf == "" ? line : buf " " line)
+    }
+    END               { if (buf != "") print buf }
+  ' "$f" |
+  # THE SAME PROXIMITY CONSTRAINT AS THE COMMA FORM (round-7 F2): only
+  # preserve a `(which ...)` that still attaches to the task. "`task approve`
+  # reads the plan file (which does not exist ...)" has 21 characters between,
+  # so that parenthetical is about the FILE and the span is stripped as an
+  # ordinary aside. (The first attempt put these comment lines INSIDE the
+  # backslash-continued sed chain below, which breaks the continuation --
+  # 21 assertions went red immediately.)
+  sed -e 's/"[^"]*"//g' \
+      -e 's/`task \([a-z][a-z0-9:_-]*\)`\([^(`]\{0,12\}\)(\([[:space:]]*which[^)]*\))/`task \1`\2 \3 /g' \
+      -e 's/`task \([a-z][a-z0-9:_-]*\)`\([^(`]\{0,12\}\)(\([[:space:]]*that[^)]*\))/`task \1`\2@@RELT@@\3/g' \
+      -e 's/([^)]*)//g' -e 's/\. /.\n/g' -e 's/, so /\n/g' -e 's/; /\n/g' | while IFS= read -r _sent; do
+    # EITHER rule may admit the sentence. The guard tested DISCLAIM_RE only,
+    # so "We do not ship `task plan` yet." was skipped before OBJECT_RE could
+    # ever see it -- the object rule was dead code the moment it was added,
+    # and only its own self-proof revealed that.
+    # CHEAPEST TEST FIRST, AND IT IS A BUILTIN (round-6, performance).
+    # The guide splits into ~800 sentences and each one below costs ~8 forks
+    # (sed/grep), so a single scan spawned roughly 6400 processes and one suite
+    # run exceeded 115 SECONDS -- which is why the stability check for the
+    # SIGPIPE fix could not finish inside the harness cap. The vast majority of
+    # sentences never mention a task at all, and `case` is a shell builtin that
+    # forks NOTHING, so this discards them before any subprocess runs.
+    case "$_sent" in *"task "*) ;; *) continue ;; esac
+
+    # A SENTENCE-INITIAL SUBORDINATOR MAKES THE WHOLE STATEMENT CONDITIONAL
+    # (round-5 F2). "Since the state is empty, `task output` is not available."
+    # is grammatically identical to a defect claim -- the task IS the subject
+    # and the disclaimer IS its predicate -- but it asserts unavailability
+    # UNDER A CONDITION, not absence. The round-4 cut could never see this:
+    # its pattern required a LEADING SPACE, so a subordinator at position 0
+    # never matched at all, and four such remedies fired.
+    # EXISTENCE CLAIMS ARE NEVER CONDITIONAL; CAPABILITY CLAIMS CAN BE
+    # (round-6 F1). Round 5 skipped EVERY sentence opening with a
+    # subordinator, blinding the detector to seven real defects -- "Since
+    # `task decommission` is not implemented, ..." -- while CASE 14c's
+    # controls are GRAMMATICALLY IDENTICAL to them, so the controls were
+    # locking the blindness IN. No form-only rule can separate those two.
+    # The separation that works is semantic and cheap: "is not available" /
+    # "is not supported" assert a capability under a condition and are
+    # legitimately conditional; "is not implemented" / "does not exist" /
+    # "has not been built" / "is missing" assert ABSENCE, and absence is not
+    # conditional on the state of your backend. The skip now applies only to
+    # CAPABILITY disclaimers.
+    # RESIDUAL, DOCUMENTED NOT HIDDEN: a real defect phrased with a
+    # capability verb after a leading subordinator ("After the merge, `task
+    # approve` is still not available.") is still missed -- a deliberate
+    # trade of three such phrasings against four live false positives on
+    # ordinary guide prose. CASE 14e pins it so it cannot be forgotten.
+    if grep -qiE '^[[:space:]]*(since|if|until|because|when|while|after|before|unless)[[:space:]]' <<<"$_sent"; then
+      grep -qiE "$EXISTENCE_RE" <<<"$_sent" || continue
+    fi
+    grep -qiE "$DISCLAIM_RE" <<<"$_sent" \
+      || grep -qiE "$OBJECT_RE" <<<"$_sent" \
+      || continue
+    # everything BEFORE the disclaimer; a task named there is its subject
+    _before="$(printf '%s' "$_sent" | sed -E "s/($DISCLAIM_RE).*//I")"
+    # A SUBORDINATOR BETWEEN THE TASK AND THE DISCLAIMER MEANS THE DISCLAIMER
+    # IS ABOUT SOMETHING ELSE (round-3 F6). Word order alone is not a sound
+    # oracle -- review measured five more false positives, every one of this
+    # shape:
+    #     "`task policy` fails BECAUSE the saved plan does not exist."
+    #     "`task up` stops WHEN the resource group does not exist."
+    #     "Run `task plan` IF the saved plan is not yet available."
+    #     "`task init` warns THAT the backend container does not exist."
+    #     "After `task plan`, note that remote state is not available."
+    # In each the task is the subject of a DIFFERENT verb and the disclaimer
+    # belongs to a subordinate clause. A real defect has the disclaimer as the
+    # task's own predicate -- "`task plan` is not implemented" -- with nothing
+    # but a copula or a noun between. Cutting at the subordinator restores
+    # that distinction; a comma counts, since it opens an aside the same way.
+    # STRIP COMMA-BOUNDED ASIDES FIRST (round-4 F1). The cut below is GREEDY
+    # and TOTAL: `.*(,|...).*` blanks the whole string, discarding the task
+    # name that PRECEDES the separator. So the round-3 fix for false positives
+    # over-corrected into a RECALL REGRESSION -- four realistic defect
+    # phrasings the round-2 detector caught went silent, including
+    # "Note that `task X` is not implemented.", which is the most natural
+    # English phrasing of exactly the defect this exists to catch.
+    # An aside is bounded by TWO commas; removing it leaves the subject
+    # attached to its own predicate, which is what the cut is meant to test.
+    _before="$(printf '%s' "$_before" | sed -E 's/,[^,]*,/ /g')"
+    # EM-DASH ASIDES TOO (round-6 F3). Adding `—` to the separator list at
+    # round 5 re-created round-4 F1's greedy-cut defect for a new character:
+    # "Note that `task approve` — the CI gate — is not implemented." took the
+    # LAST dash and discarded the task before it. A two-dash aside is the
+    # same shape as a two-comma aside; remove it BEFORE the cut.
+    _before="$(printf '%s' "$_before" | sed -E 's/—[^—]*—/ /g')"
+    # KEEP WHAT FOLLOWS THE LAST SUBORDINATOR; DO NOT BLANK THE LINE.
+    # Round 3 blanked `_before` whenever it contained a separator, which threw
+    # away the task name even when the task was the SUBJECT OF THE SUBORDINATE
+    # CLAUSE -- "Note that `task X` is not implemented." The distinction is
+    # position: a task BEFORE the separator belongs to a different verb (the
+    # remedy shape), a task AFTER it is the subject of the clause the
+    # disclaimer predicates. Greedy `.*` takes the LAST separator.
+    # `, which` and `, that` are EXEMPT: a relative pronoun attaches the clause
+    # back to the subject, so "`task plan`, which is not implemented" is the
+    # task's own predicate, not a different one. They are protected here and
+    # restored after the comma cut.
+    # `which` ATTACHES TO THE NEAREST NOUN, NOT THE SUBJECT (round-7 F2).
+    # Round 6 exempted every `, which` from the clause cut, which made four
+    # natural remedies fire: "`task policy` evaluates the saved plan, which
+    # does not exist until you run `task plan`." -- there `which` refers to
+    # THE PLAN, not to the task. The exemption is sound only when the
+    # relative pronoun is still attached to the task: at most ONE word may
+    # intervene, which admits the appositive ("the `task plan` TARGET, which
+    # does not exist") and rejects a verb phrase with its own object
+    # ("evaluates the saved plan, which ..." = four words).
+    _before="$(printf '%s' "$_before" | sed -E 's/((^|[[:space:]])(the|a|an|this|that|its|our|your)[[:space:]]+`task [a-z][a-z0-9:_-]*`([[:space:]]+[A-Za-z]+)?[[:space:]]+(target|task|step|command|wrapper|script|gate|section|subcommand|alias|helper|recipe|rule|job|stage|targets|tasks|steps|commands|scripts))[[:space:]]*,[[:space:]]*(which|that)\b/\1@@REL@@\6/Ig')"
+    _before="$(printf '%s' "$_before" | sed -E 's/(`task [a-z][a-z0-9:_-]*`([[:space:]]+[A-Za-z]+){0,0})[[:space:]]*,[[:space:]]*(which|that)\b/\1@@REL@@\3/Ig')"
+    # EM-DASH AND ` -- ` ARE SEPARATORS (round-5 F2). "Run `task plan` first
+    # — the saved plan does not exist until you do." puts the explanation
+    # after a dash; this repo uses em-dashes pervasively, so it is a live
+    # shape, not a contrived one.
+    _before="$(printf '%s' "$_before" | sed -E 's/.*( because | when | if | that | unless | while | since | after | before | until |—| -- )//I')"
+    _before="$(printf '%s' "$_before" | sed -E 's/.*,//')"
+    _before="$(printf '%s' "$_before" | sed -E 's/@@RELT@@/ (that /g; s/@@REL@@/, /g')"
+    # when only OBJECT_RE matched, there is no disclaimer to cut at, so
+    # `_before` is the WHOLE sentence -- blank it, or the subject rule would
+    # flag the very task the object rule is about and double-count it.
+    grep -qiE "$DISCLAIM_RE" <<<"$_sent" || _before=""
+    for _t in $(printf '%s' "$_before" | grep -oE 'task [a-z][a-z0-9:_-]*' | awk '{print $2}'); do
+      grep -qE "^  ${_t}:" "$TASKFILE" && printf '%s ' "$_t"
+    done
+    for _t in $(printf '%s' "$_sent" | grep -oiE "$OBJECT_RE"'[a-z][a-z0-9:_-]*' | grep -oE 'task [a-z][a-z0-9:_-]*$' | awk '{print $2}'); do
+      grep -qE "^  ${_t}:" "$TASKFILE" && printf '%s ' "$_t"
+    done
+  done
+}
+_bad_disclaim="$(_disclaimed_tasks "$GUIDE")"
+[ -z "$_bad_disclaim" ] \
+  && ok 'no sentence disclaims a task the Taskfile defines' \
+  || bad 'no sentence disclaims a task the Taskfile defines' "disclaimed but SHIPPED: $_bad_disclaim"
+
+# CASE 14b — SELF-PROOF, over the 21 defect phrasings six rounds of review
+# found missed.
+# A detector that fires on one wording and not its synonyms is a check for
+# that wording, not for the class.
+_plant="$WORK/g14.md"
+for _p in 'The `task plan` target does not exist, so do not look for it.' \
+          'There is no `task plan` target yet.' \
+          '`task plan` is not implemented.' \
+          '`task plan` has not been built yet.' \
+          '`task plan` will be added in a later epic.' \
+          '`task plan` is unavailable.' \
+          'Tearing down is not yet implemented, so `task decommission` is missing.' \
+          '`task plan`, which is not implemented, will ship later.' \
+          'The `task plan` target, which does not exist, is planned for Epic Z.' \
+          '`task approve` is, as of today, not implemented.' \
+          'Note that `task decommission` is not implemented.' \
+          'As of Epic O, `task decommission` is still missing.' \
+          'We will add `task decommission` in a later epic.' \
+          'Since `task decommission` is not implemented, use terraform destroy.' \
+          'Until Epic P ships, `task approve` is not implemented.' \
+          'Because it is new, `task approve` has not been built.' \
+          'While we finish Epic O, `task decommission` is missing.' \
+          '`task decommission` (which does not exist yet) is planned for later.' \
+          'Note that `task approve` — the CI gate — is not implemented.' \
+          '`task decommission` (that does not exist yet) is planned for later.' \
+          '`task approve` is not yet built.'; do
+  # ONE-LINE FIXTURE, NOT A COPY OF THE GUIDE (round-6, performance + rigour).
+  # Planting into a 652-line copy made the detector rescan the whole document
+  # 27 times, taking a single suite run past 115 SECONDS -- so the stability
+  # check that was supposed to prove the SIGPIPE fix could not even complete
+  # inside the harness cap. It also muddied attribution: a hit had to be
+  # diffed against the guide's own baseline. A fixture containing only the
+  # planted sentence has an EMPTY baseline, so any hit is unambiguously the
+  # sentence's.
+  printf '%s\n' "$_p" > "$_plant"
+  [ -n "$(_disclaimed_tasks "$_plant")" ] \
+    && ok "SELF-PROOF: caught — $_p" \
+    || bad "SELF-PROOF: caught — $_p" 'detector stayed silent'
+done
+
+# CASE 14c — NEGATIVE CONTROLS, over the 28 remedy phrasings review found
+# false-positiving. These are the shape the guide legitimately uses most.
+_plant2="$WORK/g14b.md"
+_clean=""   # a one-line fixture has an empty baseline by construction
+for _n in 'If the saved plan does not exist yet, run `task plan` first.' \
+          'When the resource group is not available, `task up` creates it.' \
+          'Because the backend does not exist yet you must run `task backend:bootstrap` first.' \
+          'The report is not available until `task output` has been run.' \
+          'A saved plan is not available in CI, so the pipeline runs `task plan` itself.' \
+          '**`task plan` fails with "the saved plan does not exist"**' \
+          'Since the state is empty, `task output` is not available.' \
+          'If the backend is local, `task init` is not supported.' \
+          'Until you bootstrap the backend, `task plan` is not available.' \
+          'Because the plan is stale, `task up` is not supported.' \
+          'Run `task plan` first — the saved plan does not exist until you do.' \
+          'Remedy: run `task plan` (the saved plan does not exist yet).' \
+          '`task policy` fails because the saved plan does not exist.' \
+          '`task policy` evaluates the saved plan, which does not exist until you run `task plan`.' \
+          '`task up` applies tfplan, which is not available in a fresh checkout.' \
+          'The `task up` applies tfplan, which is not available in a fresh checkout.' \
+          'The `task plan` writes tfplan, which does not exist.' \
+          'This `task approve` reads tfplan, which does not exist yet.' \
+          'A `task plan` produces tfplan, which does not exist in a fresh checkout.' \
+          'Your `task up` consumes tfplan, which is not available until you plan.' \
+          'Run the `task output` step afterwards, which is not available.' \
+          'The `task up` applies tfplan target, which is not available in a fresh checkout.' \
+          'Run `task output` to read the report, which is not yet implemented for CSV.' \
+          '`task approve` reads the plan file (which does not exist before `task plan`).' \
+          '`task up` stops when the resource group does not exist.' \
+          'Run `task plan` if the saved plan is not yet available.' \
+          '`task init` warns that the backend container does not exist.' \
+          'After `task plan`, note that remote state is not available offline.'; do
+  printf '%s\n' "$_n" > "$_plant2"
+  check "NEGATIVE CONTROL: does not fire — $_n" "$(_disclaimed_tasks "$_plant2")" "$_clean"
+done
+
+# CASE 14d — THE TRAILING-OBJECT SHAPE, which the first word-order version
+# MISSED and OBJECT_RE now catches. It was briefly recorded here as a "known
+# miss"; writing that limit down is what made it obvious it was fixable in one
+# tight pattern rather than something to live with.
+cp "$GUIDE" "$_plant2"; printf '\nWe do not ship `task plan` yet.\n' >> "$_plant2"
+[ -n "$(_disclaimed_tasks "$_plant2")" ] \
+  && ok 'SELF-PROOF: a trailing-object disclaimer IS caught' \
+  || bad 'SELF-PROOF: a trailing-object disclaimer IS caught' 'detector stayed silent'
+
+# ---------------------------------------------------------------------------
+# CASE 14e — THE DOCUMENTED RESIDUAL OF THE ROUND-6 F1 TRADE.
+# A genuine defect phrased with a CAPABILITY verb after a leading
+# subordinator is still missed, because it is grammatically identical to the
+# four remedy controls in CASE 14c and no form-based oracle can split them.
+# These assert the CURRENT (missing) behaviour on purpose: the day someone
+# finds a way to catch them, this case turns RED and that is the prompt to
+# update the trade recorded above -- rather than leaving a stale "honest
+# limit" that nobody rechecks. The comment near the skip says CASE 14e pins
+# this; without these lines that sentence would itself be a false claim.
+case_ 14e "the capability-verb residual is MISSED, and that is recorded"
+for _r in 'If you are on OpenTofu, `task retain` is not supported.' \
+          'When you are in CI, `task approve` is unavailable.' \
+          'After the merge, `task approve` is still not available.'; do
+  printf '%s\n' "$_r" > "$_plant2"
+  check "KNOWN RESIDUAL (capability verb, leading subordinator): $_r" \
+    "$(_disclaimed_tasks "$_plant2")" ""
+done
+
+# CASE 14f — HARD-WRAPPED PLANTS (round-7 F1, HIGH).
+# Every other plant in this file is ONE LINE, which round 6 made structural
+# for performance -- and that is exactly what hid the biggest residual in
+# the detector for seven rounds. The guide is hard-wrapped (287 of its lines
+# sit between 60 and 85 columns), and MEASURED, the item's own canonical
+# defect sentence planted GREEN when wrapped and RED when flat, one newline
+# apart. A checker built to REPLACE looking could not see the shape the
+# document actually uses.
+# These plants are deliberately MULTI-LINE so the paragraph-joiner is
+# exercised in both directions: a wrapped defect must fire, a wrapped remedy
+# must not.
+case_ 14f "hard-wrapped sentences are seen, in both directions"
+printf 'As of Epic P, the `task decommission` target\nis not implemented and will ship later.\n' > "$_plant"
+[ -n "$(_disclaimed_tasks "$_plant")" ] \
+  && ok 'WRAPPED defect across two lines IS caught' \
+  || bad 'WRAPPED defect across two lines IS caught' 'the joiner is not joining'
+printf 'If the saved plan does not exist yet,\nrun `task plan` first.\n' > "$_plant2"
+check 'WRAPPED remedy across two lines stays silent' "$(_disclaimed_tasks "$_plant2")" ""
+printf '**`task init` fails on the backend**\nThe storage account does not exist yet. Run `task backend:bootstrap`.\n' > "$_plant2"
+check 'a BOLD heading is not joined to the sentence under it' "$(_disclaimed_tasks "$_plant2")" ""
+
+# CASE 14g — THE THREE STRUCTURAL JOINERS ROUND 8 MEASURED (round-8 F1/F2/F3).
+# All three were REGRESSIONS INTRODUCED BY ROUND 7's own fix, which is the
+# sixth time a rebuild of this detector fixed one direction and broke
+# another. They are pinned here rather than described, so the seventh time
+# turns a case RED instead of needing another reviewer to find it.
+#   F1 the joiner passed `>` lines through UNJOINED, so the round-7 defect
+#      survived inside every blockquote -- including the 23-line KNOWN
+#      LIMITATION block in §9, which is hard-wrapped prose and already
+#      carries exactly the kind of deferral claim this case polices.
+#   F2 no list rule existed, so two ADJACENT BULLETS were joined into one
+#      "sentence" and a task in the first fired against a disclaimer in the
+#      second. A NEW false-positive class, created by the catch-all join.
+#   F3 the `, which` proximity bound counted WORDS and a backticked noun
+#      contributes none, so "`task policy` evaluates `tfplan`, which does
+#      not exist" re-admitted the exemption round 7 had just removed -- on
+#      this guide's dominant style, where objects are backticked.
+# EVERY TOKEN OF THE TWO WORD LISTS IS PINNED (round-11 F1). The round-10
+# fix introduced 28 literal tokens -- 8 determiners and 20 noun heads -- and
+# 26 of them had NO assertion: shrinking the allowlist to `(target|task)` or
+# the determiners to `(the)` left the suite at 122/122. Both mutants are
+# NON-equivalent (`Your `task up` target, ...` fires shipped, silent under
+# the determiner mutant), so this was new surface from the diff with zero
+# coverage -- R-30's "derive the mutation list from the DIFF", and the THIRD
+# consecutive round to catch a fixture-distinctness hole on an axis the
+# previous round's fix created. Looping is cheaper than 28 hand-written
+# plants and leaves nothing to go stale: delete any one token and AT LEAST
+# its own assertion turns RED. Not exactly one, and the exception is
+# worth naming (round-12 F4): the two loops share a fixture value on the
+# axis they are not testing -- the determiner loop hardcodes the head
+# `target`, the head loop hardcodes the determiner `the` -- so removing
+# `the` reds 24 and removing `target` reds 12. Coverage is unaffected
+# (all 28 proven live by a 28-run sweep); only the granularity differs.
+case_ 14h "every determiner and every noun head in the relative-clause allowlist is exercised"
+for _d in the a an this that its our your; do
+  printf '%s\n' "$_d \`task decommission\` target, which is not implemented, ships later." > "$_plant"
+  [ -n "$(_disclaimed_tasks "$_plant")" ] \
+    && ok "determiner '$_d' exempts an appositive" \
+    || bad "determiner '$_d' exempts an appositive" 'this token of the determiner list is dead'
+done
+for _h in target task step command wrapper script gate section subcommand alias \
+          helper recipe rule job stage targets tasks steps commands scripts; do
+  printf '%s\n' "The \`task decommission\` $_h, which is not implemented, ships later." > "$_plant"
+  [ -n "$(_disclaimed_tasks "$_plant")" ] \
+    && ok "noun head '$_h' exempts an appositive" \
+    || bad "noun head '$_h' exempts an appositive" 'this token of the noun allowlist is dead'
+done
+
+# CASE 14i — THE PRECISION RESIDUAL OF THE NOUN ALLOWLIST (round-12 F1).
+# These assert the CURRENT (firing) behaviour on purpose, exactly as CASE
+# 14e pins its own trade: a verb phrase whose object is an allowlisted noun
+# is indistinguishable in form from an appositive, so the exemption applies
+# and the sentence is reported. Recording them as assertions rather than as
+# prose means the day someone finds a real verb/noun discriminator, this
+# case turns RED and prompts an update to residual 5g -- instead of leaving
+# a stale "honest limit" nobody rechecks, which is the failure mode this
+# file has hit three times on this one rule.
+case_ 14i "the verb-phrase-with-allowlisted-object residual is MEASURED, and that is recorded"
+for _v in 'The `task up` spawns scripts, which is not implemented.' \
+          'The `task up` runs commands, which does not exist.' \
+          'The `task plan` writes targets, which does not exist.' \
+          'The `task up` invokes script, which does not exist.' \
+          'The `task policy` evaluates rule, which does not exist.' \
+          'A `task up` emits steps, which are not implemented.'; do
+  printf '%s\n' "$_v" > "$_plant2"
+  [ -n "$(_disclaimed_tasks "$_plant2")" ] \
+    && ok "KNOWN RESIDUAL (verb + allowlisted object FIRES): $_v" \
+    || bad "KNOWN RESIDUAL (verb + allowlisted object FIRES): $_v" 'it no longer fires -- update residual 5g'
+done
+
+
+# FALSIFIABILITY, DERIVED NOT ASSERTED (round-10 F2): this case runs 17
+# assertions, of which 15 are killed by at least one of 13 structural
+# mutants. The 2 that are not, named rather than counted:
+#   - "WRAPPED remedy inside a blockquote stays silent" is a NEGATIVE
+#     control; no structural mutant of the JOINER can make it fire, so it
+#     guards the over-firing direction and is not evidence for the joiner.
+#   - the numbered-list assertion is an EQUIVALENT MUTANT, labelled at its
+#     own call site.
+# A METHOD NOTE WORTH MORE THAN THE FIGURE: the first attempt to revert the
+# noun-head rule produced an INVALID mutant, not a passing one. Dropping the
+# group renumbered the captures, `\6` became an invalid backreference, sed
+# ERRORED, and the whole rule went inert -- which SILENCES rather than
+# over-fires, so it read as "assertion not falsifiable". A mutant that
+# crashes proves nothing; it has to be legal enough to reach the assertion.
+# The valid revert (round 9's rule with `\5`) kills exactly 7: the six
+# determiner-prefixed 14c controls (there are SEVEN; the round-9 revert
+# kills six, the seventh having three intervening words, which exceeds
+# that rule's `{0,2}`) plus the clause-referring 14g assertion.
+case_ 14g "blockquotes join, list items do not, and the relative-clause bound counts backtick spans"
+# --- F1: a quote run is prose; the marker must not stop the joiner ---
+printf '> The `task decommission` target\n> is not implemented yet.\n' > "$_plant"
+[ -n "$(_disclaimed_tasks "$_plant")" ] \
+  && ok 'WRAPPED defect inside a blockquote IS caught' \
+  || bad 'WRAPPED defect inside a blockquote IS caught' 'the joiner stops at the > marker'
+printf '> If the saved plan does not exist yet,\n> run `task plan` first.\n' > "$_plant2"
+check 'WRAPPED remedy inside a blockquote stays silent' "$(_disclaimed_tasks "$_plant2")" ""
+printf 'Run `task plan` first.\n>\n> The `task approve` target is not implemented.\n' > "$_plant"
+[ -n "$(_disclaimed_tasks "$_plant")" ] \
+  && ok 'a blockquote STARTING a run is still examined' \
+  || bad 'a blockquote STARTING a run is still examined' 'detector stayed silent'
+# A quote boundary ENDS a paragraph: prose must not be joined ACROSS it, or
+# the fix re-creates F2's merge in a different costume.
+printf 'Run `task plan` first\n> and `task decommission` is not implemented.\n' > "$_plant2"
+check 'prose is not joined ACROSS a quote boundary' "$(_disclaimed_tasks "$_plant2")" "decommission "
+# --- F2: adjacent list items are separate claims ---
+printf -- '- `task decommission` names the set\n- the firewall path is not yet implemented\n' > "$_plant2"
+check 'two ADJACENT BULLETS are not merged into one sentence' "$(_disclaimed_tasks "$_plant2")" ""
+# AN EQUIVALENT MUTANT, LABELLED AS ONE (round-9 F3, which confirmed by
+# execution a suspicion I had raised about my own test): this passes even
+# with the ENTIRE list rule deleted, because the `s/\. /.\n/g` sentence
+# splitter already cuts at "1. " and "2. ". It is NOT evidence for the list
+# rule -- only the DASH form above pins that -- and R-30 requires an
+# equivalent mutant be recorded as such rather than counted as coverage.
+# It is kept because the BEHAVIOUR is still worth pinning; it is simply not
+# attributable to the rule it sits beside.
+printf -- '1. `task approve` renders the rows\n2. the egress path is not yet implemented\n' > "$_plant2"
+check 'two ADJACENT NUMBERED items are not merged (EQUIVALENT MUTANT: the `. ` splitter carries this, not the list rule)' "$(_disclaimed_tasks "$_plant2")" ""
+# --- F4 (round 9): the joiner must survive NESTED quotes and QUOTED fences ---
+# Round 8's fix stripped ONE level with a single sub() and tested the fence
+# on $0, so a quoted fence never toggled (quoted CODE joined as prose) and a
+# nested-quote bullet kept a marker, putting F2's merge straight back.
+printf '%s\n' '> Run this:' '> ```' '> task decommission' '> ```' '> The egress path is not yet implemented.' > "$_plant2"
+check 'a fence INSIDE a blockquote is still code, not prose' "$(_disclaimed_tasks "$_plant2")" ""
+printf '%s\n' '> > - `task decommission` names the set' '> > - the firewall path is not yet implemented' > "$_plant2"
+check 'bullets in a NESTED quote are still two claims' "$(_disclaimed_tasks "$_plant2")" ""
+# ...but a bullet that WRAPS is still one sentence, or the flush trades F2
+# for a fresh copy of F1.
+printf -- '- The `task decommission` target\n  is not implemented yet.\n' > "$_plant"
+[ -n "$(_disclaimed_tasks "$_plant")" ] \
+  && ok 'a WRAPPED bullet is still joined to its continuation' \
+  || bad 'a WRAPPED bullet is still joined to its continuation' 'the list flush went too far'
+# --- F3: the relative-clause bound must count backtick spans, not words ---
+for _n in '`task policy` evaluates `tfplan`, which does not exist until you run `task plan`.' \
+          '`task lint` reads `input.yaml`, which does not exist in a fresh checkout.' \
+          '`task policy` evaluates `tfplan` (which does not exist until you plan).'; do
+  printf '%s\n' "$_n" > "$_plant2"
+  check "NEGATIVE CONTROL: a BACKTICKED object does not re-admit the exemption — $_n" \
+    "$(_disclaimed_tasks "$_plant2")" ""
+done
+# The exemption itself must SURVIVE for a real appositive, at zero, one and
+# two intervening words -- round 7 admitted only one, so a two-word
+# appositive was a silent miss in the opposite direction.
+for _p in '`task decommission`, which is not implemented, ships later.' \
+          'The `task decommission` target, which is not implemented, ships later.'; do
+  printf '%s\n' "$_p" > "$_plant"
+  [ -n "$(_disclaimed_tasks "$_plant")" ] \
+    && ok "SELF-PROOF: appositive exemption survives — $_p" \
+    || bad "SELF-PROOF: appositive exemption survives — $_p" 'the proximity bound is too tight'
+done
+# THE TWO-WORD APPOSITIVE, WHICH ROUND 8 ASKED FOR AND I WRONGLY CALLED
+# IRREDUCIBLE (round-9 F2). My premise was right -- widening the gap to two
+# words DOES break CASE 14c's "`task up` applies tfplan, which is not
+# available ..." -- but the conclusion did not follow: no word COUNT
+# separates them, and a DETERMINER ANCHOR does. "The|a|this|its ... `task x`
+# <up to two words>, which" is a noun phrase; "applies tfplan" is a verb with
+# its object and has no determiner. Adopting it CAUGHT the appositive with
+# 0 CASE 14c controls firing, and restricting the bare (no-determiner)
+# rule to ZERO intervening words then silenced the adverb case too.
+printf '%s\n' 'The `task decommission` Taskfile target, which is not implemented, ships later.' > "$_plant"
+[ -n "$(_disclaimed_tasks "$_plant")" ] \
+  && ok 'a TWO-WORD appositive after a determiner IS caught' \
+  || bad 'a TWO-WORD appositive after a determiner IS caught' 'the determiner rule is not firing'
+printf '%s\n' 'Run `task output` afterwards, which is not yet implemented for CSV.' > "$_plant2"
+check 'a one-word ADVERB with NO determiner no longer exempts' \
+  "$(_disclaimed_tasks "$_plant2")" ""
+# ROUND 9's DISCLOSED PRICE, WHICH ROUND 10 THEN ELIMINATED. Round 9's
+# determiner rule allowed ANY two words between the task and the comma, so a
+# clause-referring `which` fired -- recorded here as residual 5d and accepted.
+# Round 10 found the SAME looseness re-admitted the verb+object shape
+# round-7 F2 exists to reject ("The `task up` applies tfplan, which ..." --
+# one determiner defeats the control), which made "FP count unchanged" FALSE.
+# Requiring a noun head FROM A CLOSED 20-WORD LIST closes both at once for
+# the shapes measured so far: the appositives this guide uses end in one
+# ("Taskfile target"), and a verb phrase whose object is OUTSIDE the list
+# does not ("applies tfplan", "task hangs"). 5d is FIXED, not traded.
+# THE QUALIFIER "OUTSIDE THE LIST" IS LOAD-BEARING (round-12 F1): a verb
+# phrase whose object happens to BE one of the twenty is exempted exactly
+# like an appositive -- "The `task up` runs commands, which does not exist"
+# FIRES. Six measured phrasings are pinned below and recorded as 5g. The
+# unqualified wording was the THIRD overclaim about this one rule, after
+# "FP count unchanged" (retracted at round 10) and "an appositive ends in a
+# noun" (corrected at round 11); each was true of the examples in front of
+# me and false on the axis I had not probed.
+# STATED THAT WAY ON PURPOSE (round-11 F3): this read "requiring a NOUN HEAD
+# (an appositive ends in a noun)", which is FALSE -- the rule cannot
+# recognise a noun, only the twenty it was given, and the difference is a
+# MEASURED recall cost now recorded as residual 5f. The stronger wording
+# would repeat the "FP count unchanged" sentence round 10 had to retract.
+printf '%s\n' 'The `task up` task hangs, which is not supported.' > "$_plant2"
+check 'a clause-referring `which` after a VERB phrase does not exempt' \
+  "$(_disclaimed_tasks "$_plant2")" ""
+
+# CASE 15 — THE DECOMMISSION PROCEDURE (round-2 F4). CLAUDE.md requires the
+# guide to cover "lifecycle (create / decommission / retain) AND the
+# `decommission` task" (AC-10). It had two table cells and no procedure, while
+# `retain` had a four-step block and five paragraphs of caveats -- and the two
+# operator-critical facts the SCRIPT prints at runtime had reached no document
+# at all. An operator planning a CI teardown reads the guide, not the script,
+# and would have met the whole-plan semantics mid-run.
+case_ 15 "the guide documents the decommission PROCEDURE, not just the task name"
+DECOM_SECTION="$(awk '/^### 9a\./{f=1} f&&/^### /&&!/^### 9a\./{exit} f' "$GUIDE")"
+[ -n "$DECOM_SECTION" ] \
+  && ok 'the guide has a decommission subsection (### 9a)' \
+  || bad 'the guide has a decommission subsection (### 9a)' 'AC-10 requires the decommission task to be covered'
+for frag in 'task decommission' '--dry-run' 'lifecycle' 'delete: true'; do
+  grep -qF -- "$frag" <<<"$DECOM_SECTION" \
+    && ok "§9a carries \`$frag\`" \
+    || bad "§9a carries \`$frag\`" 'the procedure is incomplete without it'
+done
+# THE TWO CAVEATS THE SCRIPT PRINTS MUST ALSO BE IN THE DOCUMENT. These are the
+# ones that change what an operator does: the run is a full converge, and an
+# unattended teardown is refused without confirmDestroy.
+grep -qiE 'WHOLE plan' <<<"$DECOM_SECTION" \
+  && ok '§9a warns that the WHOLE plan is applied, not only the deletions' \
+  || bad '§9a warns that the WHOLE plan is applied, not only the deletions' 'operator meets this mid-run otherwise'
+grep -qF 'confirmDestroy' <<<"$DECOM_SECTION" \
+  && ok '§9a says an unattended teardown needs confirmDestroy' \
+  || bad '§9a says an unattended teardown needs confirmDestroy' 'a CI teardown would fail unexplained'
 
 GUIDE_SUM_AFTER="$(md5sum "$GUIDE" 2>/dev/null || echo absent)"
 [ "$GUIDE_SUM_BEFORE" = "$GUIDE_SUM_AFTER" ] && ok 'the real guide was never written to' \
