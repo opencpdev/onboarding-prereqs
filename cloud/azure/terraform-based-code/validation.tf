@@ -742,9 +742,64 @@ check "egress_retained_without_prior_deployment" {
     # It deliberately does NOT reuse `local.egress_present`: that local answers
     # "will a firewall exist", this check asks "is that answer knowable". Two
     # different questions, one definition each.
+    # RE-POINTED AT THE SHARED LOCAL (O-07). This clause used to re-derive
+    # `intent == "retain" && contains(keys(local.egress), "lifecycle")` by hand,
+    # which is EXACTLY what `local.retained_levels_explicit` now computes for
+    # every level. The round-7b note above records that a hand-written copy of
+    # this predicate fired on precisely the wrong rows; keeping a third copy
+    # while a shared local existed would have re-armed that. Behaviour is
+    # unchanged -- the two forms are the same predicate -- and the O-07 review
+    # caught the comment on the sibling check asserting this refactor had
+    # happened when it had not.
     condition = (!local.lifecycle_resolved["aks"].create
-      || local.lifecycle_resolved["egress"].intent != "retain"
-    || !try(contains(keys(local.egress), "lifecycle"), false))
+    || !contains(local.retained_levels_explicit, "egress"))
     error_message = "egress resolves to RETAIN while the cluster is being created, so aks.outboundType is DERIVED from a guess: config cannot tell a still-standing firewall from one that never existed. CONFIRM in the portal whether the firewall and route table are deployed. outboundType is create-time — a wrong value proposes REPLACING the cluster (`task up` will refuse without execution.confirmDestroy). Tracked as E-1/E-2."
+  }
+}
+
+check "retained_resources_unmanaged" {
+  assert {
+    # O-07 (PRD R-8, PRD.md:371). RETAIN removes a level from state via
+    # `task retain` but leaves it LIVE in Azure: "it then costs money and
+    # drifts silently." This is the plan-time half of R-8's two surfaces; the
+    # run report (scripts/report.sh) is the other.
+    #
+    # THE MESSAGE IS SCOPED TO INTENT, NOT TO A STATE OF AZURE (ROUND-14 F1).
+    # It read "RETAINED (left running in Azure ...) ... they keep billing".
+    # `local.retained_levels_explicit` is keyed on BLOCK PRESENCE alone, so a
+    # level that authors `lifecycle: {create:false, delete:false}` and was
+    # NEVER DEPLOYED gets that warning -- on every plan, which is a louder
+    # surface than the report. Round-13 F1 ruled exactly this sentence false
+    # and fixed it in scripts/report.sh WITHOUT grepping for it, leaving six
+    # more copies (here, outputs.tf x2, end-user-guide.md x2,
+    # tests/retained.tftest.hcl x2). R-30 names that step explicitly: "when
+    # correcting a false claim, GREP FOR IT -- the same sentence is usually
+    # copy-pasted across code, tests and the tracker." CASE 24 in
+    # tests/test_o07_retained.sh greps EVERY TRACKED FILE for it, case-
+    # insensitively, excluding only comment lines and three files that quote
+    # it in order to record it.
+    # WHAT THAT DOES AND DOES NOT CLOSE, STATED AS THE MATCHER BEHAVES RATHER
+    # THAN AS A SLOGAN (ROUND-16 FINDING 2, which measured the slogan): it
+    # catches these two phrasings, on one line, in any case. It does NOT catch
+    # a reintroduction hard-wrapped across two lines, nor a paraphrase --
+    # round-15 F6 and round-16 F9 were both found by a reviewer READING, not
+    # by this sweep. The sweep narrows the class; it does not close it, and
+    # the wording that stood here ("so the class is closed rather than the
+    # instance") claimed more than any grep can deliver.
+    #
+    # SCOPED TO *EXPLICIT* RETAINS -- see `local.retained_levels_explicit` in
+    # lifecycle.tf for the measured reason. Firing on every retain was tried on
+    # the sibling check above -- `check "egress_retained_without_prior_deployment"`,
+    # declared at validation.tf:704, i.e. EARLIER IN THIS FILE -- and broke 10
+    # suites: plain `enabled: false`
+    # resolves to retain, so an all-retains advisory fires on nearly every
+    # ordinary config and is ignored exactly as fast as one that never fires.
+    #
+    # ONE LOCAL, NOT A FOURTH COPY. `check "egress_retained_without_prior_deployment"`
+    # above records that it was once a THIRD hand-written copy of this
+    # predicate and fired on exactly the wrong rows as a result. Both checks now
+    # read the same local, so the two cannot drift apart.
+    condition     = length(local.retained_levels_explicit) == 0
+    error_message = "RETAIN intent (create:false, delete:false), so Terraform will stop managing: ${join(", ", local.retained_levels_explicit)}. THIS READS THE CONFIG, NOT AZURE -- it cannot tell a deployed level from one that never existed (E-1/E-2), so confirm in the portal. If they WERE deployed: run `task retain` BEFORE `task up`, because the plan otherwise DESTROYS them; once removed from state they keep running and billing in Azure with their drift no longer tracked, and turning the level back on later makes `task up` try to CREATE them again and collide. If they were never deployed, nothing is running and nothing is billing. This is advisory (PRD R-8) and never blocks a plan."
   }
 }

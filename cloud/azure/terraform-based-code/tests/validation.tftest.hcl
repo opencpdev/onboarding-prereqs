@@ -844,9 +844,12 @@ run "a_lifecycle_conflict_is_rejected_on_any_level_not_just_the_first" {
   # This fixture ALSO decommissions identity while aks is present, which the
   # second precondition rejects -- both gates fire here, which is why this run
   # cannot distinguish them on its own and the dedicated runs below exist.
+  # O-07: this fixture authors an EXPLICIT retaining `lifecycle` block, so
+  # `check "retained_resources_unmanaged"` (PRD R-8) correctly fires here too.
   expect_failures = [
     terraform_data.validation,
     check.aks_apiserver_subnet_size,
+    check.retained_resources_unmanaged,
   ]
 }
 
@@ -896,9 +899,12 @@ run "retaining_a_level_a_present_level_depends_on_is_REJECTED_since_O_03" {
   # Without this run a gate written against `create` would pass every other
   # test in this file while silently rejecting a legitimate config -- a guard
   # that is too STRICT fails no test unless something asserts the allowed case.
+  # O-07: this fixture authors an EXPLICIT retaining `lifecycle` block, so
+  # `check "retained_resources_unmanaged"` (PRD R-8) correctly fires here too.
   expect_failures = [
     terraform_data.validation,
     check.aks_apiserver_subnet_size,
+    check.retained_resources_unmanaged,
   ]
 }
 
@@ -975,7 +981,7 @@ run "decommissioning_a_level_under_a_RETAINED_dependent_is_rejected" {
   # under it orphans it just as surely. Keying the dependent side on `create`
   # made this plan CLEAN. It must key on `!delete` -- present OR retain.
   # bastion is disabled here so `bastion -> network` cannot do the catching.
-  expect_failures = [terraform_data.validation]
+  expect_failures = [terraform_data.validation, check.retained_resources_unmanaged]
 }
 
 # -----------------------------------------------------------------------------
@@ -1072,7 +1078,7 @@ run "decommissioning_under_an_EXPLICITLY_RETAINED_dependent_is_rejected" {
   # ISOLATES THE LIVE-DEPENDENT RULE. Every other level here is being
   # destroyed, so no other edge has a live dependent and only the explicitly
   # retained aks can catch this. A gate keyed on `create` alone sees nothing.
-  expect_failures = [terraform_data.validation]
+  expect_failures = [terraform_data.validation, check.retained_resources_unmanaged]
 }
 
 run "decommissioning_under_a_DISABLED_dependent_is_REJECTED" {
@@ -1110,7 +1116,7 @@ run "decommissioning_network_under_a_retained_aks_alone_is_rejected" {
   # (An earlier version of this comment claimed the fixture DID isolate the
   # edge. That was true only under the `source == "level"` rule the PRD has
   # since overruled.)
-  expect_failures = [terraform_data.validation]
+  expect_failures = [terraform_data.validation, check.retained_resources_unmanaged]
 }
 
 run "a_conflict_on_a_level_nothing_depends_on_is_rejected" {
@@ -1137,7 +1143,7 @@ run "a_present_access_cannot_depend_on_a_retained_aks" {
   # SECOND edge for the O-03 present-requires-present gate. It shipped with one
   # fixture (aks -> identity) against the 7-of-8 standard O-02 set for the
   # adjacent orphan gate; this and the next close two more.
-  expect_failures = [terraform_data.validation]
+  expect_failures = [terraform_data.validation, check.retained_resources_unmanaged]
 }
 
 run "a_present_bastion_cannot_depend_on_a_retained_network" {
@@ -1147,5 +1153,5 @@ run "a_present_bastion_cannot_depend_on_a_retained_network" {
   }
   # Everything except bastion and network is retained here, so bastion->network
   # is the only live edge of this gate.
-  expect_failures = [terraform_data.validation]
+  expect_failures = [terraform_data.validation, check.retained_resources_unmanaged]
 }

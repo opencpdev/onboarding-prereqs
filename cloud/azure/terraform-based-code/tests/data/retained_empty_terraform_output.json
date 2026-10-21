@@ -1,0 +1,17 @@
+{
+  "rg_name": {
+    "sensitive": false,
+    "type": "string",
+    "value": "opencp-dev-rg"
+  },
+  "retained_resources": {
+    "sensitive": false,
+    "type": ["list", "string"],
+    "value": []
+  },
+  "retained_resources_explicit": {
+    "sensitive": false,
+    "type": ["list", "string"],
+    "value": []
+  }
+}

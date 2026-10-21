@@ -134,7 +134,7 @@ check "all gates clean => exit 0" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
 # `terraform validate` invocation still passed it; and `grep -qi 'tflint'` was
 # satisfied by the SKIPPED message. Measured, both.
 for marker in '\[1/3\] fmt OK' '\[2/3\] validate OK' '\[3/3\] tflint OK'; do
-  printf '%s\n' "$OUT" | grep -qE "$marker" \
+  grep -qE "$marker" <<< "$OUT" \
     && check "the gate reporting '$marker' completed" 0 \
     || check "the gate reporting '$marker' completed" 1
 done
@@ -159,7 +159,7 @@ TFL_LINE="$(grep -n '| tflint' "$WORK/calls.log" | head -1 | cut -d: -f1)"
 
 # ---- F8: the happy-path validate output is the ONLY route by which
 #          `terraform validate` WARNINGS (rc 0 + output) reach the operator.
-printf '%s\n' "$OUT" | grep -q 'Success! The configuration is valid.' \
+grep -q 'Success! The configuration is valid.' <<< "$OUT" \
   && check "validate's own output is surfaced on success (the only path warnings take)" 0 \
   || check "validate's own output is surfaced on success (the only path warnings take)" 1
 
@@ -172,7 +172,7 @@ BEFORE="$(cat "$P2/versions.tf")"
 make_stubs "$WORK/bin2" terraform ok dirty
 run_validate "$P2" "$WORK/bin2"
 check "a fmt violation FAILS the run" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -q 'fmt -recursive' \
+grep -q 'fmt -recursive' <<< "$OUT" \
   && check "the fmt failure names the command that fixes it" 0 \
   || check "the fmt failure names the command that fixes it" 1
 [ "$BEFORE" = "$(cat "$P2/versions.tf")" ] \
@@ -197,7 +197,7 @@ P3="$WORK/p3"; scratch_project "$P3" no
 make_stubs "$WORK/bin3" terraform ok
 run_validate "$P3" "$WORK/bin3"
 check "uninitialised project FAILS" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -qE 'task install|task init' \
+grep -qE 'task install|task init' <<< "$OUT" \
   && check "the failure names the task that initialises providers" 0 \
   || check "the failure names the task that initialises providers" 1
 grep -q '| validate' "$WORK/calls.log" \
@@ -211,7 +211,7 @@ P4="$WORK/p4"; scratch_project "$P4" yes
 make_stubs "$WORK/bin4" terraform none
 run_validate "$P4" "$WORK/bin4"
 check "absent tflint does NOT fail the run (the row marks it optional)" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -qi 'tflint.*skip\|skip.*tflint' \
+grep -qi 'tflint.*skip\|skip.*tflint' <<< "$OUT" \
   && check "the tflint skip is reported, not silent" 0 \
   || check "the tflint skip is reported, not silent" 1
 
@@ -226,10 +226,10 @@ check "a tflint issue FAILS the run" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
 # was satisfied by the script's own "[3/3] tflint ..." header, so deleting the
 # line that surfaces tflint's output left the suite green — the operator would
 # have been told "issues" with no idea what or where.
-printf '%s\n' "$OUT" | grep -q 'terraform_unused_declarations' \
+grep -q 'terraform_unused_declarations' <<< "$OUT" \
   && check "tflint's own issue text is surfaced, not swallowed" 0 \
   || check "tflint's own issue text is surfaced, not swallowed" 1
-printf '%s\n' "$OUT" | grep -qE 'issues in \.' \
+grep -qE 'issues in \.' <<< "$OUT" \
   && check "the failure names the directory tflint objected to" 0 \
   || check "the failure names the directory tflint objected to" 1
 # ---- F9: every directory is linted even after one fails, so the operator sees
@@ -247,15 +247,43 @@ printf '%s\n' "$OUT" | grep -qE 'issues in \.' \
 P6="$WORK/p6"; scratch_project "$P6" yes
 make_stubs "$WORK/bin6" terraform ok
 run_validate "$P6" "$WORK/bin6"
+# ROUND-13 FINDING 5 -- THE ROUND-12 EPIPE SWEEP FIXED THE INSTANCE SET, NOT
+# THE CLASS, INSIDE A FILE IT WAS ALREADY EDITING.
+# Round 12 converted every `printf ... | grep` site in this file because
+# SIGPIPE -> 141 under `set -o pipefail` (line 23) made `task test` a
+# coin-toss. The five sites below were the SAME HAZARD with a different
+# left-hand side -- `grep ... calls.log | grep -q ...` -- and survived the
+# sweep because it matched on `printf`, which is what the author remembered
+# writing rather than what the hazard actually is. They are safe TODAY only
+# because calls.log fits the 64 KiB pipe buffer, and nothing pins that: the
+# log grows with every stub invocation a future case adds. Rewritten as
+# here-strings, with `|| true` so an empty log cannot take the script down
+# under `set -e`. (THREE sites near line 150 -- `FMT_LINE`, `VAL_LINE` and
+# `TFL_LINE` -- are the same shape but assign into a variable, which discards
+# the pipeline status, so they cannot fire. This sentence said TWO: an
+# un-derived enumerative claim inside the comment written to close an
+# un-derived enumerative claim, which is round-14 F5 and exactly what R-30
+# means by "derived, not estimated". Re-derive with
+# `grep -cE '^[A-Z_]+_LINE=.*calls\.log' tests/test_validate.sh`, which is
+# ANCHORED on purpose, though NOT for the reason first written here.
+# ROUND-15 FINDING 3: this comment claimed "the unanchored form returns
+# FOUR and the fourth match is this sentence". MEASURED: every form
+# returns THREE. The `^` sits INSIDE the quoted pattern, so the line
+# quoting it reads `]+_LINE=`, which the character class rejects -- there
+# is no self-match here. The anchored 3 is correct; its justification was
+# invented, which is the R-30 defect the sentence was written to close,
+# committed one layer down. The anchor stays because it is right in
+# principle -- a derivation command SHOULD be unable to count itself,
+# and round-12 F5 and round-13 F5 are the two real instances.)
 TFLINT_CALLS="$(grep -c '| tflint' "$WORK/calls.log" || true)"
 [ "$TFLINT_CALLS" -eq 3 ] \
   && check "tflint ran once per directory: root + 2 modules (3 invocations)" 0 \
   || check "tflint ran once per directory: root + 2 modules (3 invocations)" 1
-grep '| tflint' "$WORK/calls.log" | grep -q 'modules/alpha' \
+grep -q 'modules/alpha' <<< "$(grep '| tflint' "$WORK/calls.log" || true)" \
   && check "tflint covered modules/alpha" 0 || check "tflint covered modules/alpha" 1
-grep '| tflint' "$WORK/calls.log" | grep -q 'modules/beta' \
+grep -q 'modules/beta' <<< "$(grep '| tflint' "$WORK/calls.log" || true)" \
   && check "tflint covered modules/beta" 0 || check "tflint covered modules/beta" 1
-grep '| tflint' "$WORK/calls.log" | grep -q -- "--config=$P6/.tflint.hcl" \
+grep -q -- "--config=$P6/.tflint.hcl" <<< "$(grep '| tflint' "$WORK/calls.log" || true)" \
   && check "tflint got an ABSOLUTE --config (it only reads .tflint.hcl from its own cwd)" 0 \
   || check "tflint got an ABSOLUTE --config (it only reads .tflint.hcl from its own cwd)" 1
 
@@ -266,7 +294,7 @@ P7="$WORK/p7"; scratch_project "$P7" yes
 make_stubs "$WORK/bin7" terraform ok ok bad
 run_validate "$P7" "$WORK/bin7"
 check "a validate error FAILS the run" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -q 'Unsupported argument' \
+grep -q 'Unsupported argument' <<< "$OUT" \
   && check "terraform's own validate error is surfaced, not swallowed" 0 \
   || check "terraform's own validate error is surfaced, not swallowed" 1
 
@@ -277,7 +305,7 @@ P8="$WORK/p8"; scratch_project "$P8" yes
 make_stubs "$WORK/bin8" none ok
 run_validate "$P8" "$WORK/bin8"
 check "no terraform/tofu => FAILS" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -q 'neither terraform nor tofu' \
+grep -q 'neither terraform nor tofu' <<< "$OUT" \
   && check "the failure states neither terraform nor tofu was found" 0 \
   || check "the failure states neither terraform nor tofu was found" 1
 
@@ -288,7 +316,7 @@ P9="$WORK/p9"; scratch_project "$P9" yes
 make_stubs "$WORK/bin9" tofu ok
 run_validate "$P9" "$WORK/bin9"
 check "tofu alone satisfies the IaC dependency" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -qE 'using tofu' \
+grep -qE 'using tofu' <<< "$OUT" \
   && check "the report names tofu as the binary in use" 0 \
   || check "the report names tofu as the binary in use" 1
 
@@ -300,7 +328,7 @@ printf '%s\n' "$OUT" | grep -qE 'using tofu' \
 if command -v task >/dev/null 2>&1; then
   TOUT="$(cd "$SELF_DIR" && task validate 2>&1)"; TRC=$?
   check "task validate succeeds against the REAL project (read-only)" "$([ "$TRC" -eq 0 ] && echo 0 || echo 1)"
-  printf '%s\n' "$TOUT" | grep -qi 'tflint' \
+  grep -qi 'tflint' <<< "$TOUT" \
     && check "task validate reaches the tflint gate on the real project" 0 \
     || check "task validate reaches the tflint gate on the real project" 1
 else
@@ -315,7 +343,7 @@ P11="$WORK/p11"; scratch_project "$P11" yes
 make_stubs "$WORK/bin11" terraform ok
 OUT="$(cd "$P11/scripts" && env -i PATH="$WORK/bin11" HOME="$WORK" /bin/bash validate.sh 2>&1)"; RC=$?
 check "basename invocation succeeds (PROJECT_DIR resolves)" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -qE 'Not a directory|cannot resolve the project directory' \
+grep -qE 'Not a directory|cannot resolve the project directory' <<< "$OUT" \
   && check "basename invocation emits no cd error" 1 \
   || check "basename invocation emits no cd error" 0
 
@@ -329,7 +357,7 @@ P12="$WORK/p12"; scratch_project "$P12" yes
 make_stubs "$WORK/bin12" terraform noisy
 run_validate "$P12" "$WORK/bin12"
 check "tflint printing at exit 0 does NOT fail the run" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -q 'informational output at a lower severity' \
+grep -q 'informational output at a lower severity' <<< "$OUT" \
   && check "tflint's sub-severity output is still SURFACED, not hidden" 0 \
   || check "tflint's sub-severity output is still SURFACED, not hidden" 1
 
@@ -375,10 +403,10 @@ rm -f "$P14/.tflint.hcl"
 make_stubs "$WORK/bin14" terraform ok
 run_validate "$P14" "$WORK/bin14"
 check "a missing .tflint.hcl FAILS (never silently lints with default rules)" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -q 'tflint is installed but' \
+grep -q 'tflint is installed but' <<< "$OUT" \
   && check "the failure is attributed to the missing CONFIG, not to lint issues" 0 \
   || check "the failure is attributed to the missing CONFIG, not to lint issues" 1
-printf '%s\n' "$OUT" | grep -qE 'issues in' \
+grep -qE 'issues in' <<< "$OUT" \
   && check "it does NOT report 'issues in <dir>' for a config problem" 1 \
   || check "it does NOT report 'issues in <dir>' for a config problem" 0
 grep -q '| tflint' "$WORK/calls.log" \
@@ -398,10 +426,10 @@ printf 'variable "z" {\n  type = string\n}\n' > "$P15/modules/has space/variable
 make_stubs "$WORK/bin15" terraform ok
 run_validate "$P15" "$WORK/bin15"
 check "a space-containing module directory does not break the run" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
-grep '| tflint' "$WORK/calls.log" | grep -q 'modules/has space' \
+grep -q 'modules/has space' <<< "$(grep '| tflint' "$WORK/calls.log" || true)" \
   && check "tflint linted the space-containing module directory itself" 0 \
   || check "tflint linted the space-containing module directory itself" 1
-grep '| tflint' "$WORK/calls.log" | grep -qE 'modules/has$|/has$' \
+grep -qE 'modules/has$|/has$' <<< "$(grep '| tflint' "$WORK/calls.log" || true)" \
   && check "the directory name was NOT split on the space" 1 \
   || check "the directory name was NOT split on the space" 0
 

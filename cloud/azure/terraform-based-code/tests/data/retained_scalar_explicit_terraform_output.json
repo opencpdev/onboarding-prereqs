@@ -1,0 +1,13 @@
+{
+  "rg_name": { "sensitive": false, "type": "string", "value": "opencp-dev-rg" },
+  "retained_resources": {
+    "sensitive": false,
+    "type": ["list", "string"],
+    "value": ["bastion", "egress"]
+  },
+  "retained_resources_explicit": {
+    "sensitive": false,
+    "type": "string",
+    "value": "bastion"
+  }
+}

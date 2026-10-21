@@ -158,6 +158,115 @@ locals {
     }
   }
 
+
+  # ---- O-07 (PRD R-8, PRD.md:371): the RETAINED set, surfaced ---------------
+  #
+  # RETAIN is the one intent that CAN leave resources alive in Azure while
+  # Terraform stops knowing about them -- R-8: "it then costs money and drifts
+  # silently." ROUND-15 FINDING 9: "can", not "leaves". This local is derived
+  # from CONFIG INTENT, so a level that was never deployed is in it too, and
+  # stating the harm unconditionally is the sentence round-14 F1 ruled false
+  # on four surfaces. This comment restated it in weaker words, which is the
+  # same claim with the volume turned down.
+  # R-8 names two surfaces, a `check` block and the run report, and
+  # both read THESE locals so there is ONE definition of "retained" rather than
+  # a copy per R-8 consumer.
+  #
+  # SCOPED AFTER ROUND-5 FINDING 7: "a copy per consumer" overstated it. A
+  # THIRD consumer exists outside R-8 -- `scripts/retain.sh` selects
+  # `.value.intent == "retain"` from `lifecycle_resolved` itself, because it
+  # already fetches that map through `terraform console` and never evaluates
+  # these locals. The two predicates are identical TODAY, and guide §8a tells
+  # the operator to cross-check `task retain -- --dry-run` against the report,
+  # so a divergence would be operator-visible -- but NOTHING ASSERTS THEY
+  # AGREE. That is residue, recorded rather than claimed closed. Re-pointing
+  # retain.sh at `local.retained_levels` would close it, and is a change to
+  # O-03's script with no measured defect behind it, so it is left to its own
+  # item.
+  #
+  # TWO LISTS, NOT ONE, AND THE SPLIT IS DELIBERATE.
+  #
+  #   `retained_levels` -- EVERY level resolving to retain. This feeds the
+  #       OUTPUT and therefore the run report. A report is READ ON REQUEST, so
+  #       completeness costs nothing there: the operator ran `task output` and
+  #       wants the whole picture, including the levels that merely sit off.
+  #
+  #   `retained_levels_explicit` -- only those carrying an explicit `lifecycle`
+  #       block. This feeds the CHECK, which fires UNASKED at plan time, where
+  #       completeness is not free. MEASURED LESSON, inherited from
+  #       `check "egress_retained_without_prior_deployment"` in validation.tf:
+  #       firing on EVERY retain was tried there and is wrong -- plain
+  #       `enabled: false` resolves to retain, so it fired on nearly every
+  #       ordinary config and broke 10 suites. "An advisory that fires always
+  #       is ignored just as fast as one that never fires."
+  #
+  #       THE EVIDENCE IS INHERITED, NOT RE-DERIVED FOR THIS CHECK. An earlier
+  #       version of this comment said round-7b's 240-config enumeration
+  #       "measured the explicit-block test as the discriminator that tracks
+  #       real risk". It did not. That enumeration measured a DIFFERENT
+  #       question -- egress `outboundType` derivation -- and its own
+  #       conclusion there is explicitly partial ("0/18 -> partial is an
+  #       improvement, not a closure"). Nothing has measured whether the
+  #       explicit-block test tracks generic retain-orphaning risk, which is
+  #       O-07's question. "10 suites" is the sibling's figure too.
+  #
+  #       WHAT *IS* MEASURED FOR THIS CHECK: even scoped to explicit retains it
+  #       fired undeclared on pre-existing runs in 4 native test files, taking
+  #       `task test` from 176/0 to 137 passed / 4 failed / 39 skipped. Scoping
+  #       made the advisory NARROWER, not quiet. The split rests on the design
+  #       argument above plus the sibling's measurement of a related question.
+  #
+  # KEYED ON THE KEY'S PRESENCE (`contains(keys(...))`), NOT on
+  # `try(lvl.lifecycle, null) != null`. A null-bodied `lifecycle:` is textually
+  # present but `try()` returns null for it, so the "block was written" reading
+  # goes silent on that spelling -- round-8 F6 against the egress check, found
+  # the hard way. `keys()` sees it.
+  #
+  # RESIDUE, STATED RATHER THAN IMPLIED: the check is silent on retains reached
+  # through the `enabled` sugar or through `defaults`, and those can ALSO be
+  # orphaning live resources. Nothing in `input.yaml` records what is actually
+  # deployed, so config cannot tell "it is standing" from "it never existed" --
+  # the same gap E-1/E-2 exist to close. The REPORT covers them (it lists every
+  # retain); only the plan-time advisory is scoped. That is a partial close and
+  # is recorded as one.
+  retained_levels = sort([
+    for name, r in local.lifecycle_resolved : name if r.intent == "retain"
+  ])
+
+  # THE `try(..., false)` DEFAULT IS REACHABLE AND IS NOW COVERED --
+  # tests/retained.tftest.hcl run
+  # `a_null_level_body_reaches_the_try_default_and_stays_implicit`, on
+  # tests/data/bad-null-level-body.yaml, where `dnsResolver:` has a COMPLETELY NULL
+  # BODY so `keys(null)` raises and the default is taken. Mutating it to `true`
+  # now FAILS that run (6 passed/1 failed, measured).
+  #
+  # THIS COMMENT PREVIOUSLY SAID THE OPPOSITE, AND THE CORRECTION IS THE POINT.
+  # ROUND-8 FINDING 6 mutated the default to `true`, measured 99 runs still
+  # green across every file reaching this local (retained 6/0, lifecycle 9/0,
+  # dispatch_lifecycle 10/0, validation 67/0, repoint_gating 7/0), and recorded
+  # it as UNREACHABLE-BY-CONSTRUCTION -- asserting that such a config "aborts
+  # earlier on a resource precondition". ROUND-9 FINDING 2 falsified BOTH
+  # halves by measurement: the default is taken, and the config PLANS CLEANLY.
+  # QUALIFIED BY ROUND-14 FINDING 4: "plans cleanly" is true of `terraform
+  # plan` and FALSE of the pipeline as a whole -- `cue vet inputs/schema.cue
+  # tests/data/bad-null-level-body.yaml` REJECTS it ("dnsResolver: conflicting
+  # values null and {...}"), so `task lint` refuses the config before a plan
+  # is ever reached. The fixture was renamed to the `bad-` prefix for exactly
+  # that reason: round-4 F5 set that convention, and this was the only one of
+  # the fixtures that `cue vet` rejects without carrying the prefix. The
+  # resolver behaviour it pins is still real and still worth a fixture; what
+  # is not true is that an operator could ship this file.
+  # R-30 rule (2) is exactly this -- a surviving mutation has three answers
+  # (real gap / equivalent mutant / harness masking) and 99 green runs
+  # distinguish none of them on their own. What they actually meant was "no
+  # COMMITTED FIXTURE reaches it", which is the FIRST answer. Recording the
+  # wrong one is itself the defect, and it converted a coverage gap into a
+  # claim of proof.
+  retained_levels_explicit = sort([
+    for name, r in local.lifecycle_resolved : name
+    if r.intent == "retain" && try(contains(keys(local._lifecycle_levels[name]), "lifecycle"), false)
+  ])
+
   lifecycle_resolved = {
     for name, pair in local._lifecycle_pairs : name => {
       create = pair.create

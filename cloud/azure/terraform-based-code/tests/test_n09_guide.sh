@@ -31,7 +31,7 @@
 # that breaks it, because writing it forces the question "what would make this
 # fail?" before the assertion ships.
 #
-# CASES: 1-15 — see the banners below. CASES 4, 6, 8, 11, 14b, 14d, 14f and 14g
+# CASES: 1-17 — see the banners below. CASES 4, 6, 8, 11, 14b, 14d, 14f and 14g
 # carry SELF-PROOFS: each plants a defect and requires the check above it to
 # report. A checker that has never been shown to fire is not evidence.
 # WHERE they plant differs and the distinction matters: 4, 6, 8, 11 and 14d
@@ -1187,6 +1187,393 @@ grep -qiE 'WHOLE plan' <<<"$DECOM_SECTION" \
 grep -qF 'confirmDestroy' <<<"$DECOM_SECTION" \
   && ok '§9a says an unattended teardown needs confirmDestroy' \
   || bad '§9a says an unattended teardown needs confirmDestroy' 'a CI teardown would fail unexplained'
+
+# ---------------------------------------------------------------------------
+# CASE 16 — O-07 (PRD R-8): the guide documents the RETAINED RESOURCES report
+# section, and ORACLES ITS QUOTED STRINGS AGAINST THE REAL scripts/report.sh.
+#
+# WHY ORACLE RATHER THAN GREP FOR PROSE. A guide that merely *mentions* retain
+# passes any keyword test while describing output the script does not produce.
+# §8 already drifted once this way: it said the report "prints the JSON first,
+# then a blank line, then a human-readable table" -- complete when written, and
+# silently wrong the moment O-07 added a third section. The fix is to derive
+# the expected strings from report.sh itself, so the next format change breaks
+# this test instead of quietly falsifying the document.
+# ---------------------------------------------------------------------------
+case_ 16 "§8a documents the RETAINED RESOURCES section, oracled against report.sh"
+
+RETAIN_SECTION="$(awk '/^### 8a\./{f=1} f&&/^## /{exit} f' "$GUIDE")"
+[ -n "$RETAIN_SECTION" ] \
+  && ok 'the guide has a retained-resources subsection (### 8a)' \
+  || bad 'the guide has a retained-resources subsection (### 8a)' 'R-8 requires the report surface to be documented'
+
+# THE ORACLE: the section header the guide quotes must be the one report.sh
+# actually emits. Extracted from the script, not retyped here.
+# ANCHORED ON THE `echo` THAT EMITS IT, NOT ON THE FIRST OCCURRENCE OF THE
+# WORDS. The old form, `grep -oE 'RETAINED RESOURCES[^"]*'`, matched the
+# FIRST line in scripts/report.sh containing that phrase -- which, the moment
+# round 20 added a COMMENT mentioning "the entire `RETAINED RESOURCES`
+# section", became the comment rather than the header. Measured: n09 went
+# 197/1 with the diagnostic "expected [RETAINED RESOURCES` section missing
+# -- clause 2 and clause 3 together, and]". An oracle that reads prose it was
+# never meant to read is one comment away from failing on correct bytes, and
+# this one failed on a correct guide. The emitted line is what matters, so
+# the extraction keys on `echo "` and strips it.
+# LINE-ANCHORED, AND SELF-PROVEN NON-TRIVIAL. ROUND-21 FINDING 3.
+# Round 20 re-anchored this on `echo "` after a comment shadowed the header
+# and a CORRECT guide scored 197/1. That fix made the failure direction
+# WORSE, not better: `grep -oE 'echo "RETAINED RESOURCES[^"]*'` still has no
+# LINE anchor, so a comment merely CONTAINING `echo "RETAINED RESOURCES"`
+# matches, wins on `head -1`, and the oracle collapses to the bare phrase
+# `RETAINED RESOURCES` -- which matches almost any header. MEASURED: with
+# such a comment present, rewording the real header to "levels still running
+# in Azure" left the round-13 F1 pin in
+# CASE 22 in tests/test_o07_retained.sh fully defeated.
+# "One comment away from failing on correct bytes" became "one comment away
+# from PASSING on wrong bytes". A vacuous oracle is worse than a brittle one,
+# because the brittle one tells you.
+# Two changes, because the anchor alone would not have caught this class:
+# the match must start the line, AND the extracted header must be LONGER
+# than the bare phrase, which is what makes a collapsed extraction loud.
+REPORT_HEADER="$(grep -oE '^[[:space:]]*echo "RETAINED RESOURCES[^"]*' scripts/report.sh | head -1 | sed 's/^[[:space:]]*echo "//')"
+[ -n "$REPORT_HEADER" ] \
+  && ok 'SELF-PROOF: a RETAINED header was extracted from scripts/report.sh' \
+  || bad 'SELF-PROOF: a RETAINED header was extracted from scripts/report.sh' 'the oracle is empty, so the next assertion would be vacuous'
+# ...AND IS NOT THE BARE PHRASE (ROUND-21 F3).
+[ "$REPORT_HEADER" != "RETAINED RESOURCES" ] && [ "${#REPORT_HEADER}" -gt 25 ] \
+  && ok "SELF-PROOF: the extracted header is the FULL line, not the bare phrase (${#REPORT_HEADER} chars)" \
+  || bad 'SELF-PROOF: the extracted header is the FULL line, not the bare phrase' "a comment shadowed it; got [$REPORT_HEADER]"
+grep -qF -- "$REPORT_HEADER" <<<"$RETAIN_SECTION" \
+  && ok '§8a quotes report.sh'"'"'s ACTUAL section header verbatim' \
+  || bad '§8a quotes report.sh'"'"'s ACTUAL section header verbatim' "guide drifted from the script: expected [$REPORT_HEADER]"
+
+# The two RETAIN WAS values are the whole point of the column: they tell the
+# operator which retains the plan-time advisory will and will not mention.
+for frag in 'deliberate' 'implied' 'RETAIN WAS'; do
+  grep -qF -- "$frag" <<<"$RETAIN_SECTION" \
+    && ok "§8a carries \`$frag\`" \
+    || bad "§8a carries \`$frag\`" 'without it the two row kinds are indistinguishable to a reader'
+done
+
+# R-8'"'"'s actual harm, not merely the fact of retention.
+grep -qiE 'billing|costing money|cost' <<<"$RETAIN_SECTION" \
+  && ok '§8a says retained resources keep costing money' \
+  || bad '§8a says retained resources keep costing money' 'R-8 names cost as the harm'
+
+# THE CAVEAT THAT CHANGES WHAT AN OPERATOR DOES. `terraform output` reads
+# STATE, so an unapplied edit does not appear. retain.sh had to switch to
+# `terraform console` for exactly this reason (O-03).
+grep -qiE 'last apply|LAST APPLY' <<<"$RETAIN_SECTION" \
+  && ok '§8a warns the section reflects the LAST APPLY, not unapplied edits' \
+  || bad '§8a warns the section reflects the LAST APPLY, not unapplied edits' 'operator would read a stale section as current'
+
+# ---------------------------------------------------------------------------
+# ROUND-13 FINDING 1 -- §8a TOLD THE OPERATOR THEY WOULD NEVER SEE THIS
+# SECTION, AND BOTH SHIPPED INPUTS RENDER IT.
+# The sentence read "So on an ordinary run you will never see it". A bare
+# `enabled: false` resolves to create:false/delete:false, which lifecycle.tf
+# names intent "retain", so inputs/input.example.yaml (egress, dnsResolver)
+# and inputs/input.minimal.yaml (egress, bastion, access, dnsResolver) all
+# land in `retained_resources`. The guide was also contradicted by its own
+# later paragraph ("`enabled: false` is how most levels are switched off, so
+# an advisory that fired on it would fire on nearly every ordinary config")
+# and by inputs/input.example.yaml:91 ("IT DOES NOT RETAIN").
+#
+# DERIVED, NOT RETYPED: the level names below come from the shipped YAML, so
+# editing inputs/input.example.yaml without touching §8a fails here.
+# ROUND-14 FINDING 3 -- THE FIRST VERSION OF THIS ORACLE ASSERTED THE WRONG
+# PROPERTY, AND THE REVIEWER MEASURED IT.
+# It checked that each DERIVED level name appears SOMEWHERE in §8a. Measured:
+# flipping `bastion` to `enabled: false` in inputs/input.example.yaml makes
+# §8a's "retains `egress` and `dnsResolver`" FALSE, and n09 still scored
+# 193/0 -- because `bastion` already appears in §8a's fenced sample block.
+# Only a name absent from the whole subsection (`network`) failed it. That is
+# round-9 F5's shape ("appears SOMEWHERE in the guide") reintroduced in the
+# test written to close a documentation-drift finding. The `input.minimal.yaml`
+# list was retyped with no derivation at all.
+# NOW: the SET the guide attributes to each file must EQUAL the SET derived
+# from that file. Set equality is the property the sentence actually claims.
+# ROUND-15 FINDING 2 -- THE DERIVATION WAS A PROXY FOR THE RESOLVER, NOT THE
+# RESOLVER, SO THE SET-EQUALITY FIX WAS FALSIFIABLE IN ITS OWN TERMS.
+# It was one awk line matching `^  enabled: false`. Measured by the reviewer:
+# adding `lifecycle: {create: false, delete: false}` under `bastion` in
+# inputs/input.example.yaml makes that level retain -- DELIBERATELY, so it
+# also fires the plan-time advisory -- §8a's claim goes false, and this suite
+# scored 193/0. The converse escapes too: `enabled: false` with
+# `lifecycle: {delete: true}` is DECOMMISSION and the proxy counted it.
+# That is round-14 F3's shape one layer down: the instance was fixed (SETS
+# instead of "appears somewhere") and the class -- a derivation that is not
+# the thing it derives -- was left open.
+# tests/derive_retained.py implements `local._lifecycle_pairs`'s precedence
+# and carries a --selftest pinned against committed fixtures; it is run as the
+# first assertion here so a drifted resolver fails LOUDLY rather than
+# silently weakening every comparison below it.
+python3 tests/derive_retained.py --selftest >/dev/null 2>&1 \
+  && ok 'SELF-PROOF: tests/derive_retained.py passes its own selftest, so the derivation below is trustworthy' \
+  || bad 'SELF-PROOF: tests/derive_retained.py passes its own selftest' 'the resolver copy has drifted from lifecycle.tf -- every set comparison below is unsafe'
+derive_retained() {   # $1 = a shipped input file -> sorted, space-separated names
+  python3 tests/derive_retained.py --names "$1"
+}
+EX_DERIVED="$(derive_retained inputs/input.example.yaml)"
+MIN_DERIVED="$(derive_retained inputs/input.minimal.yaml)"
+# ROUND-16 FINDING 4 -- THE ORACLE WAS ENFORCING THE WRONG VOCABULARY.
+# `local.retained_levels` is keyed by MODULE name, so the report's LEVEL
+# column, the advisory, the `retained_resources` output and
+# `scripts/retain.sh`'s `module.<name>` all say `remote_dns`, while the config
+# the operator edits says `dnsResolver`. The word `remote_dns` appeared
+# NOWHERE in the guide, and §8a contradicted itself: its own `terraform
+# console` recipe two screens later prints `remote_dns`. Because the
+# derivation emitted YAML keys, this oracle REQUIRED the wrong spelling.
+# §8a must now carry BOTH, so these assert both.
+EX_MODULES="$(python3 tests/derive_retained.py --modules inputs/input.example.yaml)"
+MIN_MODULES="$(python3 tests/derive_retained.py --modules inputs/input.minimal.yaml)"
+[ -n "$EX_MODULES" ] && [ "$EX_MODULES" != "$EX_DERIVED" ] \
+  && ok 'SELF-PROOF: the module spelling really differs from the config spelling (else this asserts nothing)' \
+  || bad 'SELF-PROOF: the module spelling really differs from the config spelling' "modules=[$EX_MODULES] yaml=[$EX_DERIVED]"
+# ROUND-17 FINDING 2 -- THIS ASSERTED "APPEARS SOMEWHERE IN §8a", WHICH IS
+# EXACTLY THE PROPERTY ROUND-14 F3 RULED INSUFFICIENT AND REPLACED WITH SET
+# EQUALITY FIFTEEN LINES BELOW, FOR THE OTHER SPELLING.
+# Measured: deleting `bastion` from §8a's module enumeration leaves the
+# sentence FALSE -- input.minimal.yaml does retain bastion and the report does
+# print it -- and both suites stayed GREEN, because `bastion` still occurs in
+# §8a's fenced sample. The fix for one spelling was not carried to the other
+# in the same commit that introduced it: this item's signature defect, now in
+# its seventh round. SET EQUALITY, the same shape `claimed_for` already uses.
+# The guide hard-wraps, so flatten once, HERE, before any helper reads it.
+# (It used to be defined between the two helpers, so `claimed_modules_for`
+# ran against an UNSET variable and returned empty -- and the SELF-PROOF
+# added in the same breath is what caught it, which is the argument for
+# putting a self-proof on every extraction.)
+SEC_FLAT="$(printf '%s' "$RETAIN_SECTION" | tr '\n' ' ' | tr -s ' ')"
+claimed_modules_for() {   # $1 = the yaml basename as §8a spells it
+  sed "s/.*report spelling for \`inputs\/$1\`: //; s/\..*//" <<<"$SEC_FLAT" \
+    | grep -o '`[a-z_][a-z0-9_]*`' | tr -d '`' | sort -u | tr '\n' ' ' | sed 's/ $//'
+}
+EX_MOD_CLAIMED="$(claimed_modules_for 'input\.example\.yaml')"
+MIN_MOD_CLAIMED="$(claimed_modules_for 'input\.minimal\.yaml')"
+[ -n "$EX_MOD_CLAIMED" ] && [ -n "$MIN_MOD_CLAIMED" ] \
+  && ok 'SELF-PROOF: §8a names a REPORT-spelling level set for each shipped input' \
+  || bad 'SELF-PROOF: §8a names a REPORT-spelling level set for each shipped input' "extraction empty -- example=[$EX_MOD_CLAIMED] minimal=[$MIN_MOD_CLAIMED]"
+[ "$EX_MOD_CLAIMED" = "$EX_MODULES" ] \
+  && ok '§8a'"'"'s REPORT-spelling set for input.example.yaml EQUALS the derived set' \
+  || bad '§8a'"'"'s REPORT-spelling set for input.example.yaml EQUALS the derived set' "guide says [$EX_MOD_CLAIMED], derived [$EX_MODULES]"
+[ "$MIN_MOD_CLAIMED" = "$MIN_MODULES" ] \
+  && ok '§8a'"'"'s REPORT-spelling set for input.minimal.yaml EQUALS the derived set' \
+  || bad '§8a'"'"'s REPORT-spelling set for input.minimal.yaml EQUALS the derived set' "guide says [$MIN_MOD_CLAIMED], derived [$MIN_MODULES]"
+# The guide hard-wraps, so flatten before extracting either claim.
+claimed_for() {       # $1 = the yaml basename as §8a spells it, $2 = terminator
+  sed "s/.*$1\` retains //; s/$2.*//" <<<"$SEC_FLAT" \
+    | grep -o '`[a-zA-Z_][a-zA-Z0-9_]*`' | tr -d '`' | sort -u | tr '\n' ' ' | sed 's/ $//'
+}
+EX_CLAIMED="$(claimed_for 'input\.example\.yaml' ', and `inputs\/input\.minimal\.yaml`')"
+MIN_CLAIMED="$(claimed_for 'input\.minimal\.yaml' ', so ')"
+
+[ -n "$EX_DERIVED" ] && [ -n "$MIN_DERIVED" ] \
+  && ok 'SELF-PROOF: both shipped inputs do reach retain (derived from the files)' \
+  || bad 'SELF-PROOF: both shipped inputs do reach retain (derived from the files)' 'the comparisons below would be vacuous'
+[ -n "$EX_CLAIMED" ] && [ -n "$MIN_CLAIMED" ] \
+  && ok 'SELF-PROOF: §8a names a level set for EACH shipped input' \
+  || bad 'SELF-PROOF: §8a names a level set for EACH shipped input' "extraction empty -- example=[$EX_CLAIMED] minimal=[$MIN_CLAIMED]"
+
+[ "$EX_CLAIMED" = "$EX_DERIVED" ] \
+  && ok '§8a'"'"'s level set for input.example.yaml EQUALS the set derived from it' \
+  || bad '§8a'"'"'s level set for input.example.yaml EQUALS the set derived from it' "guide says [$EX_CLAIMED], file gives [$EX_DERIVED]"
+[ "$MIN_CLAIMED" = "$MIN_DERIVED" ] \
+  && ok '§8a'"'"'s level set for input.minimal.yaml EQUALS the set derived from it' \
+  || bad '§8a'"'"'s level set for input.minimal.yaml EQUALS the set derived from it' "guide says [$MIN_CLAIMED], file gives [$MIN_DERIVED]"
+
+grep -qiE 'you will never see it|never see it' <<<"$RETAIN_SECTION" \
+  && bad '§8a does NOT claim the operator will never see this section' 'both shipped inputs render it; that sentence was false' \
+  || ok '§8a does NOT claim the operator will never see this section'
+
+grep -qiE 'not the state of Azure|not Azure|intent' <<<"$RETAIN_SECTION" \
+  && ok '§8a says the section reports CONFIG INTENT rather than the state of Azure' \
+  || bad '§8a says the section reports CONFIG INTENT rather than the state of Azure' 'without it the list reads as an assertion that the resources are alive'
+
+grep -qF 'inputs/input.example.yaml' <<<"$RETAIN_SECTION" \
+  && ok '§8a names the shipped input that triggers the section' \
+  || bad '§8a names the shipped input that triggers the section' 'the reader cannot check the claim against anything'
+
+# §8'"'"'s own summary of what the report prints must now mention the third
+# section -- that sentence is the one that went stale.
+grep -qF 'RETAINED' <<<"$(awk '/^## 8\./{f=1} f&&/^### 8a\./{exit} f' "$GUIDE")" \
+  && ok '§8 intro names the third section, not just JSON and table' \
+  || bad '§8 intro names the third section, not just JSON and table' 'the intro enumerates the output and would be incomplete'
+
+# ---------------------------------------------------------------------------
+# THE WHOLE SAMPLE BLOCK, NOT ONE DERIVED STRING. ROUND-3 REVIEW, FINDING 6.
+# The comment above promises to "derive the expected strings from report.sh
+# itself, so the next format change breaks this test instead of quietly
+# falsifying the document". Only ONE string was actually derived
+# (REPORT_HEADER); `RETAIN WAS`, `deliberate`, `implied` and the LAST-APPLY
+# caveat were RETYPED LITERALS, and the fenced sample block was not checked at
+# all. MEASURED by the reviewer: deleting the `Reflects the LAST APPLY...`
+# line, or the `...collide with what is already there` line, from
+# scripts/report.sh left o07 31/31, report 2/2 and n09 166/166 -- so the block
+# could drift from the script silently, which is the exact drift this case
+# claims to close. A promise in a comment is a CLAIM (R-30).
+#
+# Now the ENTIRE fenced block is rendered from report.sh against a committed
+# fixture and compared line-for-line with what the guide prints.
+RENDERED_SECTION="$(bash scripts/report.sh tests/data/retained_terraform_output.json 2>/dev/null \
+                    | awk '/^RETAINED RESOURCES/{f=1} f')"
+[ -n "$RENDERED_SECTION" ] \
+  && ok 'SELF-PROOF: report.sh rendered a RETAINED section to oracle against' \
+  || bad 'SELF-PROOF: report.sh rendered a RETAINED section to oracle against' 'the oracle is empty, so the comparison below would be vacuous'
+
+# The guide's fenced block: the one that OPENS with the section header.
+# A PROPER FENCE TOGGLE. The first version keyed on /^```$/ alone, which
+# mistakes the CLOSING fence of a ```bash block for an opening one and then
+# reads prose as block content -- it returned EMPTY, so the comparison below
+# would have passed vacuously on a drifted guide. The SELF-PROOF assertion is
+# what caught that, which is the whole reason it is there.
+GUIDE_BLOCK="$(awk '
+  /^```/ {
+    if (inblk) { if (buf ~ /^RETAINED RESOURCES/ && !done) { printf "%s", buf; done=1 } ; inblk=0 }
+    else { inblk=1; buf="" }
+    next
+  }
+  inblk { buf = buf $0 "\n" }
+' "$GUIDE")"
+[ -n "$GUIDE_BLOCK" ] \
+  && ok 'SELF-PROOF: §8a has a fenced block starting with the RETAINED header' \
+  || bad 'SELF-PROOF: §8a has a fenced block starting with the RETAINED header' 'nothing to compare, so the diff below would pass vacuously'
+
+if [ "$(printf '%s' "$GUIDE_BLOCK")" = "$(printf '%s' "$RENDERED_SECTION")" ]; then
+  ok '§8a'"'"'s sample block is BYTE-IDENTICAL to what report.sh renders'
+else
+  bad '§8a'"'"'s sample block is BYTE-IDENTICAL to what report.sh renders' \
+      "guide drifted from the script; diff: $(diff <(printf '%s\n' "$RENDERED_SECTION") <(printf '%s\n' "$GUIDE_BLOCK") | head -6 | tr '\n' '|')"
+fi
+
+# THE ADVISORY TEXT THE GUIDE QUOTES MUST BE THE REAL error_message, not a
+# truncation of it presented as verbatim. Round-3 finding 9: the guide showed
+# a single sentence inside a fenced block, while the real message continues
+# "`task retain` removes these from state...". Derived from validation.tf.
+# ROUND-5 FINDING 2: this oracle USED TO extract from "Confirm in the portal"
+# onwards and then compare only `cut -c1-60` of it -- about sixty characters of
+# the message TAIL. Everything before that, including the "RETAINED (left
+# running in Azure...)" opening the guide shows as verbatim Terraform output,
+# was unoracled: renaming it in validation.tf left this suite at 176/0. That is
+# round-3 finding 9's own defect (a truncation presented as verbatim) with the
+# oracle pointed at the wrong half. Compare the WHOLE message now.
+ADVISORY_FULL="$(sed -n 's/^ *error_message *= *"\(.*\)"$/\1/p' validation.tf \
+                 | grep -F 'advisory (PRD R-8)' | head -1)"
+# The message interpolates the level list. The guide necessarily renders a
+# CONCRETE example, so substitute the interpolation with the level the fenced
+# block uses; everything else must match literally.
+ADVISORY_EXPECT="$(printf '%s' "$ADVISORY_FULL" | sed 's/\${join([^}]*)}/bastion/')"
+[ -n "$ADVISORY_FULL" ] \
+  && ok 'SELF-PROOF: the advisory was extracted from validation.tf' \
+  || bad 'SELF-PROOF: the advisory was extracted from validation.tf' 'oracle empty'
+# SELF-PROOF: the extraction is the WHOLE message, not a truncation. A short
+# string here would make the comparison below weak in exactly the way this
+# finding is about, and would do it silently.
+[ "${#ADVISORY_EXPECT}" -ge 200 ] \
+  && ok "SELF-PROOF: the extracted advisory is the whole message (${#ADVISORY_EXPECT} chars)" \
+  || bad 'SELF-PROOF: the extracted advisory is the whole message' "only ${#ADVISORY_EXPECT} chars extracted"
+# SELF-PROOF: the interpolation really was substituted, so the comparison is
+# against renderable text rather than against literal Terraform source.
+case "$ADVISORY_EXPECT" in
+  *'${join'*) bad 'SELF-PROOF: the ${join(...)} interpolation was substituted' 'interpolation still present' ;;
+  *)          ok  'SELF-PROOF: the ${join(...)} interpolation was substituted' ;;
+esac
+# WHITESPACE-INSENSITIVE ON PURPOSE. Terraform emits the message as ONE long
+# line; the guide hard-wraps it to stay readable. A literal substring match
+# therefore FAILS ON A CORRECT DOCUMENT -- the match-the-text-not-the-structure
+# mistake this repo keeps logging. Collapse whitespace on both sides first.
+collapse_ws() { tr '\n' ' ' | tr -s ' '; }
+grep -qF -- "$(printf '%s' "$ADVISORY_EXPECT" | collapse_ws)" <<<"$(printf '%s' "$RETAIN_SECTION" | collapse_ws)" \
+  && ok '§8a quotes the advisory in FULL, not a truncation shown as verbatim' \
+  || bad '§8a quotes the advisory in FULL, not a truncation shown as verbatim' 'the fenced warning does not match validation.tf word for word'
+
+# THE CONSOLE RECIPE MUST NAME A LOCAL THAT EXISTS. Round-3 finding 9: the
+# recipe was unoracled, so renaming the local would leave the guide telling
+# operators to evaluate an expression that errors.
+# UNCONDITIONAL. ROUND-4 REVIEW, FINDING 6: this loop was wrapped in
+# `if grep -qF "local.$lcl" ...; then`, so deleting the recipe from the guide
+# satisfied it vacuously -- the suite went 172/0 rc=0 with BOTH references
+# removed, and there is no total-count gate to notice the two missing
+# assertions. A conditional assertion tests the condition, not the claim. The
+# row's "the recipe is oracled against lifecycle.tf" was true only while the
+# recipe happened to be present.
+for lcl in retained_levels retained_levels_explicit; do
+  grep -qF "local.$lcl" <<<"$RETAIN_SECTION" \
+    && ok "§8a's console recipe mentions local.$lcl" \
+    || bad "§8a's console recipe mentions local.$lcl" "the config-truthful recipe is the only surface for implied retains between an edit and the next apply"
+  grep -qE "^[[:space:]]*${lcl} +=" lifecycle.tf \
+    && ok "...and lifecycle.tf actually defines local.$lcl" \
+    || bad "...and lifecycle.tf actually defines local.$lcl" "the guide tells the operator to evaluate a local that does not exist"
+done
+
+# ...and it must say the tree has to be initialised, because an uninitialised
+# one fails with "Backend initialization required" and the operator reads that
+# as the recipe being wrong.
+grep -qiE 'task init|initiali[sz]ed tree|Backend initialization' <<<"$RETAIN_SECTION" \
+  && ok '§8a warns the console recipe needs an initialised tree' \
+  || bad '§8a warns the console recipe needs an initialised tree' 'the recipe fails outright in a fresh clone'
+
+# ---------------------------------------------------------------------------
+# CASE 17 — O-07 (PRD R-8): the MALFORMED-SHAPE banner is a DIFFERENT surface
+# with DIFFERENT text, and the guide must carry its ACTUAL first line.
+#
+# ROUND-8 FINDING 8. §8a used to say the malformed case "prints an
+# unexpected-shape banner instead of a level list", which is true of the level
+# list and false of everything else: measured on
+# tests/data/retained_scalar_terraform_output.json, the malformed path prints
+# NO part of §8a's section -- no header, no prose, no table, no LAST-APPLY
+# footer -- and emits a differently titled block whose text appeared NOWHERE in
+# the guide. An operator who saw that banner could not find it by searching.
+# Oracled from report.sh's real rendering, exactly as CASE 16 oracles the
+# happy-path block, so the next wording change breaks this instead of the doc.
+# ---------------------------------------------------------------------------
+case_ 17 "§8a carries the MALFORMED-shape banner's actual first line, oracled against report.sh"
+
+SCALAR_FIXTURE=tests/data/retained_scalar_terraform_output.json
+[ -r "$SCALAR_FIXTURE" ] \
+  && ok 'SELF-PROOF: the malformed-shape fixture exists and is readable' \
+  || bad 'SELF-PROOF: the malformed-shape fixture exists and is readable' "missing $SCALAR_FIXTURE"
+
+SHAPE_RENDER="$(bash scripts/report.sh "$SCALAR_FIXTURE" 2>/dev/null || true)"
+SHAPE_LINE="$(printf '%s\n' "$SHAPE_RENDER" | grep -F 'RETAINED (unexpected shape)' | head -1)"
+[ -n "$SHAPE_LINE" ] \
+  && ok 'SELF-PROOF: a shape banner was RENDERED by report.sh (the oracle is not empty)' \
+  || bad 'SELF-PROOF: a shape banner was RENDERED by report.sh (the oracle is not empty)' 'the next assertion would be vacuous'
+
+# SCOPED TO §8a, NOT THE WHOLE FILE. ROUND-9 FINDING 5: this case is NAMED
+# "§8a carries ..." while asserting only that the string appears SOMEWHERE in
+# the guide -- and the paragraph had in fact landed under `## 9.`, so the test
+# was green and its own name was false. CASE 16 above already scopes correctly;
+# this reuses that extractor.
+SHAPE_SECTION="$(awk '/^### 8a\./{f=1} f&&/^## /{exit} f' "$GUIDE")"
+grep -qF -- "$SHAPE_LINE" <<<"$SHAPE_SECTION" \
+  && ok '§8a (not merely the guide) quotes the shape banner VERBATIM' \
+  || bad '§8a (not merely the guide) quotes the shape banner VERBATIM' "§8a lacks [$SHAPE_LINE]"
+
+# THE SIBLING KEY IS A DIFFERENT OUTCOME AND §8a MUST SAY SO. ROUND-9 FINDING 3:
+# when only `retained_resources_explicit` is malformed the section renders in
+# FULL beneath the banner, so "in place of the whole section" is true of the
+# primary key only.
+SIB_RENDER="$(bash scripts/report.sh tests/data/retained_scalar_explicit_terraform_output.json 2>/dev/null || true)"
+SIB_LINE="$(printf '%s\n' "$SIB_RENDER" | grep -F 'RETAINED (unexpected shape)' | head -1)"
+[ -n "$SIB_LINE" ] && [ "$SIB_LINE" != "$SHAPE_LINE" ] \
+  && ok 'SELF-PROOF: the sibling-key banner is a DISTINCT line from the primary one' \
+  || bad 'SELF-PROOF: the sibling-key banner is a DISTINCT line from the primary one' 'the two fixtures are not distinct on the axis under test'
+grep -qF -- "$SIB_LINE" <<<"$SHAPE_SECTION" \
+  && ok '§8a documents the SIBLING-key banner too' \
+  || bad '§8a documents the SIBLING-key banner too' "§8a lacks [$SIB_LINE]"
+printf '%s\n' "$SIB_RENDER" | grep -qF 'RETAINED RESOURCES' \
+  && ok 'SELF-PROOF: the sibling-malformed render DOES keep the full section' \
+  || bad 'SELF-PROOF: the sibling-malformed render DOES keep the full section' 'then the guide section distinction would be wrong'
+
+# AND THE CLAIM THAT IT REPLACES THE SECTION. The old wording implied the
+# banner appears INSIDE §8a's block; measure that it does not.
+printf '%s\n' "$SHAPE_RENDER" | grep -qF 'RETAINED RESOURCES' \
+  && bad 'the malformed render does NOT emit §8a'"'"'s own header' 'then the guide may describe it as part of that section' \
+  || ok 'the malformed render does NOT emit §8a'"'"'s own header'
+printf '%s\n' "$SHAPE_RENDER" | grep -qiE 'RETAIN WAS|last apply' \
+  && bad 'the malformed render does NOT emit §8a'"'"'s table or footer' 'the guide would be describing a block that is absent' \
+  || ok 'the malformed render does NOT emit §8a'"'"'s table or footer'
 
 GUIDE_SUM_AFTER="$(md5sum "$GUIDE" 2>/dev/null || echo absent)"
 [ "$GUIDE_SUM_BEFORE" = "$GUIDE_SUM_AFTER" ] && ok 'the real guide was never written to' \

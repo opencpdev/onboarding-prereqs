@@ -217,7 +217,7 @@ run "a_level_lifecycle_block_beats_the_enabled_sugar" {
   # O-02 LANDED: this fixture now resolves to a state validation.tf rejects,
   # so the plan fails at `terraform_data.validation`. PREDICTED by the handoff
   # note above in this same run -- declared, not discovered.
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.retained_resources_unmanaged]
 }
 
 run "the_sugar_beats_defaults_when_they_disagree" {
@@ -467,7 +467,7 @@ run "null_valued_lifecycle_keys_fall_through_instead_of_being_read_as_authored" 
     error_message = "a NULL defaults.lifecycle.create must fall back to the built-in true, not abort the plan"
   }
 
-  expect_failures = [check.aks_apiserver_subnet_size, check.egress_retained_without_prior_deployment]
+  expect_failures = [check.aks_apiserver_subnet_size, check.egress_retained_without_prior_deployment, check.retained_resources_unmanaged]
 }
 
 run "a_defaults_section_without_a_lifecycle_key_still_resolves_from_the_builtin_fallbacks" {

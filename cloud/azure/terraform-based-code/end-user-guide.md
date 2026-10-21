@@ -435,7 +435,8 @@ task output
 ```
 
 It prints the JSON first, then a blank line, then a human-readable table of the
-same data. The JSON is the one
+same data, and then — **only when something is retained** — a `RETAINED
+RESOURCES` section. The JSON is the one
 to script against; the table is for eyes. Useful values: `rg_name`, `vnet_id`,
 `subnet_ids`, `cluster_name`, `private_fqdn`, `oidc_issuer_url`,
 `node_resource_group`, the two UAMI id/principal/client triples, and
@@ -443,6 +444,165 @@ to script against; the table is for eyes. Useful values: `rg_name`, `vnet_id`,
 
 A level that is turned off reports `null` for its outputs rather than being
 absent — so a `null` means "not enabled", not "failed".
+
+### 8a. The `RETAINED RESOURCES` section
+
+This section appears when **at least one level resolves to intent `retain`**
+— that is, `create:false` and `delete:false`, which a bare `enabled: false`
+produces. That is **not rare**: both shipped inputs trigger it.
+`inputs/input.example.yaml` retains `egress` and `dnsResolver`, and
+`inputs/input.minimal.yaml` retains `egress`, `bastion`, `access` and
+`dnsResolver`, so you will see this section on an ordinary run.
+
+**One name changes between your config and this report, and it is the one
+that will confuse you:** the `dnsResolver:` block in `input.yaml` is the
+`remote_dns` level everywhere Terraform names it — the `LEVEL` column below,
+the plan-time advisory, the `retained_resources` output and the
+`module.remote_dns` address `task retain` prints. Every other level keeps its
+name. So `input.example.yaml` retaining `dnsResolver` shows up here as
+`remote_dns`. In the spelling this section prints:
+
+- report spelling for `inputs/input.example.yaml`: `egress`, `remote_dns`.
+- report spelling for `inputs/input.minimal.yaml`: `access`, `bastion`,
+  `egress`, `remote_dns`.
+
+**It reports your configuration's intent as recorded at the last apply, not
+the state of Azure.** (`terraform output` reads STATE, which is why the
+footer says so too; the plan-time advisory below is the surface that reads
+the config itself.) The
+section cannot tell whether a level listed in it was ever deployed, so it does
+not claim the resources are alive. If a level here **was** deployed, the
+warning below is the one that matters: run `task retain` before `task up`, or
+`count = 0` plans a **destroy** (`inputs/input.example.yaml:91` spells this
+out — `enabled: false` is not itself a retain). If it was never deployed,
+nothing is running and nothing is billing. It looks like this:
+
+```
+RETAINED RESOURCES — levels this config does not manage
+  Intent `retain` (lifecycle create:false, delete:false; `enabled: false` is
+  sugar for it). This is the CONFIG'S INTENT AS RECORDED AT THE LAST APPLY,
+  not the state of Azure. If a level below is deployed, run `task retain`
+  before your NEXT `task up`: that removes it from state instead of
+  DESTROYING it, after which it keeps RUNNING and
+  BILLING in Azure with its drift no longer tracked, and turning the level
+  back on later will try to CREATE it again and collide. If it was never
+  deployed, nothing is running and nothing is billing.
+
+  LEVEL    RETAIN WAS
+  bastion  deliberate (a lifecycle block was authored) — the plan-time advisory warns on this
+  egress   implied (no lifecycle block authored) — the plan-time advisory stays SILENT on this
+
+  Reflects the LAST APPLY, not unapplied edits to input.yaml.
+```
+
+**Why it exists.** Retain is the one intent that can leave resources *alive*
+in Azure while Terraform stops knowing about them. For a level that **was
+deployed**, that is the whole harm: once `task retain` takes it out of state it
+keeps costing money and its drift stops being tracked, and nothing else in the
+pipeline says so out loud. For a level that was **never deployed** there is
+nothing running and nothing billing — and neither this list nor the plan-time
+advisory can tell the two apart, which is why both describe the intent and ask
+you to confirm in the portal. (`lifecycle.deployed`, tracked as E-1/E-2, is
+what would let them tell.)
+
+**Read the `RETAIN WAS` column — the two rows mean different things.**
+
+- **deliberate** — the level authored a `lifecycle` block. You get a warning at
+  plan time as well (see below), on every plan. (A `lifecycle:` key with an
+  *empty* body is **rejected by `task lint`** — the schema requires
+  `{create?, delete?}` — so it is not something you can ship; the resolver
+  merely handles it defensively.)
+- **implied** — the level authored **no `lifecycle` block at all**; its retain
+  came from `enabled: false` or from `defaults`. Note the discriminator is the
+  BLOCK'S PRESENCE, not which tier supplied `create`: a level with
+  `enabled: false` **and** a `lifecycle` block is **deliberate**, even though
+  the sugar is what made it retain (`tests/data/bad-lifecycle-null-create.yaml`
+  is exactly that config). **The plan-time advisory stays silent on implied
+  retains**, deliberately:
+  `enabled: false` is how most levels are switched off, so an advisory that
+  fired on it would fire on nearly every ordinary config and be ignored within
+  a day. This report is the only place these are named, which is exactly why
+  the section lists *every* retain and not just the deliberate ones.
+
+**`task plan` also warns, for the deliberate ones only.** The advisory is a
+Terraform `check` block, so it is a *warning* and never blocks a plan:
+
+```
+Warning: Check block assertion failed
+
+  on validation.tf, in check "retained_resources_unmanaged":
+
+RETAIN intent (create:false, delete:false), so Terraform will stop
+managing: bastion. THIS READS THE CONFIG, NOT AZURE -- it cannot tell a
+deployed level from one that never existed (E-1/E-2), so confirm in the
+portal. If they WERE deployed: run `task retain` BEFORE `task up`, because
+the plan otherwise DESTROYS them; once removed from state they keep
+running and billing in Azure with their drift no longer tracked, and
+turning the level back on later makes `task up` try to CREATE them again
+and collide. If they were never deployed, nothing is running and nothing
+is billing. This is advisory (PRD R-8) and never blocks a plan.
+```
+
+(Terraform prints the message on one long line; it is wrapped here to fit, and
+the real output also carries the source line number — omitted here because a
+number in a document goes stale silently the first time anything above it in
+`validation.tf` moves. The `Warning: Check block assertion failed` framing is
+Terraform's, not ours — that is what makes it advisory rather than an error.)
+
+**One caveat worth internalising:** this section reflects **the last apply**,
+not what `input.yaml` says right now. `terraform output` reads state. If you
+edit `input.yaml` to retain something and then run `task output` *without*
+applying, the section will not mention it yet.
+
+**And the obvious workaround only covers half the rows.** For a **deliberate**
+retain you can run `task plan` and the advisory will tell you, because it reads
+the config. For an **implied** retain the advisory is silent by design — so
+between editing `input.yaml` and the next apply there is **no config-truthful
+surface in the report or the plan**. Use one of these instead, both of which
+read the config rather than state:
+
+```bash
+task retain -- --dry-run      # lists exactly what it would forget, from config
+
+# The same answer straight from the config. NEEDS AN INITIALISED TREE --
+# run `task init` first, or this fails with "Backend initialization required".
+terraform console -var "input_file=inputs/input.yaml" <<< 'local.retained_levels'
+
+# ...and the subset the plan-time advisory actually warns about:
+terraform console -var "input_file=inputs/input.yaml" <<< 'local.retained_levels_explicit'
+```
+
+This is the same reason `scripts/retain.sh` itself uses `terraform console` and
+not `terraform output`: measured at O-03, `terraform output` still reported
+`present` for a level whose config had already been edited to `retain`.
+
+**If `retained_resources` itself is MALFORMED** — present, but not a list of
+strings — the report prints a *different*, deliberately loud banner **in place
+of the whole section**: no header, no prose, no table, no last-apply footer.
+Its first line reads:
+
+```
+RETAINED (unexpected shape) — `retained_resources` has type string, expected a list of strings.
+```
+
+(`string` is whatever type was actually found.) A value the report cannot parse
+must be loud rather than absent, so this never degrades to silence.
+
+**If only the SIBLING key `retained_resources_explicit` is malformed**, the
+section still renders in full — you get the banner *and* the complete level
+list, with every `RETAIN WAS` cell reading `unknown`. The banner says so:
+
+```
+RETAINED (unexpected shape) — `retained_resources_explicit` has type string, expected a list of strings.
+  The levels below are complete; only the deliberate/implied label is unavailable.
+```
+
+So the rule is: a malformed PRIMARY key costs you the section; a malformed
+SIBLING key costs you only the column. ROUND-8 FINDING 8 and ROUND-9 FINDINGS 3
+and 5 are all in this paragraph's history — it once described a banner whose
+text appeared nowhere in this guide, then described both cases as if they
+behaved like the first, and then sat under §9 while a test asserted §8a carried
+it.
 
 ---
 

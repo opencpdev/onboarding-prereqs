@@ -94,10 +94,19 @@ scratch_project() {
 #               `fail` prints nothing and the JSON validation refuses anyway.
 #   notjson   — exits 0 but prints something that is not JSON
 #   array     — valid JSON that is not an OBJECT
+#   twodocs   — TWO concatenated JSON objects. `jq -e 'type == "object"'`
+#               ACCEPTS this (it evaluates per document and exits 0), which is
+#               how O-07's report came to render a FABRICATED table at rc 0.
+#               CASE 19.
 #
 # `withhold` takes "", "jq" or "column" — and all three are USED (CASES 13 and
 # 13-continued). An earlier version documented a value no case exercised,
 # which is the same defect class as a mode the list omitted.
+# ROUND-20 FINDING 5: and then round 19 ADDED `twodocs` without listing it,
+# committing the defect this very sentence names. The list is derived now,
+# not remembered -- re-derive with
+#   sed -n '/case "$mode" in/,/esac/p' tests/test_m08_output.sh | grep -oE '^ *[a-z]+\)' | tr -d ' )'
+# and check it against these lines whenever a mode is added.
 make_stubs() {
   local d="$1" iac="$2" mode="$3" withhold="${4:-}"
   rm -rf "$d"; mkdir -p "$d"
@@ -122,6 +131,15 @@ make_stubs() {
     # nothing) the downstream JSON validation refuses anyway, so ignoring the
     # status changed no outcome and the mutation survived.
     failjson) json='{"vnet_id":{"sensitive":false,"value":"partial","type":"string"}}' ;;
+    # ROUND-19 FINDING 1 (O-07): TWO concatenated JSON documents. `jq -e
+    # 'type == "object"'` ACCEPTS this -- it evaluates its filter per
+    # document and exits 0 -- which is how scripts/report.sh came to render
+    # a FABRICATED report at rc 0 (O-07 round-18 F2): the real levels were
+    # dropped and a level named `absent` was invented. output.sh guards the
+    # same shape so report.sh never sees it, and that guard shipped with NO
+    # COVERAGE AT ALL until this mode existed.
+    twodocs) json='{"vnet_id":{"sensitive":false,"value":"/subscriptions/x/vnet-1","type":"string"}}
+{}' ;;
   esac
 
   if [ "$iac" != "none" ]; then
@@ -151,7 +169,7 @@ run_output() {  # run_output <projdir> <stubdir> [env...] -> OUT, RC
 }
 
 # =============================================================================
-# CASES: 1-18 — the case set this file declares. check_refs.py asserts that the
+# CASES: 1-19 — the case set this file declares. check_refs.py asserts that the
 # banners it finds EQUAL this set, so a `# CASE n —` the author did not intend
 # is a LOUD mismatch rather than a silently-minted extra definition. Scoped
 # honestly: that holds for files the checker SCANS (tests/*.sh, scripts/*.sh)
@@ -517,6 +535,55 @@ done
 has "$EVERY_CALL" "output -json" \
   && check "the accumulated log really holds output invocations" 0 \
   || check "the accumulated log really holds output invocations" 1
+
+# =============================================================================
+# CASE 19 — TWO JSON DOCUMENTS are refused before the formatter sees them.
+#           O-07 ROUND-19 FINDING 1, and the reason it is a finding rather
+#           than an enhancement: the guard it covers was added to
+#           scripts/output.sh by O-07 round 18 and shipped with ZERO
+#           coverage. Proven by the reviewer's mutation -- replacing the
+#           guard's condition with `if false` left this suite at 57/0/0 and
+#           test_o07_retained at 207/0. A guard no test can distinguish from
+#           its own absence is not covered, and the CLAUDE.md TDD rule asks
+#           for the failing test FIRST.
+#           WHY IT MATTERS HERE RATHER THAN ONLY IN report.sh: `jq -e 'type
+#           == "object"'` accepts a concatenated stream at rc 0, so without
+#           this guard output.sh hands report.sh exactly the input that made
+#           it print a fabricated table (O-07 round-18 F2). Both ends are
+#           guarded on purpose; this case pins THIS end.
+# =============================================================================
+P="$WORK/p19"; scratch_project "$P" yes
+make_stubs "$WORK/bin19" terraform twodocs
+run_output "$P" "$WORK/bin19"
+check "TWO JSON documents FAIL the task" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+# THE SENTENCE MUST BE output.sh'S OWN, NOT report.sh'S.
+# FIRST VERSION OF THIS ASSERTION MATCHED "JSON documents, not one", AND
+# THAT SUBSTRING OCCURS IN BOTH SCRIPTS' MESSAGES -- so with output.sh's
+# guard disabled the stream fell through to report.sh, which refused it with
+# its OWN count guard, and this case still passed. Measured: the mutation
+# survived at 61/0/0. A case written to close a coverage gap, reproducing
+# the gap. The discriminator is the verb: output.sh says the COMMAND
+# "produced N JSON documents"; report.sh says "the input holds N".
+has "$OUT" "output: FAILED" \
+  && check "the failure is output.sh's own, not the formatter's" 0 \
+  || check "the failure is output.sh's own, not the formatter's" 1
+has "$OUT" "produced 2 JSON documents, not one" \
+  && check "the failure says how many documents the COMMAND produced" 0 \
+  || check "the failure says how many documents the COMMAND produced" 1
+has "$OUT" "the input holds" \
+  && check "the refusal did NOT come from report.sh's count guard downstream" 1 \
+  || check "the refusal did NOT come from report.sh's count guard downstream" 0
+# SELF-PROOF: the stub's output really is multi-document AND really does pass
+# the type check that used to be the only gate -- otherwise this case would
+# be re-testing the not-JSON guard rather than the count guard.
+printf '%s\n{}' '{"vnet_id":{"sensitive":false,"value":"x","type":"string"}}' > "$WORK/twodocs.json"
+jq -e 'type == "object"' < "$WORK/twodocs.json" >/dev/null 2>&1 \
+  && check "SELF-PROOF: \`jq -e type\` ACCEPTS the two-document stream, so the count guard is what refuses it" 0 \
+  || check "SELF-PROOF: \`jq -e type\` ACCEPTS the two-document stream, so the count guard is what refuses it" 1
+# ...and the regression this guard could cause: ONE object must still pass.
+make_stubs "$WORK/bin19b" terraform plain
+run_output "$P" "$WORK/bin19b"
+check "SELF-PROOF: a SINGLE JSON object still succeeds under the count guard" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
 
 # =============================================================================
 echo

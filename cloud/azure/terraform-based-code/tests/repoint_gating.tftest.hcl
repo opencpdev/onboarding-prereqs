@@ -39,7 +39,7 @@ run "network_shape_precondition_gates_on_RESOLVED_create_not_raw_enabled" {
   # `network.subnets` to `[]`, so there is no apiServerSubnet prefix to measure
   # and the check is vacuously true. Declaring it fails with "Missing expected
   # failure". Every OTHER fixture keeps valid.yaml's /28 and so must declare it.
-  expect_failures = [terraform_data.validation]
+  expect_failures = [terraform_data.validation, check.retained_resources_unmanaged]
 }
 
 run "identity_shape_precondition_gates_on_RESOLVED_create_not_raw_enabled" {
@@ -54,7 +54,7 @@ run "identity_shape_precondition_gates_on_RESOLVED_create_not_raw_enabled" {
   # level's predicates to `try(local.identity.enabled, false)` and it goes silent.
   # aks and access are RETAINED in this fixture (see its comments), so the B-07
   # advisory is vacuous and must not be declared.
-  expect_failures = [terraform_data.validation]
+  expect_failures = [terraform_data.validation, check.retained_resources_unmanaged]
 }
 
 run "egress_shape_precondition_gates_on_RESOLVED_create_not_raw_enabled" {

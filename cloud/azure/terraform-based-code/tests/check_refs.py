@@ -423,6 +423,7 @@ DECLARING_SUITES = frozenset({
     "tests/test_o04_approve.sh",
     "tests/test_o05_prompts.sh",
     "tests/test_o06_routing.sh",
+    "tests/test_o07_retained.sh",
     "tests/test_preflight.sh",
     "tests/test_validate.sh",
 })
@@ -684,6 +685,128 @@ def case_refs(paths, count=False, declaring=None):
                 else:
                     dangling.append((p, lineno, "case(unqualified)", num))
     return (dangling, (scanned_bare, scanned_qual)) if count else dangling
+
+
+# ---- R-49: `file:line` citations that have DRIFTED ---------------------------
+# ROUND-30 FINDING 2 IS WHY THIS EXISTS. A line number is a citation whose
+# target moves every time anyone edits above it, and this repo has now watched
+# that happen twice in two rounds: round 29 found FOUR citations in one
+# paragraph of `scripts/report.sh` pointing at the wrong lines -- one of them at
+# a DIFFERENT REAL GUARD, which is the worst case because it still reads
+# coherently -- fixed them by naming the guards' predicates instead, and did not
+# GREP, so the same four numbers stood on in `tests/test_o07_retained.sh` and
+# round 30 found them there, all four by then resolving to comment lines.
+#
+# THE NAME CHECKER ABOVE CANNOT SEE THIS, AND THAT IS THE POINT: `CASE 12`
+# resolves whenever a CASE 12 exists, so a citation naming the WRONG case is
+# invisible to it (round-29 F5 was exactly that). A citation checker proves a
+# target EXISTS; only resolution proves it is the RIGHT target.
+#
+# A BACKTICK RULE WAS CONSIDERED AND REJECTED ON A MEASUREMENT, because two
+# sites legitimately QUOTE a stale coordinate in order to say it was stale --
+# "`output.sh:227` had become a masking comment" is a record of drift, not a
+# pointer. `check-claims.sh` has a precedent for treating code spans as
+# quotation, so skipping backticked citations looked principled. Measured over
+# the tree before adopting it: backticked citations resolve to CODE 5 times and
+# to a COMMENT 7 times; plain ones, 29 and 14. Backticks therefore do NOT
+# discriminate quotation from live claim -- the rule would have silenced 7 real
+# drifts to spare 2 quotations. Rejected, and the two quoting sites were
+# reworded to name their target instead, which is better record-keeping anyway:
+# the historical point is THAT a citation drifted, never which number it held.
+#
+# THE RULE: a `file:line` in a comment must resolve to a line of CODE. Pointing
+# at a comment or a blank line is the signature of drift -- the cited construct
+# moved and the surrounding prose did not. Bare basenames resolve through the
+# tracked-file map (`up.sh:177` -> `scripts/up.sh:177`) because that is how this
+# repo writes them; an ambiguous basename is reported rather than guessed.
+LINE_CITE = re.compile(r"\b([\w./-]+\.(?:sh|py|tf|hcl|rego)):(\d+)\b")
+# PRE-EXISTING DRIFT, RATCHETED RATHER THAN SILENTLY FIXED. These 16 belong to
+# items other than O-07 (M-05, M-09, O-04, O-05, O-06 and three root scripts).
+# Rewriting six other items' records from inside O-07 would be scope creep, and
+# editing a test file I am not reviewing is how a green suite stops meaning
+# anything. They are listed so the checker can go in FAILING for everything
+# else: new drift is blocked from today, and the backlog carries the rest as
+# R-49. An entry is keyed by (citing file, target file, target line) -- never by
+# the citing line number, which is itself a drifting coordinate.
+# Shrinking this list is the whole point; nothing may be added to it without a
+# reason written here.
+PREEXISTING_LINE_DRIFT = {
+    ("locals.tf", "lifecycle.tf", 93),
+    ("scripts/approve.sh", "scripts/up.sh", 177),
+    ("scripts/destroy.sh", "scripts/up.sh", 283),
+    ("scripts/refresh.sh", "scripts/up.sh", 283),
+    ("tests/test_m05_tasks.sh", "scripts/test.sh", 306),
+    ("tests/test_m05_tasks.sh", "scripts/test.sh", 311),
+    ("tests/test_m05_tasks.sh", "scripts/test.sh", 355),
+    ("tests/test_m09_tasks.sh", "scripts/up.sh", 283),
+    ("tests/test_o04_approve.sh", "scripts/up.sh", 496),
+    ("tests/test_o04_approve.sh", "scripts/up.sh", 177),
+    ("tests/test_o05_prompts.sh", "scripts/up.sh", 30),
+    ("tests/test_o06_routing.sh", "tests/test_m07_up.sh", 1126),
+    ("tests/test_o06_routing.sh", "tests/test_m05_tasks.sh", 1338),
+}
+
+
+def _tracked_by_basename():
+    out = {}
+    for f in subprocess.run(["git", "ls-files"], capture_output=True,
+                            text=True).stdout.split():
+        out.setdefault(os.path.basename(f), []).append(f)
+    return out
+
+
+def resolve_line_cite(target, lineno, by_basename, read):
+    """-> (ok, reason). Pure given `read`, so --selftest needs no real files."""
+    if os.path.exists(target):
+        cands = [target]
+    else:
+        cands = by_basename.get(os.path.basename(target), [])
+    if len(cands) != 1:
+        return False, ("names no tracked file" if not cands
+                       else "is ambiguous across %d tracked files" % len(cands))
+    lines = read(cands[0])
+    if lineno < 1 or lineno > len(lines):
+        return False, "is past the end of %s (%d lines)" % (cands[0], len(lines))
+    body = lines[lineno - 1].strip()
+    if body == "":
+        return False, "lands on a BLANK line in %s" % cands[0]
+    if body.startswith("#") or body.startswith("//"):
+        return False, "lands on a COMMENT in %s, not the code it names" % cands[0]
+    return True, ""
+
+
+def line_cites(paths):
+    """Dangling `file:line` citations, as (path, lineno, kind, detail)."""
+    by_basename = _tracked_by_basename()
+    cache = {}
+
+    def read(p):
+        if p not in cache:
+            with open(p, encoding="utf-8", errors="replace") as fh:
+                cache[p] = fh.read().split("\n")
+        return cache[p]
+
+    out = []
+    for path in paths:
+        try:
+            text = open(path, encoding="utf-8").read()
+        except OSError:
+            continue
+        for lineno, line in enumerate(text.split("\n"), 1):
+            stripped = line.strip()
+            if not (stripped.startswith("#") or stripped.startswith("//")):
+                continue
+            for m in LINE_CITE.finditer(line):
+                target, n = m.group(1), int(m.group(2))
+                ok, why = resolve_line_cite(target, n, by_basename, read)
+                if ok:
+                    continue
+                resolved = by_basename.get(os.path.basename(target), [target])
+                key = (path, resolved[0] if len(resolved) == 1 else target, n)
+                if key in PREEXISTING_LINE_DRIFT:
+                    continue
+                out.append((path, lineno, "line-cite", "%s:%d %s" % (target, n, why)))
+    return out
 
 
 def tracked_markdown():
@@ -1603,6 +1726,11 @@ def main():
     # it. The audit is what makes adding a name to that set a loud act rather
     # than a silent grant of permission.
     dangling.extend(declaring_hygiene(shell))
+    # R-49: `file:line` citations resolved against the tree, over the SAME
+    # source set the name checker reads plus the shell suites -- drift has
+    # appeared in both. See the LINE_CITE block for why a name checker
+    # cannot see this class.
+    dangling.extend(line_cites(sorted(set(list(files) + list(shell)))))
     # Files present but ZERO citations resolved means the reference regexes
     # stopped matching — a vacuous scan. An earlier version only PRINTED the
     # count and the record claimed that made vacuity visible; it does not, because

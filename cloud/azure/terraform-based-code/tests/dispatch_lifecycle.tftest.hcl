@@ -38,7 +38,7 @@ run "an_explicit_lifecycle_create_false_suppresses_the_module_even_when_enabled_
     error_message = "module.bastion must have count 0 when the resolved intent is retain -- dispatching on `enabled` gives count 1 and destroys on the next apply instead of retaining"
   }
 
-  expect_failures = [check.aks_apiserver_subnet_size]
+  expect_failures = [check.aks_apiserver_subnet_size, check.retained_resources_unmanaged]
 }
 
 run "a_bare_enabled_no_longer_aborts_the_plan_with_Null_condition" {
@@ -101,9 +101,19 @@ run "each_level_count_reads_its_OWN_resolved_key_not_a_siblings" {
 
   # The B-07 subnet advisory no longer fires here: O-03 re-pointed the `check`
   # blocks at the RESOLVED intent too, so an advisory about a level that will
-  # not be created is correctly silent. There is no other expected failure, so the list is removed entirely; declaring it fails with
-  # "Missing expected failure".
+  # not be created is correctly silent. It is therefore absent from the list
+  # BELOW -- declaring a check that does not fire fails with "Missing expected
+  # failure". ROUND-5 FINDING 6: this sentence used to end "there is no other
+  # expected failure, so the list is removed entirely", which O-07 falsified
+  # two lines later by adding one. A comment that describes a deleted list
+  # while a list sits under it is worse than no comment.
 
+  # O-07: this fixture authors an EXPLICIT retaining `lifecycle` block, so
+  # `check "retained_resources_unmanaged"` (PRD R-8) correctly fires here.
+  # Declared so the advisory does not report this pre-existing run as failed;
+  # `terraform test` skips every LATER run in a file once one fails, so an
+  # undeclared check does not cost one run, it costs the rest of the file.
+  expect_failures = [check.retained_resources_unmanaged]
 }
 
 run "outbound_type_follows_the_RESOLVED_egress_intent_not_the_raw_enabled_flag" {
@@ -217,7 +227,7 @@ run "outbound_type_stays_UDR_when_egress_is_RETAINED_and_still_standing" {
     error_message = "a RETAINED egress is still standing in Azure and the live cluster still routes through it -- flipping outbound_type to loadBalancer rewrites a CREATE-TIME attribute and proposes replacing the cluster"
   }
 
-  expect_failures = [check.aks_apiserver_subnet_size, check.egress_retained_without_prior_deployment]
+  expect_failures = [check.aks_apiserver_subnet_size, check.egress_retained_without_prior_deployment, check.retained_resources_unmanaged]
 }
 
 run "hand_authored_UDR_is_ACCEPTED_when_egress_is_retained_and_standing" {
@@ -238,7 +248,7 @@ run "hand_authored_UDR_is_ACCEPTED_when_egress_is_retained_and_standing" {
     error_message = "the derived value must be UDR here"
   }
 
-  expect_failures = [check.aks_apiserver_subnet_size, check.egress_retained_without_prior_deployment]
+  expect_failures = [check.aks_apiserver_subnet_size, check.egress_retained_without_prior_deployment, check.retained_resources_unmanaged]
 }
 
 run "an_EXPLICIT_retain_block_means_standing_however_enabled_is_written" {
@@ -271,7 +281,7 @@ run "an_EXPLICIT_retain_block_means_standing_however_enabled_is_written" {
     error_message = "an EXPLICIT retain block means the firewall is standing, whatever `enabled` says -- reading `enabled` here proposes replacing a live cluster"
   }
 
-  expect_failures = [check.aks_apiserver_subnet_size, check.egress_retained_without_prior_deployment]
+  expect_failures = [check.aks_apiserver_subnet_size, check.egress_retained_without_prior_deployment, check.retained_resources_unmanaged]
 }
 
 run "an_EXPLICIT_retain_block_with_enabled_ABSENT_is_also_standing" {
@@ -288,7 +298,7 @@ run "an_EXPLICIT_retain_block_with_enabled_ABSENT_is_also_standing" {
     error_message = "omitting `enabled` must not change an explicit retain block's meaning"
   }
 
-  expect_failures = [check.aks_apiserver_subnet_size, check.egress_retained_without_prior_deployment]
+  expect_failures = [check.aks_apiserver_subnet_size, check.egress_retained_without_prior_deployment, check.retained_resources_unmanaged]
 }
 
 run "the_retain_advisory_is_SILENT_when_no_cluster_is_being_created" {
@@ -316,6 +326,15 @@ run "the_retain_advisory_is_SILENT_when_no_cluster_is_being_created" {
     error_message = "precondition for this run: egress must be RETAINED while aks is NOT created, or this run cannot see the `!aks.create` term at all"
   }
 
-  # No `expect_failures`: the B-07 subnet advisory is also silent with aks
-  # uncreated, and declaring a check that does not fire is itself an error.
+  # The B-07 subnet advisory is also silent with aks uncreated, so it is absent
+  # from the list BELOW -- declaring a check that does not fire is itself an
+  # error. ROUND-5 FINDING 6: this sentence used to open "No `expect_failures`:"
+  # and O-07 then added one directly beneath it.
+
+  # O-07: this fixture authors an EXPLICIT retaining `lifecycle` block, so
+  # `check "retained_resources_unmanaged"` (PRD R-8) correctly fires here.
+  # Declared so the advisory does not report this pre-existing run as failed;
+  # `terraform test` skips every LATER run in a file once one fails, so an
+  # undeclared check does not cost one run, it costs the rest of the file.
+  expect_failures = [check.retained_resources_unmanaged]
 }

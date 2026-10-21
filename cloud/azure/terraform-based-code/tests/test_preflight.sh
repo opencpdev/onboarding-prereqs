@@ -122,22 +122,22 @@ run_preflight() {  # run_preflight <stubdir> -> sets OUT, RC
 make_stubs "$WORK/bin1" terraform ok yes yes
 run_preflight "$WORK/bin1"
 check "all deps healthy => exit 0" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -q '"ok": true' && check "JSON section reports ok:true" 0 || check "JSON section reports ok:true" 1
-printf '%s\n' "$OUT" | grep -qE '^NAME[[:space:]]+STATUS' && check "table section has a NAME/STATUS header" 0 || check "table section has a NAME/STATUS header" 1
+grep -q '"ok": true' <<< "$OUT" && check "JSON section reports ok:true" 0 || check "JSON section reports ok:true" 1
+grep -qE '^NAME[[:space:]]+STATUS' <<< "$OUT" && check "table section has a NAME/STATUS header" 0 || check "table section has a NAME/STATUS header" 1
 # ANCHORED to the row name. `grep -q "$dep"` over the whole output was vacuous
 # for az/jq/yq (their DETAIL text says "jq found at ...") and for `input` (the
 # JSON's own `"input":` key, plus the fixture path `$WORK/input.yaml`), so
 # renaming those rows left the suite green. `input` was not even in the list.
 for dep in iac az input subscription jq yq provider-init; do
-  printf '%s\n' "$OUT" | grep -qE "^${dep}[[:space:]]+" \
+  grep -qE "^${dep}[[:space:]]+" <<< "$OUT" \
     && check "table has a row NAMED '$dep'" 0 || check "table has a row NAMED '$dep'" 1
 done
-printf '%s\n' "$OUT" | grep -q "ARM_SUBSCRIPTION_ID=$SUB_ID" \
+grep -q "ARM_SUBSCRIPTION_ID=$SUB_ID" <<< "$OUT" \
   && check "emits ARM_SUBSCRIPTION_ID for the operator (PRD §16 (PRD.md:357))" 0 \
   || check "emits ARM_SUBSCRIPTION_ID for the operator (PRD §16 (PRD.md:357))" 1
 
 # JSON must be the FIRST section, per report.sh's "JSON first, then table"
-printf '%s\n' "$OUT" | head -1 | grep -q '^{' \
+grep -q '^{' <<< "$(head -1 <<< "$OUT")" \
   && check "JSON comes first, matching scripts/report.sh's convention" 0 \
   || check "JSON comes first, matching scripts/report.sh's convention" 1
 
@@ -166,7 +166,7 @@ printf '%s\n' "$JSON" | jq -e '[.preflight.checks[].name] | sort == ["az","iac",
 make_stubs "$WORK/bin2" tofu ok yes yes
 run_preflight "$WORK/bin2"
 check "tofu alone satisfies the IaC dependency (OpenTofu-compatible, U4)" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -q 'tofu' && check "the report names tofu as the IaC binary found" 0 || check "the report names tofu as the IaC binary found" 1
+grep -q 'tofu' <<< "$OUT" && check "the report names tofu as the IaC binary found" 0 || check "the report names tofu as the IaC binary found" 1
 
 # =============================================================================
 # CASE 3 — missing tool: fail fast WITH guidance (the row's Acceptance)
@@ -174,12 +174,12 @@ printf '%s\n' "$OUT" | grep -q 'tofu' && check "the report names tofu as the IaC
 make_stubs "$WORK/bin3" terraform ok yes no   # no yq
 run_preflight "$WORK/bin3"
 check "missing yq => non-zero exit (fail fast)" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -qi 'yq' && check "missing yq is named in the report" 0 || check "missing yq is named in the report" 1
+grep -qi 'yq' <<< "$OUT" && check "missing yq is named in the report" 0 || check "missing yq is named in the report" 1
 # ANCHORED to yq's own table row. The first version grepped the whole output for
 # /install|apt|brew|.../ and was VACUOUS: the subscription row's guidance
 # ("install yq and re-run ...") satisfied it, so replacing yq's real guidance
 # with "get yq somehow" left the suite fully green. Review measured that.
-printf '%s\n' "$OUT" | grep -qE '^yq[[:space:]]+missing.*mikefarah' \
+grep -qE '^yq[[:space:]]+missing.*mikefarah' <<< "$OUT" \
   && check "missing yq comes with install GUIDANCE on ITS OWN ROW" 0 \
   || check "missing yq comes with install GUIDANCE on ITS OWN ROW" 1
 
@@ -192,7 +192,7 @@ check "neither terraform nor tofu => non-zero exit" "$([ "$RC" -ne 0 ] && echo 0
 # ANCHORED likewise. `grep -qiE 'terraform|tofu'` over the whole output was
 # vacuous twice over: the provider-init row says "(.terraform present)", and when
 # run from this repo the JSON's "input" path contains "terraform-based-code".
-printf '%s\n' "$OUT" | grep -qE '^iac[[:space:]]+missing.*(developer\.hashicorp\.com|opentofu\.org)' \
+grep -qE '^iac[[:space:]]+missing.*(developer\.hashicorp\.com|opentofu\.org)' <<< "$OUT" \
   && check "the IaC failure names what to install, on ITS OWN ROW" 0 \
   || check "the IaC failure names what to install, on ITS OWN ROW" 1
 
@@ -202,7 +202,7 @@ printf '%s\n' "$OUT" | grep -qE '^iac[[:space:]]+missing.*(developer\.hashicorp\
 make_stubs "$WORK/bin5" terraform nologin yes yes
 run_preflight "$WORK/bin5"
 check "az not logged in => non-zero exit" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -q 'az login' && check "not-logged-in guidance says 'az login'" 0 || check "not-logged-in guidance says 'az login'" 1
+grep -q 'az login' <<< "$OUT" && check "not-logged-in guidance says 'az login'" 0 || check "not-logged-in guidance says 'az login'" 1
 
 # =============================================================================
 # CASE 6 — logged in, but the active subscription is NOT config.subscriptionId
@@ -210,10 +210,10 @@ printf '%s\n' "$OUT" | grep -q 'az login' && check "not-logged-in guidance says 
 make_stubs "$WORK/bin6" terraform wrongsub yes yes
 run_preflight "$WORK/bin6"
 check "active subscription != config.subscriptionId => non-zero exit" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -q 'az account set' \
+grep -q 'az account set' <<< "$OUT" \
   && check "subscription-mismatch guidance says 'az account set'" 0 \
   || check "subscription-mismatch guidance says 'az account set'" 1
-printf '%s\n' "$OUT" | grep -q "$SUB_ID" \
+grep -q "$SUB_ID" <<< "$OUT" \
   && check "subscription-mismatch report shows the EXPECTED id" 0 \
   || check "subscription-mismatch report shows the EXPECTED id" 1
 
@@ -223,10 +223,10 @@ printf '%s\n' "$OUT" | grep -q "$SUB_ID" \
 # =============================================================================
 make_stubs "$WORK/bin7" terraform ok no no
 run_preflight "$WORK/bin7"
-printf '%s\n' "$OUT" | head -1 | grep -q '^{' \
+grep -q '^{' <<< "$(head -1 <<< "$OUT")" \
   && check "still emits its JSON section with BOTH jq and yq absent" 0 \
   || check "still emits its JSON section with BOTH jq and yq absent" 1
-printf '%s\n' "$OUT" | grep -qE '^NAME[[:space:]]+STATUS' \
+grep -qE '^NAME[[:space:]]+STATUS' <<< "$OUT" \
   && check "still emits its table section with BOTH jq and yq absent" 0 \
   || check "still emits its table section with BOTH jq and yq absent" 1
 
@@ -238,10 +238,10 @@ printf '%s\n' "$OUT" | grep -qE '^NAME[[:space:]]+STATUS' \
 make_stubs "$WORK/bin8" terraform none yes yes
 run_preflight "$WORK/bin8"
 check "az absent => non-zero exit" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -q 'install the Azure CLI' \
+grep -q 'install the Azure CLI' <<< "$OUT" \
   && check "az absent gives Azure CLI install guidance" 0 \
   || check "az absent gives Azure CLI install guidance" 1
-printf '%s\n' "$OUT" | grep -qE 'subscription[[:space:]]+skipped' \
+grep -qE 'subscription[[:space:]]+skipped' <<< "$OUT" \
   && check "subscription check DEGRADES to skipped when az is absent (not a false login failure)" 0 \
   || check "subscription check DEGRADES to skipped when az is absent (not a false login failure)" 1
 
@@ -252,10 +252,10 @@ printf '%s\n' "$OUT" | grep -qE 'subscription[[:space:]]+skipped' \
 make_stubs "$WORK/bin9" terraform ok no yes
 run_preflight "$WORK/bin9"
 check "jq absent => non-zero exit" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -qE 'jq[[:space:]]+missing' \
+grep -qE 'jq[[:space:]]+missing' <<< "$OUT" \
   && check "jq's absence is reported as missing, not silently tolerated" 0 \
   || check "jq's absence is reported as missing, not silently tolerated" 1
-printf '%s\n' "$OUT" | grep -q 'jqlang.github.io' && check "jq absent gives install guidance" 0 || check "jq absent gives install guidance" 1
+grep -q 'jqlang.github.io' <<< "$OUT" && check "jq absent gives install guidance" 0 || check "jq absent gives install guidance" 1
 
 # =============================================================================
 # CASE 10 — subscription check degrades to `skipped` when yq is absent, rather
@@ -263,10 +263,10 @@ printf '%s\n' "$OUT" | grep -q 'jqlang.github.io' && check "jq absent gives inst
 # =============================================================================
 make_stubs "$WORK/bin10" terraform ok yes no
 run_preflight "$WORK/bin10"
-printf '%s\n' "$OUT" | grep -qE 'subscription[[:space:]]+skipped' \
+grep -qE 'subscription[[:space:]]+skipped' <<< "$OUT" \
   && check "subscription DEGRADES to skipped when config.subscriptionId is unreadable" 0 \
   || check "subscription DEGRADES to skipped when config.subscriptionId is unreadable" 1
-printf '%s\n' "$OUT" | grep -q 'export ARM_SUBSCRIPTION_ID=' \
+grep -q 'export ARM_SUBSCRIPTION_ID=' <<< "$OUT" \
   && check "ARM_SUBSCRIPTION_ID is OMITTED when the id is unknown (must not emit an empty export)" 1 \
   || check "ARM_SUBSCRIPTION_ID is OMITTED when the id is unknown (must not emit an empty export)" 0
 
@@ -284,12 +284,12 @@ PROJ="$WORK/proj"; mkdir -p "$PROJ/scripts"
 cp "$PREFLIGHT" "$PROJ/scripts/preflight.sh"
 make_stubs "$WORK/bin11" terraform ok yes yes
 OUT="$(env -i PATH="$WORK/bin11" HOME="$WORK" /bin/bash "$PROJ/scripts/preflight.sh" "$CONFIG" 2>&1)"; RC=$?
-printf '%s\n' "$OUT" | grep -qE 'provider-init[[:space:]]+warn' \
+grep -qE 'provider-init[[:space:]]+warn' <<< "$OUT" \
   && check "uninitialised providers report as warn" 0 \
   || check "uninitialised providers report as warn" 1
-printf '%s\n' "$OUT" | grep -q 'task init' && check "provider-init warn tells the operator to run task init" 0 || check "provider-init warn tells the operator to run task init" 1
+grep -q 'task init' <<< "$OUT" && check "provider-init warn tells the operator to run task init" 0 || check "provider-init warn tells the operator to run task init" 1
 check "a warn does NOT fail the run (exit stays 0) — the remedy is the next pipeline step" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -q '"ok": true' \
+grep -q '"ok": true' <<< "$OUT" \
   && check "a warn leaves the JSON verdict ok:true" 0 \
   || check "a warn leaves the JSON verdict ok:true" 1
 
@@ -306,7 +306,7 @@ cp "$PREFLIGHT" "$PROJ2/scripts/preflight.sh"
 : > "$PROJ2/.terraform.lock.hcl"
 make_stubs "$WORK/bin12" terraform ok yes yes
 OUT="$(env -i PATH="$WORK/bin12" HOME="$WORK" /bin/bash "$PROJ2/scripts/preflight.sh" "$CONFIG" 2>&1)"; RC=$?
-printf '%s\n' "$OUT" | grep -qE 'provider-init[[:space:]]+warn' \
+grep -qE 'provider-init[[:space:]]+warn' <<< "$OUT" \
   && check "lock file WITHOUT .terraform/ still reports provider-init warn (a pin is not an init)" 0 \
   || check "lock file WITHOUT .terraform/ still reports provider-init warn (a pin is not an init)" 1
 
@@ -321,7 +321,7 @@ printf '%s\n' "$OUT" | grep -qE 'provider-init[[:space:]]+warn' \
 # =============================================================================
 make_stubs "$WORK/bin13" terraform ok yes yes
 run_preflight "$WORK/bin13"
-EXPORT_LINE="$(printf '%s\n' "$OUT" | grep '^export ARM_SUBSCRIPTION_ID=' || true)"
+EXPORT_LINE="$(grep  '^export ARM_SUBSCRIPTION_ID=' <<< "$OUT" || true)"
 ( eval "$EXPORT_LINE" >/dev/null 2>&1; [ "${ARM_SUBSCRIPTION_ID:-}" = "$SUB_ID" ] ) \
   && check "the documented eval idiom RUNS and sets ARM_SUBSCRIPTION_ID to the configured id" 0 \
   || check "the documented eval idiom RUNS and sets ARM_SUBSCRIPTION_ID to the configured id" 1
@@ -331,7 +331,7 @@ HOSTILE="$WORK/hostile.yaml"
 printf 'config:\n  subscriptionId: %s\n' "'aaa; touch $WORK/PWNED'" > "$HOSTILE"
 printf '#!/bin/bash\necho "aaa; touch %s/PWNED"\n' "$WORK" > "$WORK/bin13/yq"; chmod +x "$WORK/bin13/yq"
 OUT="$(env -i PATH="$WORK/bin13" HOME="$WORK" /bin/bash "$PREFLIGHT" "$HOSTILE" 2>&1)"
-HOSTILE_LINE="$(printf '%s\n' "$OUT" | grep '^export ARM_SUBSCRIPTION_ID=' || true)"
+HOSTILE_LINE="$(grep  '^export ARM_SUBSCRIPTION_ID=' <<< "$OUT" || true)"
 ( eval "$HOSTILE_LINE" >/dev/null 2>&1 || true )
 [ ! -f "$WORK/PWNED" ] \
   && check "a shell-metacharacter subscriptionId does NOT execute under the documented eval (%q quoting)" 0 \
@@ -347,10 +347,10 @@ make_stubs "$WORK/bin14" terraform ok yes yes
 printf '#!/bin/bash\necho "<your-subscription-id>"\n' > "$WORK/bin14/yq"; chmod +x "$WORK/bin14/yq"
 OUT="$(env -i PATH="$WORK/bin14" HOME="$WORK" /bin/bash "$PREFLIGHT" "$PLACE" 2>&1)"; RC=$?
 check "the shipped placeholder subscriptionId fails the run" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -qE 'subscription-id[[:space:]]+failed' \
+grep -qE 'subscription-id[[:space:]]+failed' <<< "$OUT" \
   && check "the placeholder gets its own reported check row" 0 \
   || check "the placeholder gets its own reported check row" 1
-printf '%s\n' "$OUT" | grep -q '^export ARM_SUBSCRIPTION_ID=' \
+grep -q '^export ARM_SUBSCRIPTION_ID=' <<< "$OUT" \
   && check "no export line is emitted for the placeholder" 1 \
   || check "no export line is emitted for the placeholder" 0
 
@@ -363,19 +363,19 @@ printf '%s\n' "$OUT" | grep -q '^export ARM_SUBSCRIPTION_ID=' \
 make_stubs "$WORK/bin15" terraform ok yes yes
 OUT="$(env -i PATH="$WORK/bin15" HOME="$WORK" /bin/bash "$PREFLIGHT" "$WORK/does-not-exist.yaml" 2>&1)"; RC=$?
 check "a nonexistent input file FAILS the run rather than passing green" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -qE '^input[[:space:]]+(missing|failed)' \
+grep -qE '^input[[:space:]]+(missing|failed)' <<< "$OUT" \
   && check "a nonexistent input file gets its own reported check row" 0 \
   || check "a nonexistent input file gets its own reported check row" 1
 # POSITIVE and row-anchored. The first version asserted the ABSENCE of the wrong
 # guidance, which review pointed out is satisfied by deleting the guidance
 # mechanism altogether — the same vacuity class as the two greps fixed above.
-printf '%s\n' "$OUT" | grep -qE '^subscription[[:space:]]+skipped.*does not exist.*-> pass the right input path' \
+grep -qE '^subscription[[:space:]]+skipped.*does not exist.*-> pass the right input path' <<< "$OUT" \
   && check "subscription DETAIL and GUIDANCE both name the missing file, not yq" 0 \
   || check "subscription DETAIL and GUIDANCE both name the missing file, not yq" 1
 
 # The table must actually RENDER guidance for a `skipped` row — dropping
 # `skipped` from the table's guidance arm was otherwise invisible.
-printf '%s\n' "$OUT" | grep -qE '^subscription[[:space:]]+skipped.*->' \
+grep -qE '^subscription[[:space:]]+skipped.*->' <<< "$OUT" \
   && check "a skipped row shows its guidance in the table (not only in the JSON)" 0 \
   || check "a skipped row shows its guidance in the table (not only in the JSON)" 1
 
@@ -413,10 +413,10 @@ AZ
 chmod +x "$WORK/bin17/az"
 OUT="$(env -i PATH="$WORK/bin17" HOME="$WORK" /bin/bash "$PREFLIGHT" "$CONFIG" 2>&1)"; RC=$?
 check "logged in without a default subscription => non-zero exit" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -qE 'subscription[[:space:]]+failed.*no default subscription' \
+grep -qE 'subscription[[:space:]]+failed.*no default subscription' <<< "$OUT" \
   && check "reports 'no default subscription', not a bogus 'not logged in'" 0 \
   || check "reports 'no default subscription', not a bogus 'not logged in'" 1
-printf '%s\n' "$OUT" | grep -qE 'subscription[[:space:]]+failed.*az account set' \
+grep -qE 'subscription[[:space:]]+failed.*az account set' <<< "$OUT" \
   && check "gives 'az account set' as the remedy, not 'az login'" 0 \
   || check "gives 'az account set' as the remedy, not 'az login'" 1
 
@@ -431,10 +431,10 @@ ln -sf "$(command -v yq)" "$WORK/bin18/yq"          # the REAL yq, to get real p
 BAD_YAML="$WORK/malformed.yaml"; printf 'config:\n  subscriptionId: "unclosed\n   bad: [\n' > "$BAD_YAML"
 OUT="$(env -i PATH="$WORK/bin18" HOME="$WORK" /bin/bash "$PREFLIGHT" "$BAD_YAML" 2>&1)"; RC=$?
 check "malformed YAML FAILS the run (it used to pass green with exit 0)" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -qE '^input[[:space:]]+failed.*not parseable' \
+grep -qE '^input[[:space:]]+failed.*not parseable' <<< "$OUT" \
   && check "malformed YAML is reported on the input row as unparseable" 0 \
   || check "malformed YAML is reported on the input row as unparseable" 1
-printf '%s\n' "$OUT" | grep -qE '^subscription[[:space:]]+skipped.*does not parse' \
+grep -qE '^subscription[[:space:]]+skipped.*does not parse' <<< "$OUT" \
   && check "subscription guidance blames the YAML, not a missing key or missing yq" 0 \
   || check "subscription guidance blames the YAML, not a missing key or missing yq" 1
 printf '%s\n' "$(json_of "$OUT")" | jq -e . >/dev/null 2>&1 \
@@ -444,7 +444,7 @@ printf '%s\n' "$(json_of "$OUT")" | jq -e . >/dev/null 2>&1 \
 NOKEY="$WORK/nokey.yaml"; printf 'config:\n  location: eastus\n' > "$NOKEY"
 OUT="$(env -i PATH="$WORK/bin18" HOME="$WORK" /bin/bash "$PREFLIGHT" "$NOKEY" 2>&1)"; RC=$?
 check "an absent REQUIRED config.subscriptionId FAILS the run (it used to merely skip)" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -qE '^subscription[[:space:]]+failed.*absent from' \
+grep -qE '^subscription[[:space:]]+failed.*absent from' <<< "$OUT" \
   && check "absent subscriptionId is reported as failed on its own row" 0 \
   || check "absent subscriptionId is reported as failed on its own row" 1
 
@@ -454,7 +454,7 @@ run_preflight "$WORK/bin18c"
 # Asserts the GUIDANCE (after the "->"), not the DETAIL. The first version
 # matched "without yq", which is in the detail column, so garbling the actual
 # guidance string left the suite green.
-printf '%s\n' "$OUT" | grep -qE '^subscription[[:space:]]+skipped.*-> install yq' \
+grep -qE '^subscription[[:space:]]+skipped.*-> install yq' <<< "$OUT" \
   && check "subscription GUIDANCE points at yq when yq is what is missing" 0 \
   || check "subscription GUIDANCE points at yq when yq is what is missing" 1
 
@@ -493,10 +493,10 @@ PROJ3="$WORK/proj3"; mkdir -p "$PROJ3/scripts" "$PROJ3/.terraform"
 cp "$PREFLIGHT" "$PROJ3/scripts/preflight.sh"
 make_stubs "$WORK/bin20" terraform ok yes yes
 OUT="$(cd "$PROJ3/scripts" && env -i PATH="$WORK/bin20" HOME="$WORK" /bin/bash preflight.sh "$CONFIG" 2>&1)"; RC=$?
-printf '%s\n' "$OUT" | grep -qE 'cd:|Not a directory|cannot resolve the project directory' \
+grep -qE 'cd:|Not a directory|cannot resolve the project directory' <<< "$OUT" \
   && check "basename invocation does NOT emit a cd error" 1 \
   || check "basename invocation does NOT emit a cd error" 0
-printf '%s\n' "$OUT" | grep -qE '^provider-init[[:space:]]+ok' \
+grep -qE '^provider-init[[:space:]]+ok' <<< "$OUT" \
   && check "basename invocation still resolves PROJECT_DIR (finds .terraform/)" 0 \
   || check "basename invocation still resolves PROJECT_DIR (finds .terraform/)" 1
 
@@ -516,7 +516,7 @@ exit 0
 AZ
 chmod +x "$WORK/bin21/az"
 OUT="$(env -i PATH="$WORK/bin21" HOME="$WORK" /bin/bash "$PREFLIGHT" "$CONFIG" 2>&1)"
-printf '%s\n' "$OUT" | grep -qE '^subscription[[:space:]]+failed.*not logged in' \
+grep -qE '^subscription[[:space:]]+failed.*not logged in' <<< "$OUT" \
   && check "az list returning NO subscriptions is reported as not-logged-in (az login)" 0 \
   || check "az list returning NO subscriptions is reported as not-logged-in (az login)" 1
 
@@ -530,14 +530,14 @@ printf '%s\n' "$OUT" | grep -qE '^subscription[[:space:]]+failed.*not logged in'
 # =============================================================================
 if command -v task >/dev/null 2>&1; then
   TOUT="$(cd "$SELF_DIR" && task preflight 2>&1 || true)"
-  printf '%s\n' "$TOUT" | grep -qE '^NAME[[:space:]]+STATUS' \
+  grep -qE '^NAME[[:space:]]+STATUS' <<< "$TOUT" \
     && check "task preflight produces the report (default INPUT)" 0 \
     || check "task preflight produces the report (default INPUT)" 1
-  printf '%s\n' "$TOUT" | grep -qE '^input[[:space:]]+ok.*inputs/input\.example\.yaml' \
+  grep -qE '^input[[:space:]]+ok.*inputs/input\.example\.yaml' <<< "$TOUT" \
     && check "task preflight defaults INPUT to inputs/input.example.yaml" 0 \
     || check "task preflight defaults INPUT to inputs/input.example.yaml" 1
   TOUT2="$(cd "$SELF_DIR" && task preflight INPUT=inputs/input.minimal.yaml 2>&1 || true)"
-  printf '%s\n' "$TOUT2" | grep -qE '^input[[:space:]]+ok.*inputs/input\.minimal\.yaml' \
+  grep -qE '^input[[:space:]]+ok.*inputs/input\.minimal\.yaml' <<< "$TOUT2" \
     && check "task preflight honours INPUT=<path>" 0 \
     || check "task preflight honours INPUT=<path>" 1
 else

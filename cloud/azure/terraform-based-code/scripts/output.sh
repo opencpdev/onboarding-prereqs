@@ -135,6 +135,26 @@ fi
 # a JSON OBJECT (possibly `{}`); anything else means the command did not do what
 # this task assumes, and handing it to report.sh turns a clear failure into a
 # confusing one inside jq.
+# ROUND-18 FINDING 2's TWIN, CLOSED IN THE SAME TURN RATHER THAN FILED.
+# `jq -e 'type == "object"'` evaluates PER DOCUMENT, so a concatenated
+# stream passes it at rc 0; scripts/report.sh then rendered a FABRICATED
+# report (real levels dropped, a level named `absent` invented). This guard
+# exists precisely so report.sh never sees a document it cannot trust, so
+# the same hole here would hand it the same stream. Count first.
+# SCOPED TO *VALID* JSON ON PURPOSE. A non-JSON document makes `jq -s` fail
+# and `_n` empty, and this guard then stands aside so the existing one below
+# answers -- it owns that case and test_m08_output asserts its exact
+# sentence ("did not produce a JSON object"), which is the diagnosis an
+# operator needs for a stub that printed garbage. Firing here instead would
+# have replaced a specific message with a vaguer one: a fix for one defect
+# quietly degrading an unrelated guarantee, which is the shape this item has
+# spent eight rounds finding.
+_n="$(jq -s 'length' <<<"$OUT_JSON" 2>/dev/null || true)"
+if [ -n "$_n" ] && [ "$_n" -ne 1 ]; then
+  echo "output: FAILED — '$IAC output -json' produced $_n JSON documents, not one," >&2
+  echo "  so there is nothing this task can safely format." >&2
+  exit 1
+fi
 if ! jq -e 'type == "object"' <<<"$OUT_JSON" >/dev/null 2>&1; then
   echo "output: FAILED — '$IAC output -json' did not produce a JSON object," >&2
   echo "  so there is nothing this task can safely format." >&2
