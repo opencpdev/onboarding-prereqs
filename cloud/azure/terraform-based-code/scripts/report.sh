@@ -948,6 +948,17 @@ fi
 #      DERIVED INSTEAD, by sweeping C0 controls through a retained level name
 #      and reading what the table prints. Re-run it when the guards change:
 #        U+0000  REJECTED (rc 1)   -- the NUL guards above
+#      THE COMMANDS BELOW ARE WRITTEN TO BE COPY-PASTED, WITH A BARE `|`.
+#      Three of them carried `\|` -- markdown table escaping, correct in
+#      tracker-status.md and MEANINGLESS IN A SHELL COMMENT -- because the
+#      sentences were drafted in the tracker row and moved here. That is not
+#      cosmetic: `printf 'bas\rtion\n' \| col -b` RUNS, `col -b` never
+#      executes, and it prints `bastion` where the real command prints
+#      `tion`. A citation that disproves itself when run is worse than no
+#      citation, and it defeats the exact purpose round-29 F6 added these
+#      for. Round 30 saw it and filed it below finding threshold; it is
+#      above that threshold, because the reason to cite a command is that a
+#      reader can RUN it.
 #        U+0008  rc 0, `bas^Htion` -- BACKSPACE ERASES ONE CHARACTER: a
 #                                    terminal shows `bation`, measured
 #                                    with `printf 'bas\btion\n' | col -b`
@@ -961,14 +972,14 @@ fi
 #                                    does not contain
 #        U+000D  rc 0, `bas^Mtion` -- CR ERASES THE PREFIX: a terminal shows
 #                                    `tion`, measured with
-#                                    `printf 'bas\rtion\n' \| col -b`
+#                                    `printf 'bas\rtion\n' | col -b`
 #        U+001B  rc 0, `bas^[tion` -- ESC: the BARE escape this fixture emits
 #                                    is DISCARDED -- `printf 'bas\033tion\n'
-#                                    \| col -b` gives `basion`. A crafted CSI
+#                                    | col -b` gives `basion`. A crafted CSI
 #                                    sequence COULD erase the row above; this
 #                                    one does not, and nothing here tests one
 #        U+007F  rc 0, `bas^?tion` -- DEL is DROPPED on display: `printf
-#                                    'bas\177tion\n' \| col -b` gives
+#                                    'bas\177tion\n' | col -b` gives
 #                                    `bastion`, a name that LOOKS right and
 #                                    is not the byte string in the data
 #      plus the empty-string element, which `[ -n "$lvl" ] || continue`

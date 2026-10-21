@@ -143,6 +143,19 @@ output "lifecycle_resolved" {
 # `terraform console` for exactly this reason. That is CORRECT for a RUN
 # report (it describes the run that happened), and wrong for answering "what
 # would retain if I applied now". `scripts/report.sh` says so where it prints.
+# NEITHER OF THE TWO RETAINED OUTPUTS MAY BE MARKED `sensitive`, AND THIS IS
+# THE ONLY PLACE A FUTURE EDITOR WOULD LOOK. Under `OUTPUT_JSON=masked`,
+# `scripts/output.sh` rewrites a sensitive entry's VALUE to the string
+# `<sensitive>`; `scripts/report.sh` then sees a string where it expects a
+# list and prints its "unexpected shape -- has type string" banner, so R-8's
+# RETAINED RESOURCES section would vanish at rc 0 -- the silent-loss failure
+# that whole section exists to prevent. Raised as a latent coupling by O-07
+# round 27 and re-measured UNREACHABLE by round 30: no output in this file
+# declares `sensitive`, and neither `local.retained_levels` nor
+# `local.retained_levels_explicit` derives from a sensitive value, so nothing
+# reaches it today. It is unreachable by that absence ALONE, which is why the
+# warning belongs here rather than only in the tracker row: adding one word
+# to either block below is all it would take, and no test would fail.
 output "retained_resources" {
   description = "Levels whose resolved lifecycle intent is RETAIN: Terraform does not manage them (PRD R-8). If such a level WAS deployed it keeps running and billing in Azure once `task retain` removes it from state; if it was never deployed, nothing is running. Config cannot tell the two apart. Sorted. Reflects the last apply, not unapplied edits to input.yaml."
   value       = local.retained_levels
