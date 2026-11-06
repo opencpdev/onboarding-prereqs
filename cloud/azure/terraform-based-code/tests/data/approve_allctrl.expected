@@ -1,0 +1,25 @@
+approve: 2 item(s) in tfplan (per-item review, U6):
+
+  ACTION  ADDRESS                                      CHANGED
+  create                                               name
+  update  module.network.azurerm_virtual_network.vnet  name
+
+approve: per-item review (U6). y=apply this one, n=skip it,
+  a=apply this and all remaining, q=quit and apply nothing.
+approve: --partial is ON — skipped items will be EXCLUDED and the rest
+  applied with -target (PRD R-9: exceptional, logged).
+
+  [1/2] create     
+        changes: name
+approve: apply this item? [y/n/a/q] >   [2/2] update module.network.azurerm_virtual_network.vnet
+        changes: name
+approve: apply this item? [y/n/a/q] >         skipped.
+
+approve: PARTIAL — 1 of 2 item(s) approved.
+  these will be applied with -target, which Terraform flags as
+  exceptional (PRD R-9; the U5 targeting caveat applies):
+    -target=    
+  the saved plan is NOT used for a targeted apply — terraform and tofu
+  both IGNORE -target when given a saved plan, which would apply the
+  skipped items too. up.sh re-plans from configuration instead.
+rc=0

@@ -1,0 +1,36 @@
+approve: 5 item(s) in tfplan (per-item review, U6):
+
+  ACTION          ADDRESS                                                         CHANGED
+  create          module.network.azurerm_subnet.safe                              name
+  import+replace  module.egress.azurerm_firewall.reimported                       sku
+  import+delete   module.bastion.azurerm_bastion_host.adopted                     sku
+  create          module.access.azurerm_role_assignment.also_safe                 role
+  import          module.identity.azurerm_user_assigned_identity.already_correct  -
+
+approve: per-item review (U6). y=apply this one, n=skip it,
+  a=apply this and all remaining, q=quit and apply nothing.
+approve: --partial is ON — skipped items will be EXCLUDED and the rest
+  applied with -target (PRD R-9: exceptional, logged).
+
+  [1/5] create module.network.azurerm_subnet.safe
+        changes: name
+approve: apply this item? [y/n/a/q] >   [2/5] import+replace module.egress.azurerm_firewall.reimported
+        changes: sku
+approve: apply this item? [y/n/a/q] >         skipped.
+  [3/5] import+delete module.bastion.azurerm_bastion_host.adopted
+        changes: sku
+approve: apply this item? [y/n/a/q] >   [4/5] create module.access.azurerm_role_assignment.also_safe
+        changes: role
+approve: apply this item? [y/n/a/q] >         skipped.
+  [5/5] import module.identity.azurerm_user_assigned_identity.already_correct
+approve: apply this item? [y/n/a/q] >         skipped.
+
+approve: REFUSED — --partial cannot target a destroy or a replace (U8).
+    module.bastion.azurerm_bastion_host.adopted
+  U8's elevated confirmation gates the SAVED plan, and --partial does
+  not apply the saved plan — it re-plans from configuration, where
+  that gate cannot run. Nothing has been applied.
+  either apply the whole plan atomically (drop --partial, and U8 will
+  ask you to re-type the address), or SKIP the destroying items and
+  re-run with --partial.
+rc=1

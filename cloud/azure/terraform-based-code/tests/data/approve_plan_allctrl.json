@@ -1,0 +1,31 @@
+{
+ "format_version": "1.2",
+ "resource_changes": [
+  {
+   "address": "\u0001\u0001\u0001\u0001",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "name": "a"
+    }
+   }
+  },
+  {
+   "address": "module.network.azurerm_virtual_network.vnet",
+   "change": {
+    "actions": [
+     "update"
+    ],
+    "before": {
+     "name": "a"
+    },
+    "after": {
+     "name": "b"
+    }
+   }
+  }
+ ]
+}

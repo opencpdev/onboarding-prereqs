@@ -1,0 +1,31 @@
+{
+ "format_version": "1.2",
+ "resource_changes": [
+  {
+   "address": "module.access.azurerm_role_assignment.ra[\"CORP\\svc\"]",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "role_definition_name": "Reader"
+    }
+   }
+  },
+  {
+   "address": "module.network.azurerm_virtual_network.vnet",
+   "change": {
+    "actions": [
+     "update"
+    ],
+    "before": {
+     "name": "a"
+    },
+    "after": {
+     "name": "b"
+    }
+   }
+  }
+ ]
+}

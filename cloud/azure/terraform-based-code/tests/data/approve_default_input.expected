@@ -1,0 +1,4 @@
+approve: execution.humanInteraction=false — nothing to approve here (U7).
+  per-item approval is skipped deliberately and auditably in the config;
+  scripts/up.sh applies the saved plan non-interactively. (inputs/input.example.yaml)
+rc=0

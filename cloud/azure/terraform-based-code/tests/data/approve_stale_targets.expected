@@ -1,0 +1,3 @@
+approve: FAILED — a stale tfplan.targets could not be removed.
+  up.sh would read it and apply the PREVIOUS run's selection.
+rc=1

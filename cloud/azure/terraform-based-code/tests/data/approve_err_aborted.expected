@@ -1,0 +1,6 @@
+approve: ABORTED — 3 item(s) were skipped and
+  --partial was not given. A saved plan is ATOMIC: it cannot be applied
+  in part, so the choice is all of it or none (PRD R-9). Nothing applied.
+  re-run with: task up -- --partial    (applies only approved addresses
+  via -target, which Terraform treats as exceptional)
+rc=1

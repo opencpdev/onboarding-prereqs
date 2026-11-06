@@ -1,0 +1,18 @@
+approve: 4 item(s) in tfplan (per-item review, U6):
+
+  ACTION  ADDRESS                                      CHANGED
+  create  module.network.azurerm_virtual_network.vnet  name
+  update  module.aks.azurerm_kubernetes_cluster.this   node_count
+  delete  module.bastion.azurerm_bastion_host.this     sku
+  create  module.access.azurerm_role_assignment.admin  role
+
+approve: per-item review (U6). y=apply this one, n=skip it,
+  a=apply this and all remaining, q=quit and apply nothing.
+approve: --partial is off, so a single 'n' aborts the whole apply —
+  a saved plan is atomic and cannot be applied in part (PRD R-9).
+
+  [1/4] create module.network.azurerm_virtual_network.vnet
+        changes: name
+approve: apply this item? [y/n/a/q] >         "maybe" is not an answer. y, n, a or q.
+approve: apply this item? [y/n/a/q] > approve: QUIT — nothing will be applied.
+rc=1

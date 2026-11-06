@@ -30,8 +30,45 @@ repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v5.0.0
     hooks:
+      # GOLDEN FILES ARE EXEMPT FROM BOTH FIXERS, and one of them NEEDS the
+      # exemption today: `tests/data/*.expected` are the
+      # byte-for-byte expected outputs of scripts/report.sh (D-04) and
+      # scripts/approve.sh (O-08), diffed by tests/test_report.sh and
+      # tests/test_o08_golden.sh. A fixer that trims a trailing space or
+      # appends a newline REWRITES THE ORACLE, so the suite then fails against
+      # a file the hook silently changed — a defect whose cause is invisible at
+      # the failure site. IT IS LOAD-BEARING, NOT DEFENSIVE, AND IT BECAME SO
+      # INSIDE THE COMMIT THAT ADDED IT: this comment first said "no golden
+      # carries trailing whitespace, so excluding them changes nothing NOW",
+      # and the same review that prompted the exclusion added
+      # tests/data/approve_all.expected, whose line 22 ends in the prompt's
+      # trailing space. DERIVE THE COUNT, NEVER READ IT HERE:
+      #   grep -c '[[:space:]]$' tests/data/*.expected | grep -v ':0$'
+      # THIS SENTENCE HAS NOW GONE STALE THREE TIMES under that very recipe
+      # -- it named one golden for three rounds, was corrected to "TWO
+      # goldens" at O-08 round 13, round 24 measured FIVE files / SIX lines,
+      # and round 33 re-derived SEVEN files / EIGHT lines (R33-F3), rounds
+      # 30-31 having added approve_nobody.expected and
+      # approve_nobody2.expected. Each time the recipe sat two lines above
+      # the wrong number and nobody ran it.
+      # NO COUNT IS RECORDED HERE ANY MORE, deliberately: every figure this
+      # comment has carried went stale inside a round or two, and a count
+      # whose own recipe is printed beside it earns nothing by being copied
+      # down. Run the recipe. "THREE TIMES" is itself a derived claim and
+      # will go stale too -- it is kept only because the HISTORY is the point
+      # and a tally of stalings cannot be re-derived from the tree.
+      # The exclusion is load-bearing for ANY golden that ends a line in
+      # whitespace, which is a property of the pty transcript rather than of
+      # a particular fixture, so the count is incidental and the rule is not. MEASURED BOTH WAYS on a scratch copy — with the
+      # exclusion the fixer reports `Skipped` and the md5 holds; with it
+      # removed the fixer reports `Fixing`, exits 1 and strips the space,
+      # which would leave tests/test_o08_golden.sh diffing against an oracle
+      # the hook had quietly rewritten. Scoped to `.expected` so every other
+      # file is still fixed.
       - id: trailing-whitespace
+        exclude: ^cloud/azure/terraform-based-code/tests/data/.*\.expected$
       - id: end-of-file-fixer
+        exclude: ^cloud/azure/terraform-based-code/tests/data/.*\.expected$
       - id: check-yaml
       - id: check-merge-conflict
       - id: check-added-large-files

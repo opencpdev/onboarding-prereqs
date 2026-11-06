@@ -1,0 +1,18 @@
+{
+ "format_version": "1.2",
+ "terraform_version": "1.15.8",
+ "resource_changes": [],
+ "output_changes": {
+  "no_actions_key": {
+   "before": 1,
+   "after": 2
+  },
+  "really_changes": {
+   "actions": [
+    "update"
+   ],
+   "before": 1,
+   "after": 2
+  }
+ }
+}

@@ -1,0 +1,9 @@
+approve: REFUSED — --partial cannot target a destroy or a replace (U8).
+    module.bastion.azurerm_bastion_host.this
+  U8's elevated confirmation gates the SAVED plan, and --partial does
+  not apply the saved plan — it re-plans from configuration, where
+  that gate cannot run. Nothing has been applied.
+  either apply the whole plan atomically (drop --partial, and U8 will
+  ask you to re-type the address), or SKIP the destroying items and
+  re-run with --partial.
+rc=1

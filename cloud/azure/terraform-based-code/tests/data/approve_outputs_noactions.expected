@@ -1,0 +1,8 @@
+approve: no resource changes; OUTPUT values change: really_changes
+  nothing to approve per-item — outputs are applied with the plan.
+approve: 0 item(s) in tfplan (per-item review, U6):
+approve: OUTPUT values also change: really_changes
+
+  ACTION  ADDRESS  CHANGED
+
+rc=1

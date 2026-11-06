@@ -623,11 +623,36 @@ if [ -n "$PARTIAL_TARGETS" ]; then
   # UNREACHABLE BY CONSTRUCTION, AND SAID SO RATHER THAN LEFT LOOKING COVERED
   # (round-1 F8). Mutating `-eq 0` to `-eq 99` leaves m07 green, because
   # nothing can reach it: PARTIAL_TARGETS is only set when the file is `-s`
-  # (non-empty), and approve.sh refuses to write an empty one. It survives as
-  # defence in depth against a future approve.sh that writes blank lines --
-  # `[ -n "$_t" ]` would filter them all out and leave the array empty, and an
-  # empty -target list means EVERYTHING to terraform, not nothing. Recorded as
+  # (non-empty), and approve.sh refuses to write an empty one. Recorded as
   # untested-because-unreachable, per R-30, instead of counted as covered.
+  # THE `[ -n "$_t" ]` FILTER ABOVE IS LOAD-BEARING TODAY, NOT FUTURE-PROOFING,
+  # and this comment said the opposite until round 13 of O-08 measured it. The
+  # SHIPPED approve.sh writes a blank line into the targets file whenever a
+  # blank plan row is approved and at least one REAL row is REJECTED, which
+  # takes a blank row plus TWO real ones answered `y y n` under --partial:
+  # tests/data/approve_plan_blankrow_partial.json, and
+  # tests/test_o08_golden.sh goldens the resulting tfplan.targets.
+  # THIS COMMENT CITED tests/data/approve_plan_blankrow.json AND DID NOT
+  # REPRODUCE (round 18 of O-08). That fixture holds ONE row, the blank one,
+  # so `y` alone returns `approve: REFUSED — no items were approved` and
+  # writes no targets file at all; and with a blank row plus ONE real row
+  # answered `y y`, nothing is rejected, so approve.sh takes the ATOMIC
+  # saved-plan path and again writes no targets file. Only a REJECTION forces
+  # the --partial path that writes the file. Measured: `cat -A tfplan.targets`
+  # prints `$` then `module.network.azurerm_virtual_network.vnet$`.
+  # The MECHANISM is unchanged: the renderer's `-` placeholder plus
+  # `IFS=$'\t' read` collapsing consecutive tabs leaves `_addr` empty, and the
+  # feed appends ""+NL. Without this filter the argv gains a bare `-target=`.
+  # The same dropped qualifier was in R-50's row in
+  # reviewer-agent-first-synthesis-items-tracker.md and is corrected there
+  # too; tests/test_o08_golden.sh had it right. Three copies, two wrong --
+  # R-30's grep-for-it rule, and the reason this now cites a fixture that a
+  # test actually runs rather than a shape someone measured once by hand.
+  # (The mechanism sentence sat ORPHANED below this paragraph for one round,
+  # starting lowercase with its subject lost in the insert -- R19-F11.) What remains genuinely
+  # unreachable is the `-eq 0` branch below, because approve.sh's
+  # APPROVED_COUNT filters blanks and is non-zero on every path that writes the
+  # file, so at least one NON-EMPTY line always survives the filter.
   if [ "${#TARGET_ARGS[@]}" -eq 0 ]; then
     echo "up: FAILED — --partial produced no targets; refusing to apply." >&2
     echo "  an empty -target list does NOT mean 'apply nothing' to terraform." >&2

@@ -1,0 +1,82 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "resource_changes": [
+    {
+      "address": "module.network.azurerm_subnet.safe",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "snet-a"
+        }
+      }
+    },
+    {
+      "address": "module.egress.azurerm_firewall.reimported",
+      "change": {
+        "actions": [
+          "delete",
+          "create"
+        ],
+        "before": {
+          "sku": "Basic"
+        },
+        "after": {
+          "sku": "Standard"
+        },
+        "importing": {
+          "id": "/subscriptions/x/resourceGroups/rg/providers/p/reimported"
+        }
+      }
+    },
+    {
+      "address": "module.bastion.azurerm_bastion_host.adopted",
+      "change": {
+        "actions": [
+          "delete"
+        ],
+        "before": {
+          "sku": "Basic"
+        },
+        "after": null,
+        "importing": {
+          "id": "/subscriptions/x/resourceGroups/rg/providers/p/adopted"
+        }
+      }
+    },
+    {
+      "address": "module.access.azurerm_role_assignment.also_safe",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "role": "Reader"
+        }
+      }
+    },
+    {
+      "address": "module.identity.azurerm_user_assigned_identity.already_correct",
+      "change": {
+        "actions": [
+          "no-op"
+        ],
+        "before": {
+          "name": "uami-cp",
+          "location": "westus2"
+        },
+        "after": {
+          "name": "uami-cp",
+          "location": "westus2"
+        },
+        "importing": {
+          "id": "/subscriptions/x/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/uami-cp"
+        }
+      }
+    }
+  ]
+}

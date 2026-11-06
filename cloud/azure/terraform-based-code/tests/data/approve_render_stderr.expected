@@ -1,0 +1,4 @@
+approve: FAILED — stdin is not a terminal, so there is nobody to ask.
+  a pipe containing "yes" is NOT approval: U7 routes non-interactive
+  runs through execution.humanInteraction: false, which skips this gate
+  deliberately and is auditable in the config. Nothing approved.

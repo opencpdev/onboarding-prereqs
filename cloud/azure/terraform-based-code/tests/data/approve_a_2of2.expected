@@ -1,0 +1,17 @@
+approve: 2 item(s) in tfplan (per-item review, U6):
+
+  ACTION  ADDRESS                                       CHANGED
+  update  module.aks.azurerm_kubernetes_cluster.nested  kube_config(unknown), network_profile(unknown)
+  update  module.network.azurerm_subnet.flat            id(unknown)
+
+approve: per-item review (U6). y=apply this one, n=skip it,
+  a=apply this and all remaining, q=quit and apply nothing.
+approve: --partial is off, so a single 'n' aborts the whole apply —
+  a saved plan is atomic and cannot be applied in part (PRD R-9).
+
+  [1/2] update module.aks.azurerm_kubernetes_cluster.nested
+        changes: kube_config(unknown), network_profile(unknown)
+approve: apply this item? [y/n/a/q] >   [2/2] update module.network.azurerm_subnet.flat — approved by 'a'
+
+approve: approved all 2 item(s) — applying the saved plan atomically.
+rc=0

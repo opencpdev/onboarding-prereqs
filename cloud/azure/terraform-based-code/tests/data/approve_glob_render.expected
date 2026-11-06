@@ -1,0 +1,8 @@
+approve: 2 item(s) in tfplan (per-item review, U6):
+approve: OUTPUT values also change: kube [config] command
+
+  ACTION  ADDRESS                                                    CHANGED
+  create  module.access.azurerm_role_assignment.ra["Corp * Admins"]  role_definition_name
+  update  module.network.azurerm_subnet.sn["aks ? nodes"]            name
+
+rc=1

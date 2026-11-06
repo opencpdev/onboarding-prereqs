@@ -1,0 +1,3 @@
+approve.sh: tfplan.targets: Permission denied
+approve: FAILED — could not write tfplan.targets; nothing approved.
+rc=1

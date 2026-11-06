@@ -1,0 +1,5 @@
+approve: FAILED — could not render the plan rows (jq exited 5).
+  the plan was READ but not understood, so nothing is approved. This is
+  never 'no changes': an unreadable plan and an empty one are different
+  answers and only one of them is safe.
+rc=1

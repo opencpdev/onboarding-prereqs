@@ -181,7 +181,7 @@ original audit flagged) surfaced 4 MORE genuinely-uncovered gaps the original
 audit missed — tracked as R-22..R-25. Total action items: 14 at that point (not the original 10) — STALE, and kept only as the record of that moment: the backlog later grew to **20** (R-01..R-10 and R-22..R-31, derived from the action table), all Done, as the gate line below states.
 See R-06's row in the backlog tracker for the full finding.
 
-**Gate — do not resume the main Tracker (currently **Epic O**; DERIVED 2026-09-29 from `tracker-status.md`: 93 Done, 5 Partial, 6 Backlog of 104 rows, last Done `O-02`, Partial `N-04 N-05 O-01 O-03 O-08`) until this line says Done:**
+**Gate — do not resume the main Tracker (THE TRACKER IS NOW EXHAUSTED: RE-DERIVED 2026-10-19 from `tracker-status.md` — the date is the VM clock's, which this line first gave as 2026-10-21 because the mounted filesystem's mtimes THEN ran about 2.46 days ahead of it (**NEVER QUOTE THAT FIGURE OR ANY OTHER: THE OFFSET IS TIME-VARYING AND THIS LINE HAS CARRIED A WRONG ONE TWICE** -- first a constant ~2.46 d in the present tense, then "the drift is GONE", which round 14 of O-08 falsified by measuring it live. Known points: 212322 s on 2026-10-19, ~0 s during `o08_gates13`/`o08_gates14` where `NTP_SYNC=yes`, and 65681 s at 2026-10-22T22:38Z with `NTPSynchronized: no` and `chronyc tracking` reporting the clock 65680 s SLOW of NTP. Derive it before reading any mtime: `t=$(mktemp -p . .p.XXXX); touch "$t"; expr $(stat -c %Y "$t") - $(date -u +%s); rm -f "$t"`**); dates in these records follow the guest clock so they agree with the `bg.sh` sentinels and commit timestamps beside them, and the O-08 row states the drift with the recipe printed in that file's Summary: **97 Done, 5 Partial, 2 Backlog of 104 rows**, last row `O-08` Done, Partial `N-04 N-05 O-01 O-03 O-07`, Backlog `N-07 N-08`. The figures this line carried — 93/5/6, last Done `O-02`, with `O-08` listed as Partial — were DERIVED 2026-09-29 and went stale across the rest of Epic O, which is the same decay this gate's own retired paragraphs are labelled for; re-derive before quoting. There is no 'next item' left for `/next` to pick: what remains is five deliberate Partials and two Backlog rows, each explained in its own row, plus the separately-gated work in `reviewer-agent-first-synthesis-items-tracker.md` — the post-audit improvements table and the operator-approved-but-deferred `Enhancements Required` section, E-1 `outboundType` and E-2 `lifecycle.deployed`, the latter of which is what keeps O-07 Partial) until this line says Done:**
 Status: **Done** (all 21 Epic-A-I audit action items Done. **Post-audit verification improvements are tracked in a SEPARATE table in `reviewer-agent-first-synthesis-items-tracker.md` and are deliberately OUTSIDE this gate** (that file now holds FOUR tables: the audit action items, the post-audit improvements, — added at N-05 — a `Manual validations` operator checklist of clauses only a live Azure subscription can prove, and — added 2026-09-29 — an `Enhancements Required` section for design changes the operator has APPROVED BUT DEFERRED (E-1 authored `outboundType`, E-2 `lifecycle.deployed`), each of which changes the CONFIG CONTRACT and so belongs to its own Tracker item. This sentence read THREE for one turn after the fourth section was added at the operator's request and the count was not updated with it — the exact stale-numeric-claim defect R-30 exists to catch, committed into the file that defines R-30. Only the FIRST feeds this gate. The other three gate nothing, and the claim is DERIVED rather than asserted: `check_refs.py` does read this file — it scans every TRACKED `.md` for table arity, so a malformed MV row fails `task lint` like any other table — and `tests/test_n04_ordering.sh` and `tests/test_n05_idempotency.sh` each cite it in a comment. What nothing does is derive STATUS from it: no script reads an MV row's `☐`, and the rows are keyed `MV-n` with a checkbox, so neither a `| R-` nor a `| Done |` scan can pick them up. An earlier version of this sentence said "no script or task parses that file at all", which was simply false.) — they are scheduled work raised by later reviews, not audit remediation, so they must never make this line read anything but Done or not-Done on the audit's own terms. If a row is ever added to the AUDIT ACTION-ITEMS table that is a genuine audit finding, this line must go back to a non-Done status and the gate must close. An earlier version of this line read "Done for gating purposes" with a paragraph explaining why `/next` should proceed anyway; review called that a dodge — correctly, since `/next` tests whether this line "isn't marked Done", and hedging converted a bright line into a judgment call I had pre-answered for the reader. Original closure: all action items Done — **21** as of 2026-09-01, not the 20 this line carried before: **R-32** was added and closed that day by operator decision, amending B-05/B-06 with two DL-9 inbound-subnet fitness preconditions, delegation and reserved-outbound. **21 IS THE ACTION-ITEM COUNT, AND COUNTING THE TABLE'S ROWS DOES NOT GIVE IT — that instruction stood here and returned the wrong answer (round-8/F9 audit, 2026-09-29).** The table holds **32** rows: `R-01..R-10` and `R-22..R-32` are the **21 action items**, while `R-11..R-21` are the **11 already-closed** findings the audit recorded but did not action (10 + 11 = the 21 the paragraph above calls "21 items total", which is a DIFFERENT 21 — the collision is unfortunate and is why this is spelled out). Re-derive the action items as `R-01..R-10` + `R-22..R-32`, not as a row count. Note 8 of them read `Done — <commentary>` rather than a bare `Done`, so a naive `| Done |` grep undercounts, which is how a first attempt at re-deriving this number got 13. Original closure was 20/20 as of 2026-08-30 — R-31 closed the root-passthrough falsifiability residue: the mutation sweep went from a measured `COVERAGE: 44/68` to `64/68` (as measured at R-31, PRE-Epic-L; Epic L's first passthroughs took the tree to 72 args, and it has moved again since — RE-MEASURED 2026-09-29: **74** passthroughs, 70 with a donor, 4 NOT TESTABLE, 0 no-donor. Re-derive before quoting; `python3 tests/mutation_sweep.py --list` prints it) with 0 GREEN and 0 INVALID (both figures are printed by the tool; reproduced independently by reviewers), the remaining 4 being multi-line `list(object)`/`map` args that cannot be mutated in place and now carry a verified `COVERED_ELSEWHERE` citation naming the run that asserts each. One real operator-facing bug was found and fixed on the way: the three AKS addon/autoscaler booleans were only proven in the ON direction, so `main.tf` ignoring `input.yaml` and always enabling monitoring or autoscaling passed the entire suite. A later adversarial review then found the first fix incomplete for the same underlying reason — all three axes set to one value proves each is READ but not that it is read from its OWN key, and two wrong-key mutations stayed green — closed with a second fixture so all six wrong-key pairings fail. Epic-A-I-fixes is fully closed; `/next` may resume the main Tracker — at **Epic O** as of 2026-09-29, NOT Epic L, which this line said for three epics after L, M and N completed. Derive the position from `tracker-status.md` rather than from this sentence; it has gone stale once per epic.)
 
 Prior history of this gate (RETIRED — superseded by the Status line above; kept
@@ -235,6 +235,58 @@ SUB-FIELDS covered, not just the arg. Epic J may resume at J-03.
 Prior history of this gate (RETIRED — an earlier closure of the same backlog;
 its closing directive "`/next` may resume Epic I at I-03" is long stale, Epic I
 and Epics J and K having since completed): **Done** (17/17 action items Done as of 2026-08-26 — R-01 through R-10 and R-22 through R-28 all fixed and adversarial-review PASSed. This round included a genuine methodology audit chain: R-26 found `terraform test`'s skip-after-failure artifact had let several earlier "stayed green" claims go unverified; R-27, prompted by the operator directly after a background-agent trust concern, swept the whole suite for the broader class of that mistake (an isolation boundary too broad to prove anything) and found a real, previously-hidden bug in R-28 (`bad_podcidr_overlap_fails` was passing via an unrelated guard, never its claimed one) — fixed and mutation-test-proven. Epic-A-I-fixes is fully closed; `/next` may resume Epic I at I-03.).
+
+## STOPPING RULE — how an item CLOSES (added 2026-11-04 after O-08 ran 59 gates over 16 days)
+
+**This section OVERRIDES the open-ended "re-review until PASS" step in `/next`.**
+It exists because O-08 measured its own failure mode: **58 of 59 gate logs
+carried `RC_test=0`, all 59 carried `RC_lint=0` and `RC_validate=0`** (derive it:
+`grep -h '^RC_test=' ~/.claude-bg/o08_gates*.log | sort | uniq -c`). The row's
+Acceptance is "assertions pass". It passed at gate 1 on 2026-10-19 and at 58 of
+the 59 gates since. **Sixteen days and fifty-eight of those gates bought nothing
+the Acceptance asked for.** What the later rounds found was almost entirely
+defects in the author's OWN COMMENTARY — stale figures in a comment block and
+stale prose in a `tracker-status.md` row that reached **352 KB on one line**.
+That is a loop with no fixed point: every round's "fixes" write new prose, the
+next round correctly finds the new prose stale, and a gate plus a round is spent
+on it. Closing that loop is worth more than any finding inside it.
+
+**The four rules. They are HARD.**
+
+1. **CLOSE ON THE ACCEPTANCE CRITERION, NOT ON A REVIEWER'S MOOD.** An item is
+   Done when the row's own Acceptance text is satisfied and the gates are green.
+   A reviewer verdict is INPUT, never the gate. "The reviewer has not returned
+   PASS yet" is not a reason to hold an item open; "an assertion fails" is.
+
+2. **TWO REVIEW ROUNDS PER ITEM, MAXIMUM.** Round 1 reviews the code against the
+   Acceptance. Round 2 confirms the round-1 fixes. **If a round returns only
+   findings about comments, counts in prose, or tracker wording, the fix is to
+   DELETE the prose, not to re-verify it — and that deletion needs no new round.**
+   A third round requires the OPERATOR to ask for it, in writing, naming what
+   they want re-examined. Never propose one.
+
+3. **PROSE IS NOT AN ARTEFACT. A NUMBER IN A COMMENT MUST BE GATED OR GONE.**
+   R-30 says a numeric claim must be derived, not estimated. This adds the other
+   half: if a figure is not asserted by a live check, it must not be written
+   down at all. Do not record measurements "for the record" in a comment or a
+   tracker row — they go stale inside their own commit, and this file and that
+   row have both proved it repeatedly. **The record of a measurement is the LOG
+   that measured it**, cited by path, not a retyped number.
+
+4. **NEVER DESCRIBE A LAUNCH YOU HAVE NOT MADE.** The recurring "did you actually
+   trigger it?" failure has exactly one cause: a sentence of intent ("next I will
+   launch X") written in one turn and read back in a later turn as if it were a
+   fact. Therefore: **launch it in the SAME tool block as the sentence that
+   mentions it, then report the log path and PID from the launch result.** If it
+   cannot be launched in that block, say NOTHING about it. Phrases like "I will
+   trigger", "next I'll run", "then I'll launch" are BANNED in user-facing text.
+   Status answers come from `bg.sh --status` and the sentinel, every time.
+
+**What this does NOT relax:** every R-30 rule, every verification-discipline
+rule, the bracket digests, `bg.sh`, and "wait on the artefact, never on a
+process" all stand unchanged. This section limits how long an item may stay
+OPEN. It does not license an unverified claim — it removes the claim surface
+that kept producing them.
 
 ## Scope boundary
 Stay in this folder. **Do NOT** read from or write to `../pulumi-based-code/` or `../prd-and-tracker-files/pulumi/` — that is a separate, parallel session. The optional cross-tool comparison lives in `../prd-and-tracker-files/COMPARISON.md` and is not needed here.

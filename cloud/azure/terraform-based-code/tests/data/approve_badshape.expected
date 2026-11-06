@@ -1,0 +1,4 @@
+approve: FAILED — that is not a plan document I can read.
+  expected format_version, and resource_changes (if present) an array
+  of changes each with an actions array. Nothing has been approved.
+rc=1

@@ -424,6 +424,7 @@ DECLARING_SUITES = frozenset({
     "tests/test_o05_prompts.sh",
     "tests/test_o06_routing.sh",
     "tests/test_o07_retained.sh",
+    "tests/test_o08_golden.sh",
     "tests/test_preflight.sh",
     "tests/test_validate.sh",
 })

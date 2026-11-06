@@ -1,0 +1,7 @@
+approve: 2 item(s) in tfplan (per-item review, U6):
+
+  ACTION  ADDRESS                                       CHANGED
+  update  module.aks.azurerm_kubernetes_cluster.nested  kube_config(unknown), network_profile(unknown)
+  update  module.network.azurerm_subnet.flat            id(unknown)
+
+rc=1

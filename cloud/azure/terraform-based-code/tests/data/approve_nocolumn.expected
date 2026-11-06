@@ -1,0 +1,20 @@
+approve: 14 item(s) in tfplan (per-item review, U6):
+approve: OUTPUT values also change: kubeconfig, retained_resources
+
+  ACTION	ADDRESS	CHANGED
+  create	module.network.azurerm_virtual_network.vnet	location, name
+  update	module.aks.azurerm_kubernetes_cluster.this	fqdn(unknown), node_count
+  delete	module.bastion.azurerm_bastion_host.this	sku
+  replace	module.aks.azurerm_kubernetes_cluster.replaced	dns_prefix
+  replace	module.identity.azurerm_user_assigned_identity.cbd	name
+  import	module.network.azurerm_subnet.imported	-
+  import+replace	module.egress.azurerm_firewall.reimported	sku_tier
+  import+create	module.access.azurerm_role_assignment.imported_create	role_definition_name
+  move	module.network.azurerm_subnet.moved	-
+  move+update	module.remote_dns.azurerm_private_dns_resolver.moved_updated	tags
+  read	data.azurerm_client_config.current	tenant_id
+  ?	module.zzz.unknown_action.empty	-
+  update	(no address)	k
+  create+update	module.zzz.weird.combo	z
+
+rc=1

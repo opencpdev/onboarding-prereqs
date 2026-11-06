@@ -1,0 +1,9 @@
+approve: 3 item(s) in tfplan (per-item review, U6):
+approve: OUTPUT values also change: really_changes
+
+  ACTION  ADDRESS                                                      CHANGED
+  update  module.network.azurerm_subnet.scalar_before                  name
+  update  module.identity.azurerm_user_assigned_identity.scalar_after  name
+  update  module.aks.azurerm_kubernetes_cluster.scalar_unknown         -
+
+rc=1

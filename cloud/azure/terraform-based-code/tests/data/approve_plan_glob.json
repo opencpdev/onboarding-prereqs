@@ -1,0 +1,38 @@
+{
+ "format_version": "1.2",
+ "resource_changes": [
+  {
+   "address": "module.access.azurerm_role_assignment.ra[\"Corp * Admins\"]",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "role_definition_name": "Network Contributor"
+    }
+   }
+  },
+  {
+   "address": "module.network.azurerm_subnet.sn[\"aks ? nodes\"]",
+   "change": {
+    "actions": [
+     "update"
+    ],
+    "before": {
+     "name": "a b"
+    },
+    "after": {
+     "name": "c d"
+    }
+   }
+  }
+ ],
+ "output_changes": {
+  "kube [config] command": {
+   "actions": [
+    "update"
+   ]
+  }
+ }
+}

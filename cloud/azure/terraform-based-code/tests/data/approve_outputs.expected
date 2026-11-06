@@ -1,0 +1,8 @@
+approve: no resource changes; OUTPUT values change: retained_resources, kubeconfig_command
+  nothing to approve per-item — outputs are applied with the plan.
+approve: 0 item(s) in tfplan (per-item review, U6):
+approve: OUTPUT values also change: retained_resources, kubeconfig_command
+
+  ACTION  ADDRESS  CHANGED
+
+rc=0

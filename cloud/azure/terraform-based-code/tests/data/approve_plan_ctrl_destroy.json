@@ -1,0 +1,29 @@
+{
+ "format_version": "1.2",
+ "resource_changes": [
+  {
+   "address": "module.network.azurerm_virtual_network.vnet",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "name": "c"
+    }
+   }
+  },
+  {
+   "address": "module.access.azurerm_role_assignment.ra[\"CORP\"]\u0001",
+   "change": {
+    "actions": [
+     "delete"
+    ],
+    "before": {
+     "name": "b"
+    },
+    "after": null
+   }
+  }
+ ]
+}

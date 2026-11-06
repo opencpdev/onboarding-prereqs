@@ -1,0 +1,30 @@
+approve: 4 item(s) in tfplan (per-item review, U6):
+
+  ACTION  ADDRESS                                      CHANGED
+  create  module.network.azurerm_virtual_network.vnet  name
+  update  module.aks.azurerm_kubernetes_cluster.this   node_count
+  delete  module.bastion.azurerm_bastion_host.this     sku
+  create  module.access.azurerm_role_assignment.admin  role
+
+approve: per-item review (U6). y=apply this one, n=skip it,
+  a=apply this and all remaining, q=quit and apply nothing.
+approve: --partial is off, so a single 'n' aborts the whole apply —
+  a saved plan is atomic and cannot be applied in part (PRD R-9).
+
+  [1/4] create module.network.azurerm_virtual_network.vnet
+        changes: name
+approve: apply this item? [y/n/a/q] >         skipped.
+  [2/4] update module.aks.azurerm_kubernetes_cluster.this
+        changes: node_count
+approve: apply this item? [y/n/a/q] >         skipped.
+  [3/4] delete module.bastion.azurerm_bastion_host.this
+        changes: sku
+approve: apply this item? [y/n/a/q] >   [4/4] create module.access.azurerm_role_assignment.admin
+        changes: role
+approve: apply this item? [y/n/a/q] > 
+approve: ABORTED — 2 item(s) were skipped and
+  --partial was not given. A saved plan is ATOMIC: it cannot be applied
+  in part, so the choice is all of it or none (PRD R-9). Nothing applied.
+  re-run with: task up -- --partial    (applies only approved addresses
+  via -target, which Terraform treats as exceptional)
+rc=1

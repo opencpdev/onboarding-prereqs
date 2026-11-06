@@ -1,0 +1,13 @@
+{
+  "format_version": "1.2",
+  "resource_changes": [
+    { "address": "module.network.azurerm_virtual_network.vnet",
+      "change": { "actions": ["create"], "before": null, "after": { "name": "vnet" } } },
+    { "address": "module.aks.azurerm_kubernetes_cluster.this",
+      "change": { "actions": ["update"], "before": { "node_count": 3 }, "after": { "node_count": 5 } } },
+    { "address": "module.bastion.azurerm_bastion_host.this",
+      "change": { "actions": ["delete"], "before": { "sku": "Standard" }, "after": null } },
+    { "address": "module.access.azurerm_role_assignment.admin",
+      "change": { "actions": ["create"], "before": null, "after": { "role": "Owner" } } }
+  ]
+}

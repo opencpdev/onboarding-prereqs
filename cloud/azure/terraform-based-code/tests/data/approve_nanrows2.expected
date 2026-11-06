@@ -1,0 +1,3 @@
+approve: FAILED — the row count is not a number ([zero]).
+  the plan was READ but not understood, so nothing is approved.
+rc=1

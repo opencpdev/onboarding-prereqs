@@ -1,0 +1,9 @@
+{
+  "format_version": "1.2",
+  "resource_changes": [
+    {
+      "address": { "not": "a string" },
+      "change": { "actions": ["delete"], "before": { "x": 1 }, "after": null }
+    }
+  ]
+}

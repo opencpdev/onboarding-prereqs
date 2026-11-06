@@ -1,0 +1,22 @@
+{
+ "format_version": "1.2",
+ "terraform_version": "1.15.8",
+ "resource_changes": [
+  {
+   "address": "module.network.azurerm_subnet.scalar_before",
+   "change": { "actions": [ "update" ], "before": "a-string-not-an-object", "after": { "name": "snet-b" } }
+  },
+  {
+   "address": "module.identity.azurerm_user_assigned_identity.scalar_after",
+   "change": { "actions": [ "update" ], "before": { "name": "id-a" }, "after": 7 }
+  },
+  {
+   "address": "module.aks.azurerm_kubernetes_cluster.scalar_unknown",
+   "change": { "actions": [ "update" ], "before": { "name": "aks" }, "after": { "name": "aks" }, "after_unknown": true }
+  }
+ ],
+ "output_changes": {
+   "no_actions_key": { "before": 1, "after": 2 },
+   "really_changes": { "actions": [ "update" ], "before": 1, "after": 2 }
+ }
+}

@@ -1,0 +1,2 @@
+module.other.azurerm_resource_group.odd_backslash\
+module.access.azurerm_role_assignment.ra["CORP"] 

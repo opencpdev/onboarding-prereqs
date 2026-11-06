@@ -1,0 +1,21 @@
+{
+  "format_version": "1.2",
+  "resource_changes": [],
+  "output_changes": {
+    "retained_resources": {
+      "actions": [
+        "create"
+      ]
+    },
+    "unchanged_output": {
+      "actions": [
+        "no-op"
+      ]
+    },
+    "kubeconfig_command": {
+      "actions": [
+        "update"
+      ]
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+ "format_version": "1.2",
+ "terraform_version": "1.15.8",
+ "resource_changes": [
+  {
+   "address": "module.aks.azurerm_kubernetes_cluster.nested",
+   "change": {
+    "actions": [ "update" ],
+    "before": { "name": "aks-dev" },
+    "after": { "name": "aks-dev" },
+    "after_unknown": {
+     "name": false,
+     "network_profile": [ { "dns_service_ip": true, "service_cidr": false } ],
+     "kube_config": [ { "host": true } ]
+    }
+   }
+  },
+  {
+   "address": "module.network.azurerm_subnet.flat",
+   "change": {
+    "actions": [ "update" ],
+    "before": { "name": "snet-a" },
+    "after": { "name": "snet-a" },
+    "after_unknown": { "id": true }
+   }
+  }
+ ]
+}

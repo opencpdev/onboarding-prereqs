@@ -1,0 +1,68 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.15.8",
+  "resource_changes": [
+    { "address": "module.network.azurerm_virtual_network.vnet",
+      "change": { "actions": ["create"], "before": null,
+                  "after": { "name": "vnet", "location": "eastus" } } },
+
+    { "address": "module.aks.azurerm_kubernetes_cluster.this",
+      "change": { "actions": ["update"],
+                  "before": { "node_count": 3, "fqdn": "old.privatelink.eastus.azmk8s.io" },
+                  "after": { "node_count": 5 },
+                  "after_unknown": { "fqdn": true } } },
+
+    { "address": "module.bastion.azurerm_bastion_host.this",
+      "change": { "actions": ["delete"], "before": { "sku": "Standard" }, "after": null } },
+
+    { "address": "module.aks.azurerm_kubernetes_cluster.replaced",
+      "change": { "actions": ["delete", "create"],
+                  "before": { "dns_prefix": "old" }, "after": { "dns_prefix": "new" } } },
+
+    { "address": "module.identity.azurerm_user_assigned_identity.cbd",
+      "change": { "actions": ["create", "delete"],
+                  "before": { "name": "uami-old" }, "after": { "name": "uami-new" } } },
+
+    { "address": "module.network.azurerm_subnet.imported",
+      "change": { "actions": ["no-op"],
+                  "importing": { "id": "/subscriptions/0000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet/subnets/snet" },
+                  "before": { "name": "snet" }, "after": { "name": "snet" } } },
+
+    { "address": "module.egress.azurerm_firewall.reimported",
+      "change": { "actions": ["delete", "create"],
+                  "importing": { "id": "/subscriptions/0000/fw" },
+                  "before": { "sku_tier": "Standard" }, "after": { "sku_tier": "Premium" } } },
+
+    { "address": "module.access.azurerm_role_assignment.imported_create",
+      "change": { "actions": ["create"],
+                  "importing": { "id": "/subscriptions/0000/ra" },
+                  "before": null, "after": { "role_definition_name": "Reader" } } },
+
+    { "address": "module.network.azurerm_subnet.moved",
+      "previous_address": "module.network.azurerm_subnet.old_name",
+      "change": { "actions": ["no-op"], "before": { "name": "snet-aks" }, "after": { "name": "snet-aks" } } },
+
+    { "address": "module.remote_dns.azurerm_private_dns_resolver.moved_updated",
+      "previous_address": "module.dns.azurerm_private_dns_resolver.this",
+      "change": { "actions": ["update"], "before": { "tags": 1 }, "after": { "tags": 2 } } },
+
+    { "address": "data.azurerm_client_config.current",
+      "change": { "actions": ["read"], "before": null, "after": { "tenant_id": "t" } } },
+
+    { "address": "module.network.azurerm_subnet.untouched",
+      "change": { "actions": ["no-op"], "before": { "name": "snet-fw" }, "after": { "name": "snet-fw" } } },
+
+    { "address": "module.zzz.unknown_action.empty",
+      "change": { "actions": [], "before": {}, "after": {} } },
+
+    { "change": { "actions": ["update"], "before": { "k": 1 }, "after": { "k": 2 } } },
+
+    { "address": "module.zzz.weird.combo",
+      "change": { "actions": ["create", "update"], "before": null, "after": { "z": 1 } } }
+  ],
+  "output_changes": {
+    "kubeconfig": { "actions": ["update"] },
+    "retained_resources": { "actions": ["create"] },
+    "stable": { "actions": ["no-op"] }
+  }
+}

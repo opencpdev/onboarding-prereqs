@@ -1,0 +1,3 @@
+approve: FAILED — no saved plan at "absent.tfplan".
+  run: task plan    (M-06 writes it; this reviews exactly that file)
+rc=1

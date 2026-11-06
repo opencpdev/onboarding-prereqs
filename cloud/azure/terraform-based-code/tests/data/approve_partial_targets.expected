@@ -1,0 +1,3 @@
+module.network.azurerm_virtual_network.vnet
+module.identity.azurerm_user_assigned_identity.kubelet
+module.access.azurerm_role_assignment.admin

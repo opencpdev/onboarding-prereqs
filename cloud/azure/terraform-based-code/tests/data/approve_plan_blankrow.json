@@ -1,0 +1,13 @@
+{
+  "format_version": "1.2",
+  "resource_changes": [
+    {
+      "address": "",
+      "mode": "managed",
+      "type": "null_resource",
+      "name": "blank",
+      "change": { "actions": [""], "before": {}, "after": {} }
+    }
+  ],
+  "output_changes": {}
+}

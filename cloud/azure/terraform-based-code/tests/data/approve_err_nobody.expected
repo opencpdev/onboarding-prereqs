@@ -1,0 +1,5 @@
+
+approve: FAILED — there is nobody left to ask (stdin ended with
+  3 item(s) unanswered). Nothing approved.
+  set execution.humanInteraction: false for CI (U7).
+rc=1

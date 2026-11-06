@@ -1,0 +1,16 @@
+approve: 2 item(s) in tfplan (per-item review, U6):
+
+  ACTION  ADDRESS                                               CHANGED
+  create  module.access.azurerm_role_assignment.ra["CORP\svc"]  role_definition_name
+  update  module.network.azurerm_virtual_network.vnet           name
+
+approve: per-item review (U6). y=apply this one, n=skip it,
+  a=apply this and all remaining, q=quit and apply nothing.
+approve: --partial is off, so a single 'n' aborts the whole apply —
+  a saved plan is atomic and cannot be applied in part (PRD R-9).
+
+  [1/2] create module.access.azurerm_role_assignment.ra["CORP\svc"]
+        changes: role_definition_name
+approve: apply this item? [y/n/a/q] >         " y" is not an answer. y, n, a or q.
+approve: apply this item? [y/n/a/q] > approve: QUIT — nothing will be applied.
+rc=1
