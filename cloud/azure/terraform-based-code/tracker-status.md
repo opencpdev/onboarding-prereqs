@@ -46,6 +46,27 @@ It reads the STATUS column of every `ID` row and tolerates the `Done — <commen
 **Epics A–I are complete (A-01 … I-13); J (J-01 … J-05), K (K-01 … K-05), L and M are COMPLETE; N is complete but for N-04/N-05 (Partial) and N-07/N-08 (Backlog); O is complete but for O-01/O-03/O-07 (Partial).** The five Partial and two Backlog rows are the whole of what is not Done, each with its reason in its own row — and every one of them is a DELIBERATE partial recorded on a reviewer's ruling or an operator's deferral, not unstarted work.
 
 
+**OPEN WORK THAT IS *NOT* IN THE 104 ROWS ABOVE — READ THIS BEFORE CONCLUDING THE TRACK IS FINISHED.**
+This file is an exact 1:1 mirror of the READ-ONLY `../prd-and-tracker-files/terraform/Tracker.md`: one row per
+Tracker ID, 104 of them, and nothing else. That invariant is what makes it auditable, so IDs with no Tracker row are
+deliberately NOT added here. Two such items are open and are tracked in the `Enhancements Required` table of
+`reviewer-agent-first-synthesis-items-tracker.md`, each now carrying its own **Acceptance** column entry:
+
+- **`E-1`** — `aks.outboundType` AUTHORED, not derived. Status **Backlog**. Gated on E-2's measurement: it closes
+  as *superseded by E-2*, with no code change, if the extended enumerator reports 0 wrong.
+- **`E-2`** — add `lifecycle.deployed`, a FACT key. Status **Backlog**. **This is what closes `O-07`'s Partial**,
+  whose `check` is silent on every retain that authors no `lifecycle` block.
+
+**THESE TWO ARE DELIBERATELY NOT A MARKDOWN TABLE, AND THE REASON IS A DEFECT THIS FILE CAUGHT IN ITSELF.** They were
+written as one, with `| E-1 |` in the first cell — which matches the row pattern of the tally recipe printed above, so
+the Summary's own figures silently became `Backlog 4, TOTAL 106` against a file that still held exactly 104 Tracker
+rows. Measured by running that recipe, not noticed by eye. A bullet list cannot collide with it. Any future addition
+here must stay out of first-cell `| ID |` form for the same reason.
+
+Nine `MV-n` rows in that same file's `Manual validations` section are likewise open and are ALL credential-bound —
+they are the unmet halves of `N-04`, `N-05`, `O-03` and `N-07` (AC-1), and no amount of offline work moves them.
+**Neither table gates the Epic-A-I-fixes status line in `CLAUDE.md`; only that file's FIRST table does.**
+
 ## Spec clauses with no owning Tracker row
 
 The table above mirrors `Tracker.md`'s **104 task rows one-to-one**. This table is separate and **deliberately outside that count** — the totals above stay 104 — because it records clauses of the spec that no Tracker ID *implements*. It exists so such a gap is visible in the file we treat as authoritative, instead of living only in review transcripts.
