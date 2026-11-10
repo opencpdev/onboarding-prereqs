@@ -751,8 +751,39 @@ check "egress_retained_without_prior_deployment" {
     # unchanged -- the two forms are the same predicate -- and the O-07 review
     # caught the comment on the sibling check asserting this refactor had
     # happened when it had not.
+    # E-2 ADDS AN ESCAPE HATCH; IT DOES NOT WIDEN THE SCOPE. The explicit-block
+    # scoping is KEPT, and a `deployed` statement now silences the advisory --
+    # the question is "is the answer knowable", and once the operator states the
+    # fact it is.
+    #
+    # WIDENING WAS TRIED FIRST AND MEASURED WRONG, recorded because the note
+    # above invites exactly that mistake. Dropping the explicit-block term so
+    # this fired on EVERY unstated retain made it fire on `tests/data/valid.yaml`
+    # -- the ordinary config -- because plain `enabled: false` resolves to
+    # retain. That is the "fires on nearly every config and is ignored as fast
+    # as one that never fires" failure this check already learned once. And the
+    # premise was false: `enabled: false` ALONE is not ambiguous. It says "I do
+    # not want egress", so nothing is standing and `loadBalancer` is correct --
+    # no guess is being made and there is nothing to warn about. The ambiguity
+    # is created by an EXPLICIT `{create:false, delete:false}`, which asserts
+    # "it exists, stop managing it" without saying whether it still does.
+    #
+    # SO THE ROUND-7B RESIDUE NOTED ABOVE IS NOT CLOSED BY WIDENING THIS CHECK.
+    # It is closed by the enumerator's WRONG test being re-defined against the
+    # stated fact (see tests/enumerate_egress_spellings.py), and by
+    # `local.egress_present` reading `deployed` instead of block presence.
+    # ROUND-1 FINDING 5: THE HATCH WAS SCOPED TO THE WRONG TIER. It read
+    # `deployed_source != "unset"`, which the `defaults` tier satisfies -- so a
+    # global `defaults.lifecycle.deployed: false` silenced this warning about
+    # an EXPLICIT egress retain that had said nothing about itself. MEASURED:
+    # `{"akscreate":true,"d":false,"ds":"defaults","expl":["egress"],"hatch":true,
+    # "o":"loadBalancer"}` -- cluster being created, firewall retained, nothing
+    # said about it, outbound_type derived from a global default, and the
+    # create-time-replacement warning suppressed. Only a statement ABOUT THIS
+    # LEVEL can resolve this level's ambiguity.
     condition = (!local.lifecycle_resolved["aks"].create
-    || !contains(local.retained_levels_explicit, "egress"))
+      || !contains(local.retained_levels_explicit, "egress")
+    || local.lifecycle_resolved["egress"].deployed_source == "level")
     error_message = "egress resolves to RETAIN while the cluster is being created, so aks.outboundType is DERIVED from a guess: config cannot tell a still-standing firewall from one that never existed. CONFIRM in the portal whether the firewall and route table are deployed. outboundType is create-time — a wrong value proposes REPLACING the cluster (`task up` will refuse without execution.confirmDestroy). Tracked as E-1/E-2."
   }
 }
@@ -799,7 +830,16 @@ check "retained_resources_unmanaged" {
     # above records that it was once a THIRD hand-written copy of this
     # predicate and fired on exactly the wrong rows as a result. Both checks now
     # read the same local, so the two cannot drift apart.
-    condition     = length(local.retained_levels_explicit) == 0
-    error_message = "RETAIN intent (create:false, delete:false), so Terraform will stop managing: ${join(", ", local.retained_levels_explicit)}. THIS READS THE CONFIG, NOT AZURE -- it cannot tell a deployed level from one that never existed (E-1/E-2), so confirm in the portal. If they WERE deployed: run `task retain` BEFORE `task up`, because the plan otherwise DESTROYS them; once removed from state they keep running and billing in Azure with their drift no longer tracked, and turning the level back on later makes `task up` try to CREATE them again and collide. If they were never deployed, nothing is running and nothing is billing. This is advisory (PRD R-8) and never blocks a plan."
+    # E-2 + ROUND-1 FINDING 3: THE UNION, NOT THE FACT ALONE.
+    # Scoping this to `retained_levels_deployed` was tried first and MEASURED
+    # as a NET NARROWING -- 14 committed fixtures lost the advisory, 15
+    # level-rows lost against 2 gained. AC-8 (PRD.md:384) is unqualified, so
+    # the pre-E-2 explicit-block population must KEEP its warning; `deployed`
+    # escalates the wording, it does not gate the firing.
+    # The "fires on nearly every ordinary config" failure still does not
+    # return: plain `enabled: false` with no block and no stated fact is in
+    # NEITHER set, so it stays silent exactly as before.
+    condition     = length(local.retained_levels_surfaced) == 0
+    error_message = "RETAIN intent (create:false, delete:false), so Terraform will stop managing: ${join(", ", local.retained_levels_surfaced)}. ANY OF THOSE YOU MARKED lifecycle.deployed:true EXIST IN AZURE -- that is the severe case, and the RETAINED RESOURCES section of the report names which. Where you have not stated the fact, whether anything is standing is UNSTATED: set lifecycle.deployed to say so. THIS READS THE `lifecycle.deployed` FACT YOU STATED, NOT AZURE ITSELF -- E-2 replaced the old guess, so this is your statement that these exist rather than an inference, but it is still a statement; confirm in the portal. If they WERE deployed: run `task retain` BEFORE `task up`, because the plan otherwise DESTROYS them; once removed from state they keep running and billing in Azure with their drift no longer tracked, and turning the level back on later makes `task up` try to CREATE them again and collide. If they were never deployed, nothing is running and nothing is billing. This is advisory (PRD R-8) and never blocks a plan."
   }
 }

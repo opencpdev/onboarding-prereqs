@@ -25,6 +25,10 @@ package inputs
 #Lifecycle: {
 	create?: bool
 	delete?: bool
+	// E-2. create/delete are INTENT; `deployed` is a FACT -- do the level's
+	// resources exist in Azure right now. Optional and defaulting to false, so
+	// every pre-E-2 config keeps meaning exactly what it said.
+	deployed?: bool
 }
 
 #Subnet: {
@@ -118,9 +122,18 @@ execution: {
 }
 
 defaults: {
-	lifecycle: {
+	// ROUND-1 FINDING 7: `#Lifecycle &` is LOAD-BEARING, not decoration. This was
+	// an open inline struct, so `defaults.lifecycle.deployd: true` (typo) passed
+	// `cue vet` with rc=0 while the identical typo at the LEVEL tier was rejected.
+	// After E-2 that asymmetry is dangerous in one direction specifically: a
+	// silently-dropped `deployed: true` resolves to false, which is exactly the
+	// value that hides standing, billing resources.
+	lifecycle: #Lifecycle & {
 		create: bool
 		delete: bool
+		// OPTIONAL on purpose: making it required would reject every existing
+		// input.yaml, and "absent" already has a defined meaning (not deployed).
+		deployed?: bool
 	}
 }
 

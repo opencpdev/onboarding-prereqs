@@ -1148,6 +1148,49 @@ if [ -n "$RETAINED" ]; then
   # finding 2. The two causes are now reported separately, and the malformed
   # case gets the same loud banner the primary key gets.
   EXPL_RAW="$(read_list_output retained_resources_explicit)"
+  # E-2 / ROUND-1 FINDING 10. The report must agree with the check, and after
+  # E-2 the check fires on the UNION of explicit and STATED-DEPLOYED retains.
+  #
+  # ROUND-2 FINDING 1 -- THIS WAS DEAD CODE, AND IT MISLABELLED THE SEVERE ROW.
+  # The first version read the set with
+  #   DEPLOYED="$(printf '%s' "$DEPL_RAW" | jq -r 'try (.[]) catch empty' ...)"
+  # which cannot work: `read_list_output` returns a SHAPE LINE followed by bare
+  # `jq -r` strings, NOT JSON -- that is precisely why the explicit set goes
+  # through `shape_of`/`rest_of` two lines down. Measured:
+  #   printf 'array\negress\nbastion\n' | jq -r 'try (.[]) catch empty'
+  #   -> jq: parse error: Invalid numeric literal at line 2, column 0; rc=5
+  # A PARSE ERROR IS NOT CATCHABLE BY `try` -- `try` catches runtime errors in a
+  # program that already parsed its INPUT; a malformed input stream kills jq
+  # before any filter runs. `2>/dev/null || true` then swallowed the diagnosis,
+  # so `DEPLOYED` was ALWAYS empty, the STATED DEPLOYED branch below was
+  # unreachable, and a stated-deployed implied retain printed as
+  # "implied (no lifecycle block, nothing stated) -- the plan-time advisory
+  # stays SILENT on this" while the advisory in fact FIRES on it. False twice
+  # over, on the one row this fix exists to make true.
+  # It shipped because nothing fed this key; the coverage that was missing is
+  # CASE 34 in tests/test_o07_retained.sh, and it fails against the jq form.
+  # (THE QUALIFIER MUST SHARE THE CITATION'S LINE, and that is not house style:
+  # `tests/check_refs.py` resolves a `CASE n` citation against the CASES
+  # declaration in the SAME file, and scripts/report.sh has none -- so the
+  # unqualified form read as `DANGLING case(unqualified) -> 34` and failed
+  # `task lint`. Every other CASE citation in this file already carries the
+  # path; this one did not, and the checker caught it. MEASURED, because the
+  # first fix was wrong too: putting the path on the FOLLOWING comment line
+  # still failed, identically. The checker reads a line at a time, so a
+  # citation wrapped away from its path is no better than a bare one.)
+  DEPL_RAW="$(read_list_output retained_resources_deployed)"
+  DEPL_SHAPE="$(shape_of "$DEPL_RAW")"
+  DEPLOYED="$(rest_of "$DEPL_RAW")"
+  if [ "$DEPL_SHAPE" != "array" ] && [ "$DEPL_SHAPE" != "absent" ]; then
+    # ROUND-2 FINDING 8. The comment here used to claim a malformed value
+    # "degrades the label rather than inventing one, exactly as the explicit
+    # set does" -- there was no shape check at all, so a malformed value
+    # silently downgraded the SEVERE row to the explicit label. The claim is
+    # now made true rather than deleted, because the parity is the right
+    # behaviour: losing this key loses the severity, not the level list.
+    DEPLOYED=""
+    shape_banner retained_resources_deployed "$DEPL_SHAPE" "The levels below are complete; only STATED-DEPLOYED severity is unavailable."
+  fi
   EXPL_SHAPE="$(shape_of "$EXPL_RAW")"
   EXPLICIT="$(rest_of "$EXPL_RAW")"
   if [ "$EXPL_SHAPE" = "array" ]; then
@@ -1170,8 +1213,12 @@ if [ -n "$RETAINED" ]; then
   # with a body stating flatly that the levels "keep BILLING". That is true
   # only once `task retain` has removed an ALREADY-DEPLOYED level from state.
   # `retained_resources` is not that list: it is every level whose resolved
-  # intent is retain, which `enabled: false` produces (lifecycle.tf:278-283
-  # names the intent; :232-234 builds the list. ROUND-16 FINDING 9: both this
+  # intent is retain, which `enabled: false` produces (lifecycle.tf's `intent = (`
+  # ternary inside `lifecycle_resolved` names the intent; its `retained_levels`
+  # local builds the list. CITED BY ANCHOR TEXT, NOT BY LINE: the line form broke
+  # twice -- once at round-16 F9 below, and again when E-2 inserted
+  # `retained_levels_deployed` above it, which `tests/check_refs.py` caught as a
+  # cite landing on a comment. An anchor cannot drift when a local is added. ROUND-16 FINDING 9: both this
   # and its copy in tests/test_o07_retained.sh cited :263-267, which is
   # `retained_levels_EXPLICIT` -- the SUBSET -- so the pointer named the wrong
   # local in a sentence about the whole set) --
@@ -1219,6 +1266,10 @@ if [ -n "$RETAINED" ]; then
       [ -n "$lvl" ] || continue
       if [ "$HAVE_EXPLICIT" = "0" ]; then
         printf '%s\tunknown (%s)\n' "$lvl" "$WHY_UNKNOWN"
+      elif in_list "$lvl" "$DEPLOYED"; then
+        # STATED AS STANDING. The severe row: Terraform stops managing resources
+        # the operator says EXIST, so they keep running and billing.
+        printf '%s\tdeliberate, STATED DEPLOYED (lifecycle.deployed:true) — these EXIST in Azure; the advisory warns on this\n' "$lvl"
       elif in_list "$lvl" "$EXPLICIT"; then
         printf '%s\tdeliberate (a lifecycle block was authored) — the plan-time advisory warns on this\n' "$lvl"
       else
@@ -1228,7 +1279,13 @@ if [ -n "$RETAINED" ]; then
         # through `enabled: false` and still lands in the EXPLICIT list,
         # because it authors a `lifecycle` block too. The old wording called
         # that row's cause out loud and got it backwards. Round-3 finding 8.
-        printf '%s\timplied (no lifecycle block authored) — the plan-time advisory stays SILENT on this\n' "$lvl"
+        # ROUND-1 FINDING 10 CORRECTED THIS LABEL. It read "the plan-time advisory
+        # stays SILENT on this", which E-2 made FALSE: the check now fires on the
+        # UNION of explicit and stated-deployed retains, so an implied retain that
+        # states `lifecycle.deployed: true` IS warned about -- and it is caught by
+        # the branch above, before this one. What reaches here is the genuinely
+        # silent case: no block authored AND nothing stated.
+        printf '%s\timplied (no lifecycle block, nothing stated) — the plan-time advisory stays SILENT on this\n' "$lvl"
       fi
     done <<< "$RETAINED"
   } | column -t -s $'\t' | while IFS= read -r _row || [ -n "$_row" ]; do

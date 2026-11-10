@@ -30,7 +30,7 @@
 # A DIAGNOSIS: the cause was never reproduced, and saying so is the point --
 # round-12 F1 was a real non-determinism in this same suite, found only
 # because someone ran it repeatedly rather than once.
-# CASES: 1-33 — (plus 23b, 25b and 25c) see the banners below. Declared here because tests/check_refs.py
+# CASES: 1-34 — (plus 23b, 25b and 25c) see the banners below. Declared here because tests/check_refs.py
 # resolves every `CASE n` citation in this file against this line; without it
 # every citation reads as `case(unqualified)` and the lint gate fails. That is
 # the checker working: a CASE number that names nothing is a comment that lies.
@@ -1073,7 +1073,9 @@ check "SELF-PROOF: the primary-malformed render really has no level list" $?
 # SOMETHING THAT IS FALSE THERE.
 #
 # `enabled: false` resolves to create:false / delete:false, which
-# lifecycle.tf:278-283 names intent "retain" and :232-234 builds the list --
+# lifecycle.tf's `intent = (` ternary inside `lifecycle_resolved` names intent
+# "retain" and its `retained_levels` local builds the list (anchor text, not a
+# line cite: E-2 inserted `retained_levels_deployed` and shifted both) --
 # so `retained_resources` is NOT
 # the rare list the wording assumed. DERIVED, not estimated:
 # inputs/input.example.yaml retains egress and dnsResolver, and
@@ -2317,6 +2319,79 @@ check "SELF-PROOF: the TAB fixture DECODES to a name carrying a real TAB" $?
 check "SELF-PROOF: the NEWLINE fixture DECODES to a name carrying a real NEWLINE" $?
 [ "$(tr -cd '\t\n' < "$C0_DIR/tab.json" | wc -c)" -eq 0 ]
 check "SELF-PROOF: ...and the document BYTES carry no raw control at all" $?
+
+# ---------------------------------------------------------------------------
+# CASE 34 — THE `STATED DEPLOYED` ROW. ROUND-2 FINDINGS 1 AND 2.
+#
+# F2 IS THE ONE THAT MATTERS, AND IT IS AN R-30 FAILURE IN E-2'S OWN
+# REMEDIATION. E-2 added a third label to this section and added NO test that
+# feeds `retained_resources_deployed` to report.sh at all. The reviewer
+# measured the consequence directly: making the branch unreachable
+# (`elif false && in_list ...`) left this suite's output BYTE-IDENTICAL, 352/2
+# both runs. A branch no test can distinguish from its own absence is not
+# covered, and F1 is what walked through that hole -- the read was dead code
+# (`jq` on a non-JSON stream, rc=5, always empty), so the branch had never
+# executed even once.
+#
+# THE SHAPE OF THE COVERAGE, NOT JUST ITS EXISTENCE. Asserting the severe row
+# renders is NOT enough on its own: the `deliberate` label would satisfy a
+# loose match, and `egress` could reach a row through the EXPLICIT branch. So
+# the fixture states egress as DEPLOYED-BUT-NOT-EXPLICIT (the defaults-tier
+# path, which is real -- see validation.tf's `== "level"` hatch), arm B drops
+# ONLY that key and demands the row CHANGE, and the self-proof pins that the
+# document never listed egress as explicit. Arms C and D pin the malformed and
+# absent shapes, so the F8 banner cannot fire on every pre-E-2 state.
+echo "CASE 34: the STATED DEPLOYED row is rendered, and tracks its own output key"
+C34_DIR="$(o7_mktemp_d)"
+c34_doc() {   # $1 = the JSON for the retained_resources_deployed ENTRY, or empty to omit it
+  printf '%s' '{"retained_resources":{"sensitive":false,"type":["list","string"],"value":["bastion","egress","network"]},"retained_resources_explicit":{"sensitive":false,"type":["list","string"],"value":["bastion"]}'"${1:+,$1}"'}'
+}
+c34_rows() { retained_section "$(after_json "$1")" | grep -aE '^  [^ ]'; }
+
+# ---- A: all three keys well-formed ----
+c34_doc '"retained_resources_deployed":{"sensitive":false,"type":["list","string"],"value":["egress"]}' > "$C34_DIR/a.json"
+OUT_C34A="$(bash scripts/report.sh "$C34_DIR/a.json" 2>&1)"; RC_C34A=$?
+[ "$RC_C34A" -eq 0 ]
+check "CASE 34: a document carrying retained_resources_deployed exits 0 (got $RC_C34A)" $?
+ROWS_C34A="$(c34_rows "$OUT_C34A")"
+grep -qE '^  egress[[:space:]]+deliberate, STATED DEPLOYED' <<< "$ROWS_C34A"
+check "CASE 34: the STATED DEPLOYED row RENDERS for a stated-deployed retain" $?
+grep -qE '^  bastion[[:space:]]+deliberate \(a lifecycle block was authored\)' <<< "$ROWS_C34A"
+check "CASE 34: an explicit-but-not-deployed retain keeps the plain deliberate label" $?
+grep -qE '^  network[[:space:]]+implied' <<< "$ROWS_C34A"
+check "CASE 34: a retain that is neither explicit nor deployed is still implied" $?
+# SELF-PROOF: egress is NOT in the explicit list, so its row cannot be arriving
+# through the EXPLICIT branch -- which is what makes arm B's flip meaningful.
+[ "$(jq -r '.retained_resources_explicit.value | index("egress") // "no"' < "$C34_DIR/a.json")" = "no" ]
+check "CASE 34 SELF-PROOF: the document never lists egress as EXPLICIT" $?
+
+# ---- B: THE FALSIFIER. Drop only that key; the row must CHANGE. ----
+c34_doc '' > "$C34_DIR/b.json"
+OUT_C34B="$(bash scripts/report.sh "$C34_DIR/b.json" 2>&1)"
+ROWS_C34B="$(c34_rows "$OUT_C34B")"
+grep -q 'STATED DEPLOYED' <<< "$OUT_C34B"
+[ $? -ne 0 ]
+check "CASE 34: dropping retained_resources_deployed REMOVES the STATED DEPLOYED row" $?
+grep -qE '^  egress[[:space:]]+implied' <<< "$ROWS_C34B"
+check "CASE 34: ...and egress falls back to implied, so the label tracks that key alone" $?
+grep -q 'RETAINED (unexpected shape)' <<< "$OUT_C34B"
+[ $? -ne 0 ]
+check "CASE 34: an ABSENT deployed key raises NO banner (every pre-E-2 state is absent)" $?
+
+# ---- C: malformed. ROUND-2 FINDING 8 -- the banner the comment claimed. ----
+c34_doc '"retained_resources_deployed":{"sensitive":false,"type":"string","value":"egress"}' > "$C34_DIR/c.json"
+OUT_C34C="$(bash scripts/report.sh "$C34_DIR/c.json" 2>&1)"; RC_C34C=$?
+[ "$RC_C34C" -eq 0 ]
+check "CASE 34: a MALFORMED deployed key still exits 0 (got $RC_C34C)" $?
+grep -qF 'RETAINED (unexpected shape) — `retained_resources_deployed`' <<< "$OUT_C34C"
+check "CASE 34: ...and is announced by name, as the explicit set already was" $?
+grep -q 'only STATED-DEPLOYED severity is unavailable' <<< "$OUT_C34C"
+check "CASE 34: ...with the consequence line naming what is LOST, not the level list" $?
+[ "$(c34_rows "$OUT_C34C" | grep -acE '^  (bastion|egress|network) ')" -eq 3 ]
+check "CASE 34: ...and all three levels still render, so nothing but severity is lost" $?
+grep -q 'STATED DEPLOYED' <<< "$OUT_C34C"
+[ $? -ne 0 ]
+check "CASE 34: ...and no row INVENTS the severe label from an unreadable value" $?
 
 echo
 echo "test_o07_retained: $pass passed, $fail failed"

@@ -151,11 +151,27 @@ aks:
   # DERIVED — leave as loadBalancer. The root derives userDefinedRouting when the
   # egress firewall will EXIST: it is being created, or it is retained AND the code
   # can tell it is still standing (`local.egress_present`).
-  # KNOWN LIMITATION, not a statement of correct behaviour: nothing in input.yaml
-  # records what is DEPLOYED in Azure, so "still standing" is INFERRED, and the
-  # inference is wrong for some retain spellings (measured: 22 of 240 configurations).
-  # outboundType is CREATE-TIME, so a wrong value proposes REPLACING the cluster --
-  # `task up` refuses without execution.confirmDestroy. Tracked as E-1/E-2.
+  # CLOSED BY E-2, and the superseded wording is recorded because it was copied
+  # into every fixture: it read "nothing in input.yaml records what is DEPLOYED
+  # in Azure, so 'still standing' is INFERRED, and the inference is wrong for
+  # some retain spellings (measured: 22 of 240 configurations)". `input.yaml` now
+  # records it -- `lifecycle.deployed: true|false` -- so "still standing" is a
+  # LOOKUP, not an inference. RE-MEASURED after E-2 with the `deployed` axis added
+  # and WRONG redefined as "derived existence disagrees with the STATED fact":
+  # 720 enumerated, 720 EVALUATED, 0 ABORTED, 0 wrong.
+  #
+  # THE ABORT COUNT IS PART OF THE CLAIM, NOT DECORATION. This figure was first
+  # published as a bare "0 wrong" that was MEASURED ON NOTHING: `terraform
+  # console` cannot run in this tree (the backend is azurerm and uninitialised),
+  # every one of the 720 rows ABORTed, and the script reported 0 anyway. It now
+  # builds its own local-backend workspace, counts aborts, and exits non-zero if
+  # any row could not be evaluated.
+  # AND THE 0 IS FALSIFIABLE, which a bare 0 never is:
+  #   ENUM_MUTATE=egress_present python3 tests/enumerate_egress_spellings.py
+  # reverts the derivation to the pre-E-2 block-presence rule and reports 96.
+  # Re-derive both from the script, never from this comment.
+  # outboundType is still CREATE-TIME, so a wrong value would still propose
+  # REPLACING the cluster -- `task up` refuses without execution.confirmDestroy.
   # Greenfield with no firewall is unaffected.
   outboundType: loadBalancer
 

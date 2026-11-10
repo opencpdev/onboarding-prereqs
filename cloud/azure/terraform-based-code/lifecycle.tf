@@ -95,6 +95,10 @@ locals {
   _lifecycle_default_create = coalesce(try(local.defaults.lifecycle.create, null), true)
   _lifecycle_default_delete = coalesce(try(local.defaults.lifecycle.delete, null), false)
 
+  # E-2. The fact tier. `false` is the conservative literal: silence must never
+  # assert on the operator's behalf that resources exist in Azure.
+  _lifecycle_default_deployed = coalesce(try(local.defaults.lifecycle.deployed, null), false)
+
   # Every level that carries lifecycle intent, keyed by its config section name.
   # KEYED BY MODULE NAME, not by config-section name: the config section is
   # `dnsResolver` and `locals.tf` exposes it as `local.dns_resolver`, but O-03
@@ -154,6 +158,24 @@ locals {
         try(lvl.lifecycle.create, null) != null ? "level" :
         try(lvl.enabled, null) != null ? "enabled" :
         "defaults"
+      )
+
+      # E-2: the FACT. Two tiers only -- there is no `enabled` sugar for it,
+      # because `enabled` is sugar for an INTENT and cannot carry a fact.
+      deployed = coalesce(
+        try(lvl.lifecycle.deployed, null),
+        local._lifecycle_default_deployed,
+      )
+
+      # WHETHER THE FACT WAS STATED AT ALL, which is a different question from
+      # its value and the one `check "egress_retained_without_prior_deployment"`
+      # actually asks. `deployed == false` has two causes -- "the operator told
+      # us nothing exists" and "nobody said" -- and conflating them would put
+      # the guess back, one level down. `unset` is the second.
+      deployed_source = (
+        try(lvl.lifecycle.deployed, null) != null ? "level" :
+        try(local.defaults.lifecycle.deployed, null) != null ? "defaults" :
+        "unset"
       )
     }
   }
@@ -262,6 +284,36 @@ locals {
   # COMMITTED FIXTURE reaches it", which is the FIRST answer. Recording the
   # wrong one is itself the defect, and it converted a coverage gap into a
   # claim of proof.
+  # E-2: THE SET THE PLAN-TIME ADVISORY ACTUALLY WANTS -- retained AND standing.
+  # It replaces `retained_levels_explicit` as the check's scope. That local keyed
+  # on BLOCK PRESENCE, which was a proxy for "plausibly deployed" chosen because
+  # nothing in input.yaml carried the fact; it was silent on every retain reached
+  # through the `enabled` sugar or `defaults`, which are exactly the rows that
+  # can be standing and billing unannounced. `retained_levels_explicit` is KEPT:
+  # `output.retained_resources_explicit` and the report's RETAIN WAS column read
+  # it, and it still answers its own question (was this deliberate).
+  retained_levels_deployed = sort([
+    for name, r in local.lifecycle_resolved : name if r.intent == "retain" && r.deployed
+  ])
+
+  # ROUND-1 FINDING 3. E-2's FIRST ATTEMPT REPLACED the advisory's scope with
+  # `retained_levels_deployed`, and that was a NET NARROWING of PRD R-8 /
+  # AC-8, not the widening it was described as. MEASURED over every committed
+  # fixture: 14 fixtures lost the advisory entirely and 15 level-rows were
+  # lost against 2 gained -- and both gains were E-2's own new fixtures. AC-8
+  # (PRD.md:384) is unqualified, so a plain explicit retain with no `deployed`
+  # key -- i.e. EVERY pre-E-2 config -- would have been surfaced by the report
+  # alone. The operator who most needs "run `task retain` BEFORE `task up` or
+  # the plan DESTROYS them" is precisely the one who has not yet heard of
+  # `deployed`.
+  #
+  # The advisory therefore fires on the UNION. `deployed` no longer decides
+  # WHETHER it fires, only how severely it is worded.
+  retained_levels_surfaced = sort(distinct(concat(
+    local.retained_levels_explicit,
+    local.retained_levels_deployed,
+  )))
+
   retained_levels_explicit = sort([
     for name, r in local.lifecycle_resolved : name
     if r.intent == "retain" && try(contains(keys(local._lifecycle_levels[name]), "lifecycle"), false)
@@ -269,9 +321,11 @@ locals {
 
   lifecycle_resolved = {
     for name, pair in local._lifecycle_pairs : name => {
-      create = pair.create
-      delete = pair.delete
-      source = pair.source
+      create          = pair.create
+      delete          = pair.delete
+      source          = pair.source
+      deployed        = pair.deployed
+      deployed_source = pair.deployed_source
 
       # The intent name, for reports and for O-03's dispatch. CONFLICT is
       # REPORTED here, not rejected; O-02 owns the precondition.

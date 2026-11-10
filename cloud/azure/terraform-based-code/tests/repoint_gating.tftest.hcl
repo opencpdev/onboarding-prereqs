@@ -39,6 +39,11 @@ run "network_shape_precondition_gates_on_RESOLVED_create_not_raw_enabled" {
   # `network.subnets` to `[]`, so there is no apiServerSubnet prefix to measure
   # and the check is vacuously true. Declaring it fails with "Missing expected
   # failure". Every OTHER fixture keeps valid.yaml's /28 and so must declare it.
+  # ROUND-1 FINDING 3 RESTORED THIS ENTRY. E-2 briefly re-scoped
+  # `check.retained_resources_unmanaged` to stated-deployed retains only,
+  # which silenced it here and on 13 other committed fixtures -- a net
+  # NARROWING of AC-8. The check now fires on the UNION of explicit and
+  # deployed retains, so this explicit retain is warned about again.
   expect_failures = [terraform_data.validation, check.retained_resources_unmanaged]
 }
 
@@ -54,6 +59,11 @@ run "identity_shape_precondition_gates_on_RESOLVED_create_not_raw_enabled" {
   # level's predicates to `try(local.identity.enabled, false)` and it goes silent.
   # aks and access are RETAINED in this fixture (see its comments), so the B-07
   # advisory is vacuous and must not be declared.
+  # ROUND-1 FINDING 3 RESTORED THIS ENTRY. E-2 briefly re-scoped
+  # `check.retained_resources_unmanaged` to stated-deployed retains only,
+  # which silenced it here and on 13 other committed fixtures -- a net
+  # NARROWING of AC-8. The check now fires on the UNION of explicit and
+  # deployed retains, so this explicit retain is warned about again.
   expect_failures = [terraform_data.validation, check.retained_resources_unmanaged]
 }
 

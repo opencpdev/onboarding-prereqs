@@ -109,15 +109,21 @@ locals {
   # live cluster -- and `check "egress_retained_without_prior_deployment"` warns.
   #
   # Proven by run "outbound_type_stays_UDR_when_egress_is_RETAINED_and_still_standing",
-  # run "an_EXPLICIT_retain_block_means_standing_however_enabled_is_written",
-  # run "an_EXPLICIT_retain_block_with_enabled_ABSENT_is_also_standing",
+  # run "a_STATED_deployed_fact_means_standing_however_enabled_is_written",
+  # run "a_STATED_deployed_fact_is_read_with_enabled_ABSENT_too",
   # run "outbound_type_follows_the_RESOLVED_egress_intent_not_the_raw_enabled_flag",
   # run "outbound_type_is_loadbalancer_when_egress_disabled" and
   # run "outbound_type_is_userdefinedrouting_when_egress_enabled".
+  # E-2 REPLACED THE GUESS WITH A LOOKUP. This read `source == "level"`, i.e.
+  # "an explicit lifecycle block was written, so a firewall is probably
+  # standing". Round 7b enumerated 240 spellings and measured 22 wrong, 18 of
+  # them silently accepted -- `outbound_type` is CREATE-TIME, so a wrong value
+  # proposes REPLACING a live private cluster. The operator now states the fact
+  # and this local reads it.
   egress_present = (
     local.lifecycle_resolved["egress"].create
     || (local.lifecycle_resolved["egress"].intent == "retain"
-    && local.lifecycle_resolved["egress"].source == "level")
+    && local.lifecycle_resolved["egress"].deployed)
   )
 
   outbound_type = local.egress_present ? "userDefinedRouting" : "loadBalancer"

@@ -270,11 +270,14 @@ run "a_null_bodied_lifecycle_block_still_counts_as_explicit" {
   # reads `local.retained_levels_explicit`, the very list this run pins. Its
   # firing here is a second, independent confirmation that a null-bodied
   # block lands in the explicit subset.
+  # ROUND-1 FINDING 3 RESTORED THIS ENTRY. E-2 briefly re-scoped
+  # `check.retained_resources_unmanaged` to stated-deployed retains only,
+  # which silenced it here and on 13 other committed fixtures -- a net
+  # NARROWING of AC-8. The check now fires on the UNION of explicit and
+  # deployed retains, so this explicit retain is warned about again.
   expect_failures = [
     check.aks_apiserver_subnet_size,
-    check.retained_resources_unmanaged,
-    check.egress_retained_without_prior_deployment,
-  ]
+  check.egress_retained_without_prior_deployment, check.retained_resources_unmanaged]
 }
 
 # ---------------------------------------------------------------------------

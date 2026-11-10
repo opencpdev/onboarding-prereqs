@@ -113,6 +113,11 @@ run "each_level_count_reads_its_OWN_resolved_key_not_a_siblings" {
   # Declared so the advisory does not report this pre-existing run as failed;
   # `terraform test` skips every LATER run in a file once one fails, so an
   # undeclared check does not cost one run, it costs the rest of the file.
+  # ROUND-1 FINDING 3 RESTORED THIS ENTRY. E-2 briefly re-scoped
+  # `check.retained_resources_unmanaged` to stated-deployed retains only,
+  # which silenced it here and on 13 other committed fixtures -- a net
+  # NARROWING of AC-8. The check now fires on the UNION of explicit and
+  # deployed retains, so this explicit retain is warned about again.
   expect_failures = [check.retained_resources_unmanaged]
 }
 
@@ -227,7 +232,12 @@ run "outbound_type_stays_UDR_when_egress_is_RETAINED_and_still_standing" {
     error_message = "a RETAINED egress is still standing in Azure and the live cluster still routes through it -- flipping outbound_type to loadBalancer rewrites a CREATE-TIME attribute and proposes replacing the cluster"
   }
 
-  expect_failures = [check.aks_apiserver_subnet_size, check.egress_retained_without_prior_deployment, check.retained_resources_unmanaged]
+  # E-2: `check.egress_retained_without_prior_deployment` DROPPED. It asks "is
+  # the standing/not-standing answer knowable", and this fixture now states the
+  # fact, so it is -- the check is silenced by the statement, which is the
+  # feature. `check.retained_resources_unmanaged` is KEPT and now fires for a
+  # stated reason: the level is retained AND deployed.
+  expect_failures = [check.aks_apiserver_subnet_size, check.retained_resources_unmanaged]
 }
 
 run "hand_authored_UDR_is_ACCEPTED_when_egress_is_retained_and_standing" {
@@ -248,10 +258,15 @@ run "hand_authored_UDR_is_ACCEPTED_when_egress_is_retained_and_standing" {
     error_message = "the derived value must be UDR here"
   }
 
-  expect_failures = [check.aks_apiserver_subnet_size, check.egress_retained_without_prior_deployment, check.retained_resources_unmanaged]
+  # E-2: `check.egress_retained_without_prior_deployment` DROPPED. It asks "is
+  # the standing/not-standing answer knowable", and this fixture now states the
+  # fact, so it is -- the check is silenced by the statement, which is the
+  # feature. `check.retained_resources_unmanaged` is KEPT and now fires for a
+  # stated reason: the level is retained AND deployed.
+  expect_failures = [check.aks_apiserver_subnet_size, check.retained_resources_unmanaged]
 }
 
-run "an_EXPLICIT_retain_block_means_standing_however_enabled_is_written" {
+run "a_STATED_deployed_fact_means_standing_however_enabled_is_written" {
   command = plan
 
   variables {
@@ -281,10 +296,15 @@ run "an_EXPLICIT_retain_block_means_standing_however_enabled_is_written" {
     error_message = "an EXPLICIT retain block means the firewall is standing, whatever `enabled` says -- reading `enabled` here proposes replacing a live cluster"
   }
 
-  expect_failures = [check.aks_apiserver_subnet_size, check.egress_retained_without_prior_deployment, check.retained_resources_unmanaged]
+  # E-2: `check.egress_retained_without_prior_deployment` DROPPED. It asks "is
+  # the standing/not-standing answer knowable", and this fixture now states the
+  # fact, so it is -- the check is silenced by the statement, which is the
+  # feature. `check.retained_resources_unmanaged` is KEPT and now fires for a
+  # stated reason: the level is retained AND deployed.
+  expect_failures = [check.aks_apiserver_subnet_size, check.retained_resources_unmanaged]
 }
 
-run "an_EXPLICIT_retain_block_with_enabled_ABSENT_is_also_standing" {
+run "a_STATED_deployed_fact_is_read_with_enabled_ABSENT_too" {
   command = plan
 
   variables {
@@ -298,7 +318,12 @@ run "an_EXPLICIT_retain_block_with_enabled_ABSENT_is_also_standing" {
     error_message = "omitting `enabled` must not change an explicit retain block's meaning"
   }
 
-  expect_failures = [check.aks_apiserver_subnet_size, check.egress_retained_without_prior_deployment, check.retained_resources_unmanaged]
+  # E-2: `check.egress_retained_without_prior_deployment` DROPPED. It asks "is
+  # the standing/not-standing answer knowable", and this fixture now states the
+  # fact, so it is -- the check is silenced by the statement, which is the
+  # feature. `check.retained_resources_unmanaged` is KEPT and now fires for a
+  # stated reason: the level is retained AND deployed.
+  expect_failures = [check.aks_apiserver_subnet_size, check.retained_resources_unmanaged]
 }
 
 run "the_retain_advisory_is_SILENT_when_no_cluster_is_being_created" {
@@ -336,5 +361,21 @@ run "the_retain_advisory_is_SILENT_when_no_cluster_is_being_created" {
   # Declared so the advisory does not report this pre-existing run as failed;
   # `terraform test` skips every LATER run in a file once one fails, so an
   # undeclared check does not cost one run, it costs the rest of the file.
+  # E-2: the retain advisory is DROPPED here and `deployed` is deliberately
+  # LEFT UNSTATED in the fixture. Stating it would silence
+  # `check.egress_retained_without_prior_deployment` via its new
+  # `deployed_source == "level"` term (ROUND-2 FINDING 7 corrected this: it
+  # cited `!= "unset"`, which is what the hatch read for ONE round before
+  # round-1 F5 re-scoped it to the level tier -- a `defaults`-tier `false` was
+  # silencing a warning about an explicit retain. check_refs.py cannot see a
+  # stale citation of a CONDITION, only of a named check/run/fixture, so this
+  # class stays on the reader), and this run exists to prove the
+  # `!aks.create` term is what silences it -- the run would then pass for the
+  # wrong reason, which is the failure mode this file keeps catching.
+  # ROUND-1 FINDING 3 RESTORED THIS. The retain advisory fires again on this
+  # explicit egress retain now that the check reads the UNION. The run's subject
+  # is the OTHER advisory -- `check.egress_retained_without_prior_deployment` --
+  # which stays silent via its `!aks.create` term, and `deployed` is deliberately
+  # left unstated so that term is what does the silencing.
   expect_failures = [check.retained_resources_unmanaged]
 }

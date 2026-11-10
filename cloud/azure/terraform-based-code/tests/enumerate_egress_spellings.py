@@ -1,30 +1,47 @@
 #!/usr/bin/env python3
 """Enumerate every egress lifecycle spelling and report what the code derives.
 
-ROUND-8 F4. The figure "22 of 240 configurations derive the wrong
-`outbound_type`" is the SOLE evidence for deferring the predicate defect to
-E-1/E-2, and it is quoted in ~100 committed files (99 fixtures, the operator
-guide, the O-03 row, the E-1 backlog row). It was produced once, in a terminal,
-by a reviewer, and nothing in the repo could reproduce it -- which is verbatim
-the defect R-30 exists to prevent, at a much larger blast radius than the
-instance R-30 was written for.
+ROUND-8 F4, THEN E-2. The figure this script was built to make reproducible --
+"22 of 240 configurations derive the wrong `outbound_type`" -- was the sole
+evidence for deferring the predicate defect to E-1/E-2, was quoted in ~100
+committed files, and had been produced once in a terminal by a reviewer with
+nothing in the repo able to reproduce it. That is verbatim the defect R-30
+exists to prevent, at a much larger blast radius than the instance R-30 was
+written for. This script IS that artefact.
 
-This script IS that artefact. It is NOT wired into `task test` on purpose: it
-needs an initialised workspace (`terraform console`), so it would fail closed in
-CI and in a bare clone. Run it by hand when the predicate changes:
+E-2 LANDED AND BOTH THE AXES AND THE VERDICT CHANGED, so the old figure is not
+merely stale -- it answers a question that no longer exists:
+  * a fourth axis, DEPLOYED, was added (240 -> 720 rows);
+  * "WRONG" was REDEFINED. It used to mean `intent == "retain" and
+    outbound_type == "loadBalancer"`, which over-counted: plain `enabled: false`
+    resolves to retain and means "I never wanted egress", for which loadBalancer
+    is CORRECT. The old test could not say otherwise because config carried no
+    fact to compare against. It now means the DERIVED existence disagrees with
+    the STATED `lifecycle.deployed` fact.
+  * measured after E-2: 720 enumerated, 720 EVALUATED, 0 ABORTED, 0 wrong --
+    and the same run under ENUM_MUTATE=egress_present reports 96, which is
+    what makes the 0 falsifiable rather than merely green.
+Re-run it when the predicate changes; quote its output, never this docstring.
+
+WHAT "720" IS AND IS NOT, stated because the number reads like coverage and is
+not (round-1 finding 11). It is a ROW count: 4 ENABLED x 10 LIFECYCLE x 6
+DEFAULTS x 3 DEPLOYED. `deployed` can only be spelled inside a level's
+`lifecycle` block, so the 24 `L=A` (no-block) combos are written identically for
+all three DEPLOYED keys -- **48 of the 720 rows are exact duplicates**. And the
+DEFAULTS axis carries no `deployed` variants at all, so **the defaults-tier
+inheritance path is NOT in these 720** even though it is what Acceptance CASE 3
+and the `check "egress_retained_without_prior_deployment"` hatch both turn on.
+Those two paths are covered by `tests/deployed.tftest.hcl` (CASE 3 and the
+precedence case), not here. Widening the DEFAULTS axis would be a real
+improvement and is deliberately NOT claimed to have been done.
+
+It is NOT wired into `task test` on purpose: it needs an initialised workspace
+(`terraform console`), so it would fail closed in CI and in a bare clone.
 
     python3 tests/enumerate_egress_spellings.py            # summary
     python3 tests/enumerate_egress_spellings.py --rows     # every row
-
-WHAT "WRONG" MEANS HERE, stated so the number cannot drift into meaning
-something else: a row is WRONG when egress resolves to `retain` -- which
-`PRD.md:382` (AC-3) defines as the RETAIN intent, i.e. the resources stay in
-Azure -- while `outbound_type` derives `loadBalancer`, i.e. the code has decided
-no firewall exists. `outbound_type` is CREATE-TIME, so under a live cluster that
-proposes a REPLACEMENT. It is the severe direction; the opposite error (UDR with
-no firewall) fails loudly at apply instead.
 """
-import itertools, json, os, subprocess, sys, tempfile
+import itertools, json, os, shutil, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -44,6 +61,14 @@ LIFECYCLE = {
     "dF": ["  lifecycle:", "    delete: false"],
     "NN": ["  lifecycle:", "    create:", "    delete:"],
 }
+# E-2. The FACT axis. `A` = the key is absent entirely, which is what every
+# pre-E-2 config looks like and must keep meaning "not deployed".
+DEPLOYED = {
+    "A": None,
+    "T": "    deployed: true",
+    "F": "    deployed: false",
+}
+
 DEFAULTS = {
     "TF": ["  lifecycle:", "    create: true", "    delete: false"],
     "FT": ["  lifecycle:", "    create: false", "    delete: true"],
@@ -60,7 +85,7 @@ def section_bounds(lines, name):
         e += 1
     return s, e
 
-def build(base_lines, e_key, l_key, d_key):
+def build(base_lines, e_key, l_key, d_key, p_key="A"):
     lines = list(base_lines)
     s, e = section_bounds(lines, "egress")
     body = [l for l in lines[s + 1:e]
@@ -72,19 +97,130 @@ def build(base_lines, e_key, l_key, d_key):
         blk.append(ENABLED[e_key])
     if LIFECYCLE[l_key] is not None:
         blk += LIFECYCLE[l_key]
+    # `deployed` lives inside the level's `lifecycle` block, so it can only be
+    # spelled where that block exists. A row with no block carries the default.
+    if DEPLOYED[p_key] is not None and LIFECYCLE[l_key] is not None:
+        blk.append(DEPLOYED[p_key])
     blk += body
     lines = lines[:s] + blk + lines[e:]
     s, e = section_bounds(lines, "defaults")
     dblk = ["defaults:"] + (DEFAULTS[d_key] or [])
     return "\n".join(lines[:s] + dblk + lines[e:])
 
+def stated_deployed(l_key, p_key):
+    """What THIS ROW AUTHORED, derived from the spelling tables alone.
+
+    ROUND-2 FINDING 4 -- THE ORACLE WAS AN ALGEBRAIC RESTATEMENT OF THE CODE.
+    `expected` used to read `d` out of `local.lifecycle_resolved["egress"]
+    .deployed` -- the SAME local `locals.tf::egress_present` reads. Since
+    `create <=> intent == "present"` for every non-conflict row, that made
+    `expected` a rearrangement of `egress_present` itself, and the `0` was
+    falsifiable ONLY against mutations of `egress_present`. MEASURED by the
+    reviewer: deleting the LEVEL tier of the resolution in `lifecycle.tf`
+    (so `egress.lifecycle.deployed: true` is ignored outright) still scored
+    720 evaluated, 0 ABORTED, 0 WRONG -- while `tests/deployed.tftest.hcl`
+    went 6/3 on the same mutant. The CODE was fine; the published claim was
+    not, and the Acceptance clause says STATED.
+
+    So the expectation now comes from the TABLES THIS SCRIPT WROTE THE FIXTURE
+    FROM, never from Terraform's answer. `deployed` can only be spelled inside
+    a level's `lifecycle` block, so a no-block row states nothing; and the
+    DEFAULTS axis carries no `deployed` variants (said in the module docstring
+    above), so there is no second tier to model here. Unstated is NOT false --
+    it is unstated, and `None` is kept distinct so the caller says which it
+    wants rather than having the distinction silently collapse.
+
+    `intent` is deliberately still read from the resolution: it is O-02-era
+    behaviour that predates E-2 and is pinned by its own suites. What this
+    clause is about, and all this function models, is the STATED FACT.
+    """
+    if LIFECYCLE[l_key] is None:
+        return None
+    if DEPLOYED[p_key] is None:
+        return None
+    return p_key == "T"
+
+
 EXPR = ('jsonencode({i = local.lifecycle_resolved["egress"].intent, '
         's = local.lifecycle_resolved["egress"].source, '
-        'p = local.egress_present, o = local.outbound_type})')
+        'p = local.egress_present, o = local.outbound_type, '
+        'd = local.lifecycle_resolved["egress"].deployed, '
+        'ds = local.lifecycle_resolved["egress"].deployed_source})')
 
-def evaluate(path):
+# THE SCRIPT BUILDS ITS OWN WORKSPACE, because relying on the caller's was the
+# bug. `terraform console` REFUSES TO RUN in this repo's root -- `backend.tf`
+# declares the `azurerm` backend and console answers "Backend initialization
+# required, please run terraform init" for every single invocation. `evaluate()`
+# then returned None for all 720 rows and the script printed `WRONG: 0`.
+# `terraform init -backend=false` does NOT fix it (measured: console still
+# refuses). What works is a copy of the tree whose backend block is `local`.
+def build_workspace(dst):
+    """git-tracked tree + tests/data, with a LOCAL backend, initialised."""
+    files = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT,
+                           capture_output=True, text=True).stdout.split("\0")
+    for rel in filter(None, files):
+        s, d = os.path.join(ROOT, rel), os.path.join(dst, rel)
+        if not os.path.exists(s):
+            continue
+        os.makedirs(os.path.dirname(d), exist_ok=True)
+        shutil.copy2(s, d)
+    with open(os.path.join(dst, "backend.tf"), "w") as f:
+        f.write('terraform {\n  backend "local" {}\n}\n')
+    # FALSIFICATION HOOK. "0 wrong" is worth nothing if the oracle CANNOT report
+    # non-zero -- that is the unfalsifiable-green trap this repo keeps logging.
+    # `ENUM_MUTATE=egress_present` reverts `local.egress_present` to the pre-E-2
+    # rule (block presence instead of the stated fact) IN THE SCRATCH COPY ONLY,
+    # so a clean run and a mutated run can be compared without touching the tree.
+    #   ENUM_MUTATE=egress_present python3 tests/enumerate_egress_spellings.py
+    # must print a NON-ZERO WRONG count. If it prints 0, the oracle is vacuous
+    # and no figure from this script means anything.
+    if os.environ.get("ENUM_MUTATE") == "egress_present":
+        lp = os.path.join(dst, "locals.tf")
+        src = open(lp).read()
+        mutated = src.replace(
+            'local.lifecycle_resolved["egress"].deployed)',
+            'local.lifecycle_resolved["egress"].source == "level")')
+        if mutated == src:
+            sys.stderr.write("ENUM_MUTATE=egress_present: anchor not found in locals.tf; "
+                             "the mutation did NOT apply, so any result is meaningless\n")
+            sys.exit(2)
+        open(lp, "w").write(mutated)
+        print("MUTATED (ENUM_MUTATE=egress_present): egress_present reverted to block presence")
+
+    # SECOND HOOK, ADDED AT ROUND-2 FINDING 4, because the first one could not
+    # reach this. `ENUM_MUTATE=deployed_tier` deletes the LEVEL tier of the
+    # resolution in lifecycle.tf, so a level's own `deployed:` is ignored and
+    # only the defaults tier survives. Against the OLD oracle this scored 0
+    # wrong -- that is the finding. Against the stated_deployed() oracle it
+    # must score NON-ZERO, and that is what makes the new property gated
+    # rather than merely asserted.
+    if os.environ.get("ENUM_MUTATE") == "deployed_tier":
+        lp = os.path.join(dst, "lifecycle.tf")
+        src = open(lp).read()
+        anchor = ("      deployed = coalesce(\n"
+                  "        try(lvl.lifecycle.deployed, null),\n"
+                  "        local._lifecycle_default_deployed,\n"
+                  "      )")
+        if anchor not in src:
+            sys.stderr.write("ENUM_MUTATE=deployed_tier: anchor not found in lifecycle.tf; "
+                             "the mutation did NOT apply, so any result is meaningless\n")
+            sys.exit(2)
+        open(lp, "w").write(src.replace(
+            anchor, "      deployed = local._lifecycle_default_deployed"))
+        print("MUTATED (ENUM_MUTATE=deployed_tier): the LEVEL tier of `deployed` is ignored")
+
+    r = subprocess.run(["terraform", "init", "-input=false"], cwd=dst,
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.stderr.write("terraform init failed in the scratch workspace:\n"
+                         + r.stdout[-2000:] + r.stderr[-2000:] + "\n")
+        sys.exit(2)
+    return dst
+
+
+def evaluate(path, root):
     r = subprocess.run(["terraform", "console", "-var", "input_file=" + path],
-                       input=EXPR + "\n", capture_output=True, text=True, cwd=ROOT)
+                       input=EXPR + "\n", capture_output=True, text=True, cwd=root)
     out = r.stdout.strip()
     if not out.startswith('"'):
         return None
@@ -93,26 +229,92 @@ def evaluate(path):
 def main():
     base_lines = open(BASE).read().split("\n")
     rows, wrong = [], []
-    combos = list(itertools.product(ENABLED, LIFECYCLE, DEFAULTS))
-    with tempfile.TemporaryDirectory(dir=os.path.join(HERE, "data")) as td:
-        for e_key, l_key, d_key in combos:
-            f = os.path.join(td, "e%s_l%s_d%s.yaml" % (e_key, l_key, d_key))
-            open(f, "w").write(build(base_lines, e_key, l_key, d_key))
-            got = evaluate(os.path.relpath(f, ROOT))
+    combos = list(itertools.product(ENABLED, LIFECYCLE, DEFAULTS, DEPLOYED))
+    ws = tempfile.mkdtemp(prefix="enumws.", dir="/home/ubuntu/tf_tmp")
+    print("building a scratch workspace with a LOCAL backend in %s ..." % ws)
+    build_workspace(ws)
+    with tempfile.TemporaryDirectory(dir=os.path.join(ws, "tests", "data")) as td:
+        for e_key, l_key, d_key, p_key in combos:
+            f = os.path.join(td, "e%s_l%s_d%s_p%s.yaml" % (e_key, l_key, d_key, p_key))
+            open(f, "w").write(build(base_lines, e_key, l_key, d_key, p_key))
+            got = evaluate(os.path.relpath(f, ws), ws)
             if got is None:
-                rows.append((e_key, l_key, d_key, "ABORT", "", "", ""))
+                rows.append((e_key, l_key, d_key, p_key, "ABORT", "", "", "", "", "", ""))
                 continue
-            bad = got["i"] == "retain" and got["o"] == "loadBalancer"
-            rows.append((e_key, l_key, d_key, got["i"], got["s"], got["p"], got["o"]))
+            # E-2 REDEFINED "WRONG", and the redefinition is the point.
+            #
+            # BEFORE: `intent == "retain" and outbound_type == "loadBalancer"`.
+            # That treated EVERY retain as needing a firewall, which over-counted:
+            # plain `enabled: false` resolves to retain and means "I never wanted
+            # egress", for which loadBalancer is CORRECT. The old test could not
+            # say otherwise because config carried no fact to compare against.
+            #
+            # AFTER: a row is WRONG when the DERIVED existence disagrees with the
+            # STATED fact. `deployed: true` must yield userDefinedRouting (a
+            # standing firewall the cluster routes through) and `deployed: false`
+            # or absent must yield loadBalancer (nothing to route through).
+            # `outbound_type` is CREATE-TIME either way, so both directions
+            # propose a cluster replacement when wrong.
+            # CONFLICT IS EXCLUDED, NOT SCORED. `create:true,delete:true` is
+            # rejected by O-02's precondition before any plan runs, so what
+            # `outbound_type` would have derived for it is not a property of
+            # anything. Scoring it marked 78 rows WRONG against an expectation
+            # no code is obliged to meet -- an oracle defect, not a code defect.
+            if got["i"] == "conflict":
+                rows.append((e_key, l_key, d_key, p_key, got["i"], got["s"],
+                             got["d"], got["ds"], got["p"], got["o"], "n/a-rejected"))
+                continue
+            # `stated` is this ROW's own authoring, not Terraform's answer --
+            # see stated_deployed() for why that distinction is the finding.
+            stated = stated_deployed(l_key, p_key)
+            expected = "userDefinedRouting" if (
+                got["i"] == "retain" and stated is True) or got["i"] == "present" \
+                else "loadBalancer"
+            bad = got["o"] != expected
+            rows.append((e_key, l_key, d_key, p_key, got["i"], got["s"],
+                         got["d"], got["ds"], got["p"], got["o"], expected))
             if bad:
-                wrong.append((e_key, l_key, d_key))
+                wrong.append((e_key, l_key, d_key, p_key))
     if "--rows" in sys.argv:
         for r in rows:
-            print("  E=%-1s L=%-2s D=%-2s  intent=%-12s source=%-8s present=%-5s out=%s" % r)
-    print("\nenumerated %d configurations" % len(rows))
-    print("WRONG (retain resolved, yet outbound_type=loadBalancer): %d" % len(wrong))
+            print("  E=%-1s L=%-2s D=%-2s P=%-1s  intent=%-12s source=%-8s "
+                  "deployed=%-5s dsrc=%-8s present=%-5s out=%-20s want=%s" % r)
+    # ---------------------------------------------------------------------
+    # FAIL CLOSED. THIS SCRIPT PRINTED "WRONG: 0" WHILE MEASURING NOTHING.
+    # `evaluate()` returns None for ANY unusable `terraform console` output,
+    # the loop recorded an ABORT row and moved on, and ABORT rows are not
+    # counted as wrong -- so a TOTAL failure was byte-identical to a perfect
+    # score. Measured on 2026-11-08: 720 of 720 rows ABORTed because the root
+    # backend is `azurerm` and uninitialised ("Backend initialization
+    # required"), and the script still reported `WRONG: 0`, which was then
+    # quoted as an E-2 acceptance figure. CLAUDE.md's rule is explicit and was
+    # violated by this file: a result that cannot be read means "I cannot
+    # tell", never "it succeeded".
+    aborted = [r for r in rows if r[4] == "ABORT"]
+    excluded = [r for r in rows if r[10] == "n/a-rejected"]
+    print("\nenumerated %d configurations (%d evaluated, %d ABORTED)"
+          % (len(rows), len(rows) - len(aborted), len(aborted)))
+    # ROUND-2 FINDING 9. Excluding conflict rows is CORRECT -- O-02 rejects them
+    # before any plan, so `outbound_type` there is not a property of anything --
+    # but an unscored category that only `--rows` could reveal has the same
+    # shape as the fail-open ABORT bug above: a summary implying it measured
+    # more than it did. Printed, so the denominator of the WRONG count is
+    # visible without passing a flag.
+    print("of those, %d CONFLICT rows are EXCLUDED (rejected pre-plan, never scored);"
+          " %d rows carry a scored expectation"
+          % (len(excluded), len(rows) - len(aborted) - len(excluded)))
+    if aborted:
+        print("\nENUMERATOR FAILED -- %d of %d rows could not be evaluated, so the"
+              % (len(aborted), len(rows)))
+        print("WRONG count below is MEANINGLESS. Do not quote it. Most likely cause:")
+        print("`terraform console` cannot run here. Reproduce it directly with")
+        print("  printf '1\\n' | terraform console -var input_file=tests/data/valid.yaml")
+        print("and fix what it reports (an uninitialised backend needs")
+        print("`terraform init -backend=false` in a scratch copy of the tree).")
+        sys.exit(2)
+    print("WRONG (derived existence disagrees with the STATED fact, E-2): %d" % len(wrong))
     for w in wrong:
-        print("    E=%s;L=%s;D=%s" % w)
+        print("    E=%s;L=%s;D=%s;P=%s" % w)
     print("\nRe-derive the figure quoted in tracker-status.md, end-user-guide.md,")
     print("the E-1 backlog row and ~99 fixtures from THIS output, not from prose.")
 

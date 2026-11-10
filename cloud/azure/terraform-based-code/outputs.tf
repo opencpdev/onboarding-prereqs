@@ -170,6 +170,21 @@ output "retained_resources" {
 # from a test: `expect_failures` proves THAT it fired, never WHICH rows it
 # considered. Exposing the subset makes the scoping decision assertable, which
 # is what tests/retained.tftest.hcl pins in both directions.
+# E-2: the subset of `retained_resources` the operator states is actually
+# DEPLOYED in Azure. This -- not the explicit-block subset -- is what
+# `check "retained_resources_unmanaged"` warns on, because "stop managing a
+# thing that exists" is the case that costs money and drifts silently, and
+# block presence was only ever a proxy for it.
+#
+# EXPOSED FOR THE SAME REASON THE EXPLICIT SUBSET IS: a check's scope is
+# otherwise unfalsifiable from a test -- `expect_failures` proves THAT it
+# fired, never WHICH rows it considered. tests/deployed.tftest.hcl pins both
+# directions against this output.
+output "retained_resources_deployed" {
+  description = "The subset of retained_resources whose level states `lifecycle.deployed: true` -- retained AND standing in Azure. This is the set the plan-time advisory warns on (PRD R-8, E-2). Unlike retained_resources_explicit it is keyed on the stated FACT, not on whether a `lifecycle` block was authored, so a retain reached through the `enabled` sugar or through `defaults` lands here too. Sorted."
+  value       = local.retained_levels_deployed
+}
+
 output "retained_resources_explicit" {
   description = "The subset of retained_resources whose level authored an explicit `lifecycle` block -- whether or not that block is what supplied `create`. This is the set the plan-time advisory warns on (PRD R-8). NOTE it is keyed on the BLOCK's presence, not on which tier won: `enabled: false` plus `lifecycle: {delete: null}` lands here with source=enabled (tests/data/bad-lifecycle-null-create.yaml)."
   value       = local.retained_levels_explicit

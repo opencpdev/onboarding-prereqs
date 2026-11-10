@@ -1,0 +1,233 @@
+# E-2 FIXTURE. `lifecycle.deployed` is a FACT -- it states whether the level's
+# resources exist in Azure RIGHT NOW. `create`/`delete` state INTENT and cannot
+# carry that fact, which is why `outbound_type` used to be inferred from block
+# presence (22 of 240 spellings measured wrong). Do not merge this fixture with a
+# sibling: each one pins a different point of the deployed-axis precedence.
+# `bad-` PREFIXED BECAUSE `cue vet` REJECTS IT (round-4 F5's convention), exactly
+# as bad-lifecycle-null-create.yaml is: `deployed?: bool` cannot take a null. The
+# resolver behaviour it pins is still real and worth a fixture -- what is not true
+# is that an operator could ship this file; `task lint` refuses it before any plan.
+# THIS ONE: `deployed:` WITH NO VALUE -- YAML null. ROUND-1 FINDING 6: mutant M12
+# (`try(lvl.lifecycle.deployed, default)` instead of `coalesce`) SURVIVED the whole
+# 191-run suite because no fixture spelled it. `try` returns the null happily;
+# `coalesce` skips it and falls through to the default. The two are only
+# indistinguishable while null and false are both falsy at today's consumers --
+# and the Acceptance advertises this key as uniform for FUTURE consumers. The repo
+# already treats `key:`-with-no-value as first-class for the sibling keys
+# (bad-lifecycle-null-create.yaml, -null-body.yaml, -null-enabled.yaml), so this
+# was an inconsistency, not a judgement call.
+# =============================================================================
+# opencp-iac-tf — example configuration (FULL, annotated)
+# Single source of truth consumed by the Terraform program via yamldecode().
+# Every value traces to a decision in PRD.md §12 (Decision Log). The `backend`
+# section is read by the Taskfile (not yamldecode) — Terraform backend blocks
+# cannot use variables. Reserved subnet names must stay EXACT — Azure requires it.
+# =============================================================================
+
+# ---- Project / stack identity ----------------------------------------------
+project:
+  name: opencp-iac-tf                 # logical project name
+  stack: opencp-dev                   # environment name; the `init` task maps `stack` -> a `terraform workspace`
+
+# ---- Self-managed Terraform state backend ----------------------------------
+# type: azurerm (primary) | local. NOTE: Terraform backend blocks CANNOT read
+# variables/yamldecode — the `init` task reads this section with `yq` and passes
+# it as `-backend-config`. (Terraform also has a `pg` backend; we exclude it.)
+backend:
+  type: azurerm                      # azurerm | local
+  azurerm:
+    resourceGroup: opencp-dev-tfstate-rg      # holds the state storage account
+    storageAccount: opencpdevtfstate          # existing account (bootstrap out-of-band or via backend:bootstrap)
+    container: tf-state
+    key: opencp-dev.tfstate                   # state blob name
+  local:
+    path: ./terraform.tfstate                 # used only when type=local
+
+# ---- Global config ----------------------------------------------------------
+config:
+  prefix: opencp-dev
+  location: polandcentral
+  subscriptionId: "<your-subscription-id>"    # reaches azurerm via ARM_SUBSCRIPTION_ID or provider arg
+  resourceGroup: opencp-dev-control-plane-opencp
+  sshPublicKeyPath: tests/data/dummy_id_ed25519.pub     # R-02: committed dummy key for test fixtures only — NOT a real credential
+
+# ---- Execution & human-in-loop controls ------------------------------------
+execution:
+  humanInteraction: true   # true (default): review & approve EACH planned item locally. CI sets false (or passes -auto-approve).
+  confirmDestroy: false    # safety gate: any delete/replace needs this true (or an interactive elevated confirm). Blocks silent nukes in CI.
+
+# ---- Lifecycle defaults (create/delete intent; per-level override allowed) ---
+# create:true,delete:false  -> present (default)       create:false,delete:true  -> decommission (destroy)
+# create:false,delete:false -> retain (stop managing)  create:true,delete:true   -> CONFLICT (rejected)
+defaults:
+  lifecycle:
+    create: true
+    delete: false
+
+# ---- LEVEL: network ---------------------------------------------------------
+network:
+  enabled: true
+  vnet:
+    name: opencp-dev-vnet
+    addressPrefixes:                 # /24 was full -> second /24 added (Decision DL-3)
+      - 10.68.18.0/24
+      - 10.68.19.0/24
+  subnets:
+    - name: AzureFirewallSubnet      # reserved name
+      addressPrefix: 10.68.18.0/26
+    - name: AzureBastionSubnet       # reserved name
+      addressPrefix: 10.68.18.64/26
+    - name: opencp-dev-aks-nodepool1
+      addressPrefix: 10.68.18.128/26
+    - name: opencp-dev-aks-nodepool2
+      addressPrefix: 10.68.18.192/27
+    - name: opencp-dev-snet-dns-private-resolver-inbound
+      addressPrefix: 10.68.18.224/28
+      delegation: Microsoft.Network/dnsResolvers
+    - name: opencp-dev-snet-dns-private-resolver-outbound   # RESERVED ONLY — no outbound endpoint is built (PRD §8.7); remove if unused
+      addressPrefix: 10.68.18.240/28
+      delegation: Microsoft.Network/dnsResolvers
+    - name: opencp-dev-snet-apiserver              # API Server VNet Integration (DL-5)
+      addressPrefix: 10.68.19.0/28                 # /28 is Azure's MINIMUM for API Server VNet Integration — do not shrink
+      delegation: Microsoft.ContainerService/managedClusters
+    - name: opencp-dev-snet-management            # optional GA jumpbox subnet
+      addressPrefix: 10.68.19.16/28
+
+# ---- LEVEL: identity (user-assigned; must precede AKS) ----------------------
+identity:
+  enabled: true
+  controlPlaneUami: opencp-dev-aks-cp-uami
+  kubeletUami: opencp-dev-aks-kubelet-uami
+  roleAssignments:
+    - role: Network Contributor      # required on the VNet before cluster create (DL-4); module uses depends_on (R-5)
+      assignee: controlPlaneUami
+      scope: vnet
+
+# ---- LEVEL: egress (OPTIONAL; outbound-type is create-time) -----------------
+egress:
+  # ROUND-6 F1 -- THE OTHER AUTHORING PATH FOR THE SAME INTENT.
+  # An EXPLICIT `{create:false, delete:false}` means "it EXISTS; stop managing
+  # it". It keeps standing in Azure, so the live cluster keeps routing through
+  # it and outboundType must stay userDefinedRouting. `outbound_type` is
+  # CREATE-TIME: getting it wrong proposes REPLACING a live private AKS cluster.
+  #
+  # THE DISCRIMINATOR IS `source`, NOT `enabled`. Round 5 read raw `enabled` and
+  # so fixed only the `enabled: true` spelling; round 6 measured the other two
+  # (`enabled: false`, and the key omitted) still producing loadBalancer.
+  # `enabled: false` ALONE means "I do not want egress" -- that one is correctly
+  # loadBalancer, and `tests/data/valid.yaml` pins it.
+  #
+  # NOT "the only fixture": DERIVED, three fixtures resolve egress to
+  # create:false with an explicit block --
+  # lifecycle-egress-retain-enabled-true.yaml, -enabled-false.yaml and
+  # bad-lifecycle-egress-retain-enabled-absent.yaml. Round 5 asserted "the only
+  # one" in two of them without deriving it (round-6 F5).
+  # THIS ONE: `enabled: false` + explicit block -- the round-6 F1 case.
+  enabled: false
+  lifecycle:
+    create: false
+    delete: false
+    deployed:
+  # To DECOMMISSION an existing egress (actually destroy it), replace `enabled` with:
+  # lifecycle: { create: false, delete: true }   # then run `task decommission` (needs approval / confirmDestroy)
+  firewallName: opencp-dev-fw
+  firewallPublicIp: opencp-dev-fw-pip
+  routeTable: opencp-dev-rt-egress
+  associateSubnets:
+    - opencp-dev-aks-nodepool1
+    - opencp-dev-aks-nodepool2
+
+# ---- LEVEL: aks -------------------------------------------------------------
+aks:
+  enabled: true
+  name: opencp-dev-aks
+  dnsPrefix: opencp-dev-aks          # required by AKS even for private clusters
+  kubernetesVersion: "1.36.2"
+  nodeCount: 3
+  nodeVmSize: Standard_D4s_v7
+  maxPods: 250
+  zones: [1, 2, 3]
+  tier: standard
+  networkPlugin: azure
+  networkPluginMode: overlay         # Azure CNI Overlay
+  networkDataplane: cilium
+  podCidr: 172.16.0.0/13
+  serviceCidr: 172.24.0.0/14
+  dnsServiceIp: 172.24.0.10
+  nodeSubnet: opencp-dev-aks-nodepool1
+  apiServerSubnet: opencp-dev-snet-apiserver   # "" to skip VNet Integration
+  privateCluster: true
+  privateDnsZone: system             # Azure system-managed private DNS (DL-2) -> private_dns_zone_id = "System"
+  disableLocalAccounts: true
+  enableAzureRbac: true
+  enableWorkloadIdentity: true
+  enableOidcIssuer: true
+  useUserAssignedIdentity: true      # ties to identity level UAMIs
+  aadAdminGroupObjectIds:
+    - 00000000-0000-0000-0000-000000000000   # example — replace with your Entra group object id
+  autoscaler:
+    enabled: true
+    minCount: 3
+    maxCount: 10
+  upgradeChannel: stable
+  nodeOsUpgradeChannel: NodeImage
+  addons:
+    monitoring: true
+    azureMonitorMetrics: true        # managed Prometheus also needs an Azure Monitor Workspace (PRD §16)
+    logAnalyticsWorkspaceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.OperationalInsights/workspaces/opencp-dev-law
+    # ^ I-09: existing workspace, referenced not created (PRD §16)
+  # DERIVED — leave as loadBalancer. The root derives userDefinedRouting when the
+  # egress firewall will EXIST: it is being created, or it is retained AND the code
+  # can tell it is still standing (`local.egress_present`).
+  # CLOSED BY E-2, and the superseded wording is recorded because it was copied
+  # into every fixture: it read "nothing in input.yaml records what is DEPLOYED
+  # in Azure, so 'still standing' is INFERRED, and the inference is wrong for
+  # some retain spellings (measured: 22 of 240 configurations)". `input.yaml` now
+  # records it -- `lifecycle.deployed: true|false` -- so "still standing" is a
+  # LOOKUP, not an inference. RE-MEASURED after E-2 with the `deployed` axis added
+  # and WRONG redefined as "derived existence disagrees with the STATED fact":
+  # 720 enumerated, 720 EVALUATED, 0 ABORTED, 0 wrong.
+  #
+  # THE ABORT COUNT IS PART OF THE CLAIM, NOT DECORATION. This figure was first
+  # published as a bare "0 wrong" that was MEASURED ON NOTHING: `terraform
+  # console` cannot run in this tree (the backend is azurerm and uninitialised),
+  # every one of the 720 rows ABORTed, and the script reported 0 anyway. It now
+  # builds its own local-backend workspace, counts aborts, and exits non-zero if
+  # any row could not be evaluated.
+  # AND THE 0 IS FALSIFIABLE, which a bare 0 never is:
+  #   ENUM_MUTATE=egress_present python3 tests/enumerate_egress_spellings.py
+  # reverts the derivation to the pre-E-2 block-presence rule and reports 96.
+  # Re-derive both from the script, never from this comment.
+  # outboundType is still CREATE-TIME, so a wrong value would still propose
+  # REPLACING the cluster -- `task up` refuses without execution.confirmDestroy.
+  # Greenfield with no firewall is unaffected.
+  outboundType: loadBalancer
+
+# ---- LEVEL: bastion (independent; any time after network) -------------------
+bastion:
+  enabled: true
+  name: opencp-dev-bastion
+  publicIp: opencp-dev-bastion-pip
+  sku: Standard                      # Standard/Premium required for tunneling
+  enableTunneling: true
+
+# ---- LEVEL: access + zero-trust --------------------------------------------
+access:
+  enabled: true
+  aksRbacRoleAssignments:
+    - role: Azure Kubernetes Service RBAC Cluster Admin
+      groupObjectId: 00000000-0000-0000-0000-000000000000   # example — replace with your Entra group object id
+  conditionalAccess:                 # OPTIONAL; report-only; disabled by default (DL-8) — via azuread provider
+    enabled: false
+    policyName: "openCP-AKS-require-compliant-device"
+    state: enabledForReportingButNotEnforced
+    includeGroupObjectId: 00000000-0000-0000-0000-000000000000   # example — replace with your Entra group object id
+    targetAppId: 6dae42f8-4368-4678-94ff-3960e28e3630   # AKS Entra Server app — VERIFY in your tenant
+  # Entra Private Access / GSA: NOT required for a single cluster; deferred (DL-7).
+
+# ---- LEVEL: remote DNS (OPTIONAL; only for off-VNet clients) ----------------
+dnsResolver:
+  enabled: false
+  name: opencp-dev-dnsresolver
+  inboundEndpointName: opencp-dev-dnsresolver-inbound
+  inboundSubnet: opencp-dev-snet-dns-private-resolver-inbound

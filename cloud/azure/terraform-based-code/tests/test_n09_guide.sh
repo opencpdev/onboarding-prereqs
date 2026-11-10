@@ -276,7 +276,9 @@ _unmarked() {  # <file> <literal> -> lines naming it WITHOUT a not-yet marker
 # while CLAUDE.md requires the guide to cover "per-item approval + CI mode".
 # The unbuilt half is the `y`/`n`/`a`/`q` PROMPTS (O-05) and the `decommission`
 # task (O-06), not the script.
-# `decommission` CAME OFF THIS LIST AT O-06, FOR THE THIRD TIME IN THREE ITEMS.
+# `decommission` CAME OFF THIS LIST AT O-06, FOR THE FOURTH TIME IN FOUR ITEMS (ROUND-1 FINDING 8: this read THIRD
+# while naming three priors PLUS itself; the same off-by-one it bequeathed to the
+# E-2 note below).
 # `removed {}` left it at O-03, `approve.sh` at O-04, and the per-item prompts
 # at O-05 -- each time the feature SHIPPED and the probe then mechanically
 # blocked the guide from documenting it. O-06 built `task decommission`, so
@@ -291,7 +293,25 @@ _unmarked() {  # <file> <literal> -> lines naming it WITHOUT a not-yet marker
 # the egress limitation, and genuinely unbuilt. The dotted form is used rather
 # than the bare word `deployed`, which appears in ordinary prose ("what is
 # actually deployed in Azure") and would false-positive on every line of it.
-for probe in lifecycle.deployed; do
+# `lifecycle.deployed` CAME OFF THIS LIST AT E-2 -- THE FIFTH TIME IN FIVE
+# ITEMS (ROUND-1 FINDING 8: this said FOURTH, contradicting its own enumeration
+# one paragraph below, which names four priors -- `removed {}` O-03, `approve.sh`
+# O-04, the prompts O-05, `decommission` O-06 -- making this the fifth), and the comment above predicted it in general terms while naming this
+# key as "genuinely unbuilt". E-2 built it, so requiring a "not yet" marker
+# beside the word would now mechanically forbid the guide from documenting a
+# config key operators must use to retain an egress correctly -- the identical
+# failure recorded for `removed {}` (O-03), `approve.sh` (O-04), the per-item
+# prompts (O-05) and `decommission` (O-06).
+#
+# THE LIST IS NOW EMPTY, AND THAT IS STATED RATHER THAN HIDDEN. The next
+# genuinely-unbuilt CONFIG KEY is per-ITEM lifecycle (`O-01`, still Partial:
+# `#Subnet` and `#RoleAssignment` carry no `lifecycle` field), but there is no
+# literal spelling of it that the guide would plausibly use and that would not
+# false-positive on the seven LEVEL `lifecycle` blocks the guide documents
+# throughout. A probe that cannot fire is worse than no probe, because it scores
+# a PASS, so none is added. The detector itself stays proven by CASE 8, which
+# calls `_unmarked` against a fixture rather than against the guide.
+for probe in ; do
   # `-F`: the comment above claims "-F throughout" and this gate was the one
   # exception, so `.` in `lifecycle.deployed` matched any character and a line
   # containing `lifecycleXdeployed` would enter the branch and PASS with
@@ -1247,9 +1267,15 @@ grep -qF -- "$REPORT_HEADER" <<<"$RETAIN_SECTION" \
   && ok '§8a quotes report.sh'"'"'s ACTUAL section header verbatim' \
   || bad '§8a quotes report.sh'"'"'s ACTUAL section header verbatim' "guide drifted from the script: expected [$REPORT_HEADER]"
 
-# The two RETAIN WAS values are the whole point of the column: they tell the
+# The RETAIN WAS values are the whole point of the column: they tell the
 # operator which retains the plan-time advisory will and will not mention.
-for frag in 'deliberate' 'implied' 'RETAIN WAS'; do
+# `STATED DEPLOYED` joined them at E-2 and is pinned here for the reason
+# round-2 F3 found: the guide shipped a sentence narrowing the advisory to the
+# stated retains, which AC-8 explicitly rejects, and nothing in this suite
+# could tell. Pinning the LABEL does not pin that sentence -- what it does is
+# make the third row kind undeletable, so the next rewrite cannot quietly go
+# back to a two-label world.
+for frag in 'deliberate' 'implied' 'RETAIN WAS' 'STATED DEPLOYED'; do
   grep -qF -- "$frag" <<<"$RETAIN_SECTION" \
     && ok "§8a carries \`$frag\`" \
     || bad "§8a carries \`$frag\`" 'without it the two row kinds are indistinguishable to a reader'

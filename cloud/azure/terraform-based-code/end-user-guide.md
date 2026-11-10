@@ -490,7 +490,7 @@ RETAINED RESOURCES — levels this config does not manage
 
   LEVEL    RETAIN WAS
   bastion  deliberate (a lifecycle block was authored) — the plan-time advisory warns on this
-  egress   implied (no lifecycle block authored) — the plan-time advisory stays SILENT on this
+  egress   implied (no lifecycle block, nothing stated) — the plan-time advisory stays SILENT on this
 
   Reflects the LAST APPLY, not unapplied edits to input.yaml.
 ```
@@ -501,12 +501,26 @@ deployed**, that is the whole harm: once `task retain` takes it out of state it
 keeps costing money and its drift stops being tracked, and nothing else in the
 pipeline says so out loud. For a level that was **never deployed** there is
 nothing running and nothing billing — and neither this list nor the plan-time
-advisory can tell the two apart, which is why both describe the intent and ask
-you to confirm in the portal. (`lifecycle.deployed`, tracked as E-1/E-2, is
-what would let them tell.)
+advisory can tell the two apart **on its own** — so E-2 stopped making them
+guess and gave you a way to say it: write `lifecycle.deployed: true` on a level
+whose resources really are standing in Azure. **`deployed` does not decide
+whether the advisory fires — it decides how bad the news is.** The advisory
+fires on the UNION: every retain that authored a `lifecycle` block, *plus*
+every retain you stated as deployed however it was spelled. Narrowing it to the
+stated ones was tried and **rejected**, because it silently lost the warning on
+ordinary configs that had never said anything either way — which is the whole
+population the warning exists for. It is still your statement rather than a reading of Azure,
+so confirm in the portal — but nothing is being inferred from how you happened
+to spell the retain.
 
-**Read the `RETAIN WAS` column — the two rows mean different things.**
+**Read the `RETAIN WAS` column — the three rows mean different things.**
 
+- **deliberate, STATED DEPLOYED** — the severe one. You wrote
+  `lifecycle.deployed: true`, so you have told Terraform these resources
+  **exist in Azure right now**. Terraform is about to stop managing something
+  that is running and billing. This label is independent of how the retain was
+  spelled: a level that reached retain through plain `enabled: false` lands
+  here too if you stated the fact.
 - **deliberate** — the level authored a `lifecycle` block. You get a warning at
   plan time as well (see below), on every plan. (A `lifecycle:` key with an
   *empty* body is **rejected by `task lint`** — the schema requires
@@ -517,14 +531,17 @@ what would let them tell.)
   BLOCK'S PRESENCE, not which tier supplied `create`: a level with
   `enabled: false` **and** a `lifecycle` block is **deliberate**, even though
   the sugar is what made it retain (`tests/data/bad-lifecycle-null-create.yaml`
-  is exactly that config). **The plan-time advisory stays silent on implied
-  retains**, deliberately:
+  is exactly that config). **The plan-time advisory stays silent on an implied
+  retain only while you have stated nothing about it** — say
+  `lifecycle.deployed: true` and it warns, block or no block. Silence on the
+  rest is deliberate:
   `enabled: false` is how most levels are switched off, so an advisory that
   fired on it would fire on nearly every ordinary config and be ignored within
   a day. This report is the only place these are named, which is exactly why
   the section lists *every* retain and not just the deliberate ones.
 
-**`task plan` also warns, for the deliberate ones only.** The advisory is a
+**`task plan` also warns — on the deliberate ones AND on anything you stated
+as deployed.** The advisory is a
 Terraform `check` block, so it is a *warning* and never blocks a plan:
 
 ```
@@ -533,14 +550,19 @@ Warning: Check block assertion failed
   on validation.tf, in check "retained_resources_unmanaged":
 
 RETAIN intent (create:false, delete:false), so Terraform will stop
-managing: bastion. THIS READS THE CONFIG, NOT AZURE -- it cannot tell a
-deployed level from one that never existed (E-1/E-2), so confirm in the
-portal. If they WERE deployed: run `task retain` BEFORE `task up`, because
-the plan otherwise DESTROYS them; once removed from state they keep
-running and billing in Azure with their drift no longer tracked, and
-turning the level back on later makes `task up` try to CREATE them again
-and collide. If they were never deployed, nothing is running and nothing
-is billing. This is advisory (PRD R-8) and never blocks a plan.
+managing: bastion. ANY OF THOSE YOU MARKED lifecycle.deployed:true EXIST
+IN AZURE -- that is the severe case, and the RETAINED RESOURCES section
+of the report names which. Where you have not stated the fact, whether
+anything is standing is UNSTATED: set lifecycle.deployed to say so. THIS
+READS THE `lifecycle.deployed` FACT YOU STATED, NOT AZURE ITSELF -- E-2
+replaced the old guess, so this is your statement that these exist
+rather than an inference, but it is still a statement; confirm in the
+portal. If they WERE deployed: run `task retain` BEFORE `task up`,
+because the plan otherwise DESTROYS them; once removed from state they
+keep running and billing in Azure with their drift no longer tracked,
+and turning the level back on later makes `task up` try to CREATE them
+again and collide. If they were never deployed, nothing is running and
+nothing is billing. This is advisory (PRD R-8) and never blocks a plan.
 ```
 
 (Terraform prints the message on one long line; it is wrapped here to fit, and
@@ -677,13 +699,27 @@ DL-16 gives each level three intents. Two are automatic; **one is not**.
 > cluster told to route through a firewall and a route table that do not exist.
 > Azure rejects that at apply, so it fails immediately and destroys nothing; the
 > advisory also fires. Noisy, not dangerous — the opposite of the case above.
-> **Until E-1/E-2 land: for `egress`, write `enabled: false` with NO lifecycle
-> block when you never wanted a firewall, and check the plan before applying
-> whenever you are retaining one that really exists.** The fix is tracked as **E-1/E-2** in
-> `reviewer-agent-first-synthesis-items-tracker.md`: `outboundType` becomes
-> something you write, and a `lifecycle.deployed` key (NOT YET implemented —
-> E-2) records what exists, so nothing is inferred. Greenfield users with no
-> firewall are unaffected.
+> **FIXED BY E-2 — SAY IT INSTEAD OF SPELLING IT.** Both directions above came
+> from the same root cause: the code had to guess whether a retained firewall
+> was still standing, because `input.yaml` recorded only what you WANT. It now
+> records the fact as well. On a retained `egress`, write:
+>
+> ```yaml
+> egress:
+>   lifecycle: { create: false, delete: false, deployed: true }   # it IS standing
+> ```
+>
+> `deployed: true` keeps `outboundType` at `userDefinedRouting`; `deployed:
+> false` (or leaving the key out) gives `loadBalancer`. Plain `enabled: false`
+> still means "I never wanted a firewall" and is still correct on its own —
+> you only need `deployed` when you are RETAINING something that exists.
+> Re-measured after E-2 with the fact as the oracle: **720 enumerated, 720
+> evaluated, 0 aborted, 0 wrong** — and reverting the derivation to the old
+> block-presence rule reports **96**, which is what makes the 0 mean something.
+> Run them yourself rather than trusting this page:
+> `python3 tests/enumerate_egress_spellings.py` and
+> `ENUM_MUTATE=egress_present python3 tests/enumerate_egress_spellings.py`.
+> Greenfield users with no firewall are unaffected.
 
 **Retain is NOT automatic, and getting the order wrong destroys what you meant
 to keep.** Setting `enabled: false` gives the module `count = 0`, and `count = 0`
@@ -748,10 +784,11 @@ them yet:
 | Feature | Status | Tracker |
 | --- | --- | --- |
 | An **authored** `aks.outboundType` | not yet implemented — it is DERIVED from whether egress is present, which is why the egress toggle below is a known limitation | E-1 |
-| `lifecycle.deployed` (recording what EXISTS in Azure, separately from what you WANT) | not yet implemented — the config describes desired state only, so the egress inference has nothing authoritative to read | E-2 |
 
-**Three features have come OFF this list and the rows were deleted rather than
-reworded.** Retain shipped at O-03 (§9 is the procedure). The per-item
+**Four features have come OFF this list and the rows were deleted rather than
+reworded.** `lifecycle.deployed` shipped at E-2 — §8a and the egress note above
+are the procedure — which is the FOURTH time a row here outlived the feature it
+described. Retain shipped at O-03 (§9 is the procedure). The per-item
 `y`/`n`/`a`/`q` prompts shipped at O-05 — §6 is the procedure — and that row
 stayed here, false, through the whole of O-05; it was caught at O-06 by looking
 rather than by any check, which is why the probe in `tests/test_n09_guide.sh`
