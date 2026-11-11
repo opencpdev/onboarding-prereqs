@@ -16,7 +16,16 @@
 # technically present" is not "surfaced". A dedicated list is what a report
 # can print and what a test can assert.
 #
-# WHY THE CHECK IS SCOPED TO *EXPLICIT* RETAINS, and not to every retain.
+# WHY THE CHECK IS SCOPED AT ALL, and not fired on every retain.
+#
+# STALE HEADING CORRECTED (found while closing R-52, and PRE-EXISTING to it --
+# E-2 made it false, not R-52). This read "SCOPED TO *EXPLICIT* RETAINS". The
+# check this file exercises, `retained_resources_unmanaged`, has read
+# `local.retained_levels_surfaced` -- the UNION of "authored a lifecycle block"
+# and "retained AND stated deployed" -- since E-2 round-1 finding 3, and R-52
+# has now pointed the egress advisory at the same union. The design argument
+# below is unchanged and is why the union keeps the explicit list as one of its
+# halves; what was wrong was describing the union as the explicit list.
 # MEASURED LESSON, inherited from `check "egress_retained_without_prior_deployment"`
 # (validation.tf): firing on EVERY retain was tried there and is wrong --
 # plain `enabled: false` resolves to retain, so it fires on nearly every
@@ -266,10 +275,15 @@ run "a_null_bodied_lifecycle_block_still_counts_as_explicit" {
 
   # THREE DECLARED FAILURES. The third one is itself evidence: this fixture
   # retains egress while the cluster is created, so the SIBLING advisory
-  # `egress_retained_without_prior_deployment` fires too -- and that check
-  # reads `local.retained_levels_explicit`, the very list this run pins. Its
-  # firing here is a second, independent confirmation that a null-bodied
-  # block lands in the explicit subset.
+  # `egress_retained_without_prior_deployment` fires too -- and since R-52 that
+  # check reads `local.retained_levels_surfaced`, the UNION of the list this run
+  # pins and the stated-deployed set. Its firing here is still a second,
+  # independent confirmation that a null-bodied block lands in the explicit
+  # subset, but the inference now needs one more step, stated rather than
+  # glossed: this fixture states no `deployed` fact, so the deployed half of
+  # the union is empty for egress and only the explicit half can be putting it
+  # there. (Before R-52 that check read the explicit list directly and the
+  # inference was immediate.)
   # ROUND-1 FINDING 3 RESTORED THIS ENTRY. E-2 briefly re-scoped
   # `check.retained_resources_unmanaged` to stated-deployed retains only,
   # which silenced it here and on 13 other committed fixtures -- a net
@@ -399,8 +413,11 @@ run "a_null_level_body_reaches_the_try_default_and_stays_implicit" {
   # failure -- it does not fire on this fixture. Listing a check that does not
   # fire is itself an error, which is the mechanism that keeps this list honest.
   # `retained_resources_unmanaged` is NOT listed, and that is the result, not an
-  # omission: no level in this fixture authors a `lifecycle` block, so the
-  # explicit subset is EMPTY and the advisory stays silent. That is exactly the
+  # omission: no level in this fixture authors a `lifecycle` block AND none
+  # states a `deployed` fact, so BOTH halves of the union are empty and the
+  # advisory stays silent. (The explicit half alone was the whole story until
+  # E-2 re-pointed this check at the union; naming only it was true by accident
+  # here, since nothing states `deployed` either.) That is exactly the
   # scoping O-07 ships -- and it is why the mutation matters: flipping the
   # try() default to `true` puts the null-bodied remote_dns INTO that subset,
   # which both fails the assertion above AND makes this check fire, so the

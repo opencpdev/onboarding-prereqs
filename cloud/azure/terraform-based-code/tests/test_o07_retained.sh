@@ -7,10 +7,15 @@
 # tests/retained.tftest.hcl; this suite pins the other one.
 #
 # WHY THE REPORT MATTERS MORE THAN THE CHECK HERE. The advisory is deliberately
-# scoped to EXPLICIT retains (see local.retained_levels_explicit — an advisory
-# that fires on every ordinary config is ignored). The report carries no such
-# constraint: it is read ON REQUEST, so it lists EVERY retain, including the
-# sugar-driven ones the advisory stays silent on. If the report missed those,
+# scoped (see local.retained_levels_surfaced — an advisory that fires on every
+# ordinary config is ignored). The report carries no such constraint: it is
+# read ON REQUEST, so it lists EVERY retain, including the ones the advisory
+# stays silent on: a sugar- or defaults-reached retain that states NOTHING.
+# SCOPE NAME CORRECTED while closing R-52 and PRE-EXISTING to it: this said
+# "scoped to EXPLICIT retains (see local.retained_levels_explicit)", which E-2
+# made false when it re-pointed the check at the union of explicit and
+# stated-deployed retains. R-52 pointed the egress advisory at that same union,
+# so the explicit list is now the scope of no check at all. If the report missed those,
 # R-8's "costs money and drifts silently" would have no surface at all.
 #
 # THE REGRESSION THAT MATTERS: a config with NOTHING retained must produce a

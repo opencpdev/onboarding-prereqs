@@ -1523,7 +1523,13 @@ grep -qF -- "$(printf '%s' "$ADVISORY_EXPECT" | collapse_ws)" <<<"$(printf '%s' 
 # assertions. A conditional assertion tests the condition, not the claim. The
 # row's "the recipe is oracled against lifecycle.tf" was true only while the
 # recipe happened to be present.
-for lcl in retained_levels retained_levels_explicit; do
+# R-52: the second local is `retained_levels_surfaced`, not
+# `retained_levels_explicit`. The recipe promises "the subset the advisory
+# warns about", and that has been the UNION since E-2 re-pointed
+# `retained_resources_unmanaged`; R-52 re-pointed the egress advisory too, so
+# the explicit list is now the scope of NO check and the recipe was handing
+# operators a strict subset of the rows they were promised.
+for lcl in retained_levels retained_levels_surfaced; do
   grep -qF "local.$lcl" <<<"$RETAIN_SECTION" \
     && ok "§8a's console recipe mentions local.$lcl" \
     || bad "§8a's console recipe mentions local.$lcl" "the config-truthful recipe is the only surface for implied retains between an edit and the next apply"

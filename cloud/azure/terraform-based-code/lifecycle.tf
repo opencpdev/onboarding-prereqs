@@ -214,8 +214,16 @@ locals {
   #       wants the whole picture, including the levels that merely sit off.
   #
   #   `retained_levels_explicit` -- only those carrying an explicit `lifecycle`
-  #       block. This feeds the CHECK, which fires UNASKED at plan time, where
-  #       completeness is not free. MEASURED LESSON, inherited from
+  #       block. THIS NO LONGER FEEDS A CHECK. It fed the plan-time advisory
+  #       until E-2 re-pointed `check "retained_resources_unmanaged"` at the
+  #       union below, and R-52 did the same for
+  #       `check "egress_retained_without_prior_deployment"`; what reads it
+  #       today is `output.retained_resources_explicit` and, through that, the
+  #       report's RETAIN WAS column -- which answers its own question ("was
+  #       this deliberate?") and is READ ON REQUEST. It is also one of the two
+  #       halves of the union. The scoping lesson below is why it was built and
+  #       is kept here, because the union inherited the lesson rather than
+  #       discarding it. MEASURED LESSON, inherited from
   #       `check "egress_retained_without_prior_deployment"` in validation.tf:
   #       firing on EVERY retain was tried there and is wrong -- plain
   #       `enabled: false` resolves to retain, so it fired on nearly every
@@ -244,12 +252,16 @@ locals {
   # goes silent on that spelling -- round-8 F6 against the egress check, found
   # the hard way. `keys()` sees it.
   #
-  # RESIDUE, STATED RATHER THAN IMPLIED: the check is silent on retains reached
-  # through the `enabled` sugar or through `defaults`, and those can ALSO be
-  # orphaning live resources. Nothing in `input.yaml` records what is actually
-  # deployed, so config cannot tell "it is standing" from "it never existed" --
-  # the same gap E-1/E-2 exist to close. The REPORT covers them (it lists every
-  # retain); only the plan-time advisory is scoped. That is a partial close and
+  # RESIDUE, STATED RATHER THAN IMPLIED -- AND NARROWED TWICE SINCE. As
+  # written, the checks were silent on every retain reached through the
+  # `enabled` sugar or through `defaults`, and those can ALSO be orphaning live
+  # resources. E-2 added the fact key and re-pointed the advisories at the
+  # union, and R-52 did the same for the egress check, so a sugar- or
+  # defaults-reached retain that is STATED AS DEPLOYED is now warned about at
+  # plan time. WHAT REMAINS RESIDUE is the one that states nothing: config
+  # still cannot tell "it is standing" from "it never existed" when nobody
+  # said. The REPORT covers that case (it lists every retain); only the
+  # plan-time advisory is scoped. That is a partial close and
   # is recorded as one.
   retained_levels = sort([
     for name, r in local.lifecycle_resolved : name if r.intent == "retain"

@@ -69,7 +69,13 @@ deliberately NOT added here. Two such items are open and are tracked in the `Enh
   remedy would be replacing it. Evidence by log path, not retyped figures:
   `~/.claude-bg/e1_gates2.log` (lint/validate/test/refs), `e1_enum1.log` with
   `e1_enum_fals1.log` as its falsifier, and `e1_mutants2.log`.
-- **`E-2`** — add `lifecycle.deployed`, a FACT key. Status **Backlog**.
+- **`E-2`** — add `lifecycle.deployed`, a FACT key. Status **Done** (committed `b404ce1`).
+  **STATUS CORRECTED 2026-11-10 WHILE CLOSING R-52, AND THE ORIGINAL IS KEPT:** this bullet
+  read *"Status **Backlog**"* for the whole of E-1 and into R-52, having never been flipped
+  when E-2 shipped — while the E-1 bullet immediately above cites E-2's enumerator as having
+  already run. Found by grepping this file for a different false claim, which is the R-30 step
+  that caught it; nothing derives status from these two bullets, so no tally moved, but this
+  file is the authoritative record and it was understating what had landed.
   **CORRECTED 2026-11-08, AND THE ORIGINAL IS KEPT BECAUSE IT WAS MINE:** this line read
   *"**This is what closes `O-07`'s Partial**, whose `check` is silent on every retain that authors no
   `lifecycle` block"*. **That is FALSE and E-2's own round-1 review ruled it so.** E-2 does not shrink the

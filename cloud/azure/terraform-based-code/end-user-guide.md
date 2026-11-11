@@ -490,7 +490,7 @@ RETAINED RESOURCES — levels this config does not manage
 
   LEVEL    RETAIN WAS
   bastion  deliberate (a lifecycle block was authored) — the plan-time advisory warns on this
-  egress   implied (no lifecycle block, nothing stated) — the plan-time advisory stays SILENT on this
+  egress   implied (no lifecycle block, nothing stated about this level) — the plan-time advisory stays SILENT on this
 
   Reflects the LAST APPLY, not unapplied edits to input.yaml.
 ```
@@ -578,7 +578,8 @@ applying, the section will not mention it yet.
 
 **And the obvious workaround only covers half the rows.** For a **deliberate**
 retain you can run `task plan` and the advisory will tell you, because it reads
-the config. For an **implied** retain the advisory is silent by design — so
+the config. For an **implied** retain that states *nothing* the advisory is
+silent by design — so
 between editing `input.yaml` and the next apply there is **no config-truthful
 surface in the report or the plan**. Use one of these instead, both of which
 read the config rather than state:
@@ -590,8 +591,11 @@ task retain -- --dry-run      # lists exactly what it would forget, from config
 # run `task init` first, or this fails with "Backend initialization required".
 terraform console -var "input_file=inputs/input.yaml" <<< 'local.retained_levels'
 
-# ...and the subset the plan-time advisory actually warns about:
-terraform console -var "input_file=inputs/input.yaml" <<< 'local.retained_levels_explicit'
+# ...and the subset the plan-time advisory actually warns about. This is the
+# UNION of "authored a lifecycle block" and "stated as deployed" -- NOT
+# `retained_levels_explicit`, which this recipe named until R-52 and which has
+# not been an advisory's scope since E-2:
+terraform console -var "input_file=inputs/input.yaml" <<< 'local.retained_levels_surfaced'
 ```
 
 This is the same reason `scripts/retain.sh` itself uses `terraform console` and

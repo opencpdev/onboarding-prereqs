@@ -1164,7 +1164,7 @@ if [ -n "$RETAINED" ]; then
   # before any filter runs. `2>/dev/null || true` then swallowed the diagnosis,
   # so `DEPLOYED` was ALWAYS empty, the STATED DEPLOYED branch below was
   # unreachable, and a stated-deployed implied retain printed as
-  # "implied (no lifecycle block, nothing stated) -- the plan-time advisory
+  # "implied (no lifecycle block, nothing stated about this level) -- the plan-time advisory
   # stays SILENT on this" while the advisory in fact FIRES on it. False twice
   # over, on the one row this fix exists to make true.
   # It shipped because nothing fed this key; the coverage that was missing is
@@ -1285,7 +1285,7 @@ if [ -n "$RETAINED" ]; then
         # states `lifecycle.deployed: true` IS warned about -- and it is caught by
         # the branch above, before this one. What reaches here is the genuinely
         # silent case: no block authored AND nothing stated.
-        printf '%s\timplied (no lifecycle block, nothing stated) — the plan-time advisory stays SILENT on this\n' "$lvl"
+        printf '%s\timplied (no lifecycle block, nothing stated about this level) — the plan-time advisory stays SILENT on this\n' "$lvl"
       fi
     done <<< "$RETAINED"
   } | column -t -s $'\t' | while IFS= read -r _row || [ -n "$_row" ]; do

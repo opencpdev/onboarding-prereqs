@@ -104,7 +104,12 @@ run "deployed_is_INHERITED_from_defaults_when_the_level_authors_no_block" {
   # `deployed`. Same convention as tests/retained.tftest.hcl.
   # The retain advisory FIRES here, and that is the feature: this fixture
   # states a retained level is deployed. Declared, not suppressed.
-  expect_failures = [check.aks_apiserver_subnet_size, check.retained_resources_unmanaged]
+  # R-52: the EGRESS advisory now fires here too, and this run is one of the
+  # two places that proves it. The fixture reaches retain through the
+  # `enabled` sugar and inherits its `deployed` fact from `defaults`, so the
+  # fact steering `outbound_type` never named egress. Declared rather than
+  # suppressed -- the run's own claim is the inheritance asserted above.
+  expect_failures = [check.aks_apiserver_subnet_size, check.retained_resources_unmanaged, check.egress_retained_without_prior_deployment]
 
 }
 
@@ -297,5 +302,80 @@ run "the_advisory_FIRES_on_a_retained_deployed_level_that_authored_no_lifecycle_
   # The retain advisory is the assertion; the subnet-size advisory is the
   # pre-existing noise described above. Both must be declared or the run
   # fails on whichever fires first.
-  expect_failures = [check.aks_apiserver_subnet_size, check.retained_resources_unmanaged]
+  # R-52: the EGRESS advisory now fires here too, and this run is one of the
+  # two places that proves it. The fixture reaches retain through the
+  # `enabled` sugar and inherits its `deployed` fact from `defaults`, so the
+  # fact steering `outbound_type` never named egress. Declared rather than
+  # suppressed -- the run's own claim is the inheritance asserted above.
+  expect_failures = [check.aks_apiserver_subnet_size, check.retained_resources_unmanaged, check.egress_retained_without_prior_deployment]
+}
+
+# ---------------------------------------------------------------------------
+# 9. R-52. A `defaults`-TIER FACT DOES NOT ANSWER FOR ONE LEVEL.
+#
+#    This is the OTHER SIDE of round-1 finding 5. That finding found a global
+#    `defaults.lifecycle.deployed` SILENCING the ambiguity warning about an
+#    EXPLICIT egress retain, and re-scoped the escape hatch to
+#    `deployed_source == "level"` -- "only a statement ABOUT THIS LEVEL can
+#    resolve this level's ambiguity". The hatch was fixed; the SCOPE was not.
+#    A retain spelled with the `enabled: false` sugar never enters
+#    `retained_levels_explicit` at all, so the advisory never reached the hatch
+#    and stayed silent however the fact was stated.
+#
+#    WHY IT IS NOT COSMETIC. The global statement is still READ: it reaches
+#    the level through `_lifecycle_default_deployed`, so `local.egress_present`
+#    turns true and `outbound_type` is derived as `userDefinedRouting` from a
+#    sentence that never mentioned egress. `outbound_type` is CREATE-TIME -- a
+#    wrong value proposes REPLACING a live private cluster -- and the one
+#    surface that exists to say "this value rests on a guess" said nothing.
+#
+#    THE DERIVATION IS DELIBERATELY UNCHANGED. Inheritance is E-2's contract
+#    (section 3 above pins it) and a `defaults` statement is still the best
+#    fact available. What changes is that the operator is TOLD the fact came
+#    from a global default rather than from a statement about this level.
+#
+#    WRITTEN BEFORE THE IMPLEMENTATION AND EXPECTED TO FAIL: today
+#    `check.egress_retained_without_prior_deployment` does not fire on this
+#    config, so declaring it here is an expected failure that never arrives.
+# ---------------------------------------------------------------------------
+run "a_DEFAULTS_tier_deployed_fact_does_NOT_resolve_a_SUGAR_spelled_retains_ambiguity" {
+  command = plan
+
+  variables {
+    input_file = "tests/data/lifecycle-deployed-from-defaults.yaml"
+  }
+
+  # The fixture is R-52's shape, pinned term by term rather than assumed. Each
+  # of these is a term of the check's own condition, so a fixture that drifts
+  # on any one of them stops testing R-52 and says so here instead of silently
+  # passing on a different config.
+  assert {
+    condition     = local.lifecycle_resolved["aks"].create
+    error_message = "R-52 is about a cluster being CREATED against a retained egress -- with `aks.create` false there is no create-time value to get wrong and the advisory is correctly silent"
+  }
+
+  assert {
+    condition     = local.lifecycle_resolved["egress"].intent == "retain"
+    error_message = "this fixture must reach RETAIN, or there is no ambiguity for a fact to resolve"
+  }
+
+  assert {
+    condition     = !contains(local.retained_levels_explicit, "egress")
+    error_message = "this fixture must reach retain through the `enabled` sugar -- if egress enters the explicit set the advisory already fired before R-52 and this run is testing the case round-1 finding 5 already closed"
+  }
+
+  assert {
+    condition     = local.lifecycle_resolved["egress"].deployed_source == "defaults"
+    error_message = "the fact must arrive from the `defaults` tier -- a `level` source is exactly what the hatch accepts, and `unset` is a different case again"
+  }
+
+  # THE HARM, asserted positively. `expect_failures` proves an advisory fired;
+  # only this proves there was something to warn ABOUT -- a create-time value
+  # steered by a sentence that never named this level.
+  assert {
+    condition     = local.outbound_type == "userDefinedRouting"
+    error_message = "the global `deployed: true` must still STEER the derivation -- if it does not, R-52's harm is gone for a different reason and this run no longer measures the advisory's absence"
+  }
+
+  expect_failures = [check.aks_apiserver_subnet_size, check.retained_resources_unmanaged, check.egress_retained_without_prior_deployment]
 }

@@ -780,11 +780,15 @@ check "egress_retained_without_prior_deployment" {
     # also catches `lifecycle: {delete: false}` and both-keys-null, the spellings
     # round-7a F1 measured `source` missing.
     # RESIDUE, measured against round-7b's 240-row enumeration: of its 18
-    # silently-wrong rows this covers the explicit-block ones and stays SILENT on
-    # the plain-sugar (`enabled: false`, no block) and defaults-driven retains.
-    # Those are exactly the rows E-1/E-2 exist to fix, and they cannot be
-    # separated here without the discriminator E-2 adds. 0/18 -> partial is an
-    # improvement, not a closure, and is recorded as such.
+    # silently-wrong rows this covered the explicit-block ones and stayed SILENT
+    # on the plain-sugar (`enabled: false`, no block) and defaults-driven
+    # retains. PAST TENSE SINCE R-52, which closed the second half: a retain
+    # reached through the sugar now enters this check's scope as soon as a
+    # `deployed` fact reaches the level, whatever tier stated it, because the
+    # scope term below is the UNION local rather than the explicit-block list.
+    # WHAT IS STILL RESIDUE: the plain-sugar retain that states NOTHING. That
+    # one stays silent deliberately -- see the closing paragraph below -- so
+    # this is a further partial close, not a closure.
     # It deliberately does NOT reuse `local.egress_present`: that local answers
     # "will a firewall exist", this check asks "is that answer knowable". Two
     # different questions, one definition each.
@@ -797,10 +801,10 @@ check "egress_retained_without_prior_deployment" {
     # unchanged -- the two forms are the same predicate -- and the O-07 review
     # caught the comment on the sibling check asserting this refactor had
     # happened when it had not.
-    # E-2 ADDS AN ESCAPE HATCH; IT DOES NOT WIDEN THE SCOPE. The explicit-block
-    # scoping is KEPT, and a `deployed` statement now silences the advisory --
-    # the question is "is the answer knowable", and once the operator states the
-    # fact it is.
+    # E-2 ADDS AN ESCAPE HATCH: a LEVEL-tier `deployed` statement silences the
+    # advisory, because the question is "is the answer knowable" and once the
+    # operator states the fact about this level it is. (E-2 left the
+    # explicit-block SCOPING in place; R-52 replaced it -- see below.)
     #
     # WIDENING WAS TRIED FIRST AND MEASURED WRONG, recorded because the note
     # above invites exactly that mistake. Dropping the explicit-block term so
@@ -814,7 +818,8 @@ check "egress_retained_without_prior_deployment" {
     # is created by an EXPLICIT `{create:false, delete:false}`, which asserts
     # "it exists, stop managing it" without saying whether it still does.
     #
-    # SO THE ROUND-7B RESIDUE NOTED ABOVE IS NOT CLOSED BY WIDENING THIS CHECK.
+    # THE ROUND-7B RESIDUE IS NOT CLOSED BY WIDENING THIS CHECK TO EVERY RETAIN
+    # -- that is the variant measured wrong just above, and R-52 did not do it.
     # It is closed by the enumerator's WRONG test being re-defined against the
     # stated fact (see tests/enumerate_egress_spellings.py), and by
     # `local.egress_present` reading `deployed` instead of block presence.
@@ -856,10 +861,65 @@ check "egress_retained_without_prior_deployment" {
     # "null_valued_lifecycle_keys_fall_through_instead_of_being_read_as_authored"
     # (tests/lifecycle.tftest.hcl) and run "a_null_bodied_lifecycle_block_still_
     # counts_as_explicit" (tests/retained.tftest.hcl).
+    # R-52: THE SCOPE WAS THE OTHER HALF OF THE SAME HOLE, and fixing the
+    # hatch alone left it open. Round-1 finding 5 (above) re-scoped the HATCH
+    # to the `level` tier, but the SCOPE term still read
+    # `local.retained_levels_explicit` -- keyed on an explicit `lifecycle`
+    # block. A retain spelled with the `enabled: false` sugar never entered
+    # that list, so it never reached the hatch and the advisory was silent
+    # HOWEVER the fact was stated. MEASURED on
+    # tests/data/lifecycle-deployed-from-defaults.yaml: cluster being created,
+    # egress retained through the sugar, `defaults.lifecycle.deployed: true`
+    # inherited down to it, `local.outbound_type` derived as
+    # `userDefinedRouting` from a sentence that never named egress -- and this
+    # check, the one surface whose job is to say "that value rests on a guess",
+    # said nothing.
+    #
+    # THE DECISION, RECORDED BECAUSE R-52's ACCEPTANCE ASKS FOR IT IN WRITING:
+    # only a LEVEL-tier `deployed` statement may resolve a level's ambiguity.
+    # A `defaults` statement is global -- it is inherited by every level and
+    # says nothing about this one -- so it STEERS the derivation (E-2's
+    # inheritance contract is deliberately unchanged; it is still the best
+    # fact available) but it does not SILENCE the advisory. The alternative,
+    # widening the hatch to accept a defaults-tier statement for a
+    # sugar-spelled retain, was rejected by the operator on 2026-11-10: it
+    # would have made the same global sentence an answer for a sugar retain
+    # and not for an explicit one, which is round-1 finding 5 reopened by a
+    # different route. Same reasoning as E-1's rejected fourth arm above --
+    # a value that arrives by inheritance rather than by deliberate statement
+    # must not mute a safety advisory.
+    #
+    # THE TERM IS `retained_levels_surfaced`, NOT A FOURTH HAND-WRITTEN COPY.
+    # That local (lifecycle.tf) is the UNION of "authored a block" and
+    # "retained AND deployed", built at E-2 round-1 finding 3 for the sibling
+    # advisory. The note above records that a hand-written copy of this
+    # predicate once fired on precisely the wrong rows; a union written out
+    # again here would re-arm that. Of the four candidate scopes (`explicit`,
+    # `surfaced`, every retain, `deployed`) the union is the only one that is
+    # right on every spelling-by-tier case. THE THREE REJECTIONS ARE GATED, and
+    # the evidence is the LOG, not a figure retyped here: mutants M1, M2 and M3
+    # in `~/.claude-bg/r52_mut1.log` are exactly those three scopes, each
+    # measured CAUGHT. (A case COUNT stood here, derived by hand and asserted by
+    # nothing -- which STOPPING RULE 3 forbids outright. Deleted rather than
+    # re-derived.) `explicit` misses R-52, every-retain fires on plain
+    # `enabled: false` (the 10-suite failure this check already learned once),
+    # and `deployed`
+    # drops the pre-E-2 explicit retain that states nothing.
+    #
+    # WHAT THIS DELIBERATELY DOES *NOT* DO, stated because it is a narrowing
+    # against the most literal reading of the rule above: a sugar retain under
+    # a `defaults.lifecycle.deployed: FALSE` stays SILENT. Its derivation is
+    # byte-identical to saying nothing at all (`loadBalancer`), and this
+    # check's own premise -- recorded above when widening was tried and
+    # measured wrong -- is that `enabled: false` ALONE is not ambiguous. Under
+    # the literal rule, writing out the conservative default would SUMMON a
+    # warning about a config where nothing is being guessed. The union gets
+    # this right without a special case: `deployed: false` keeps the level out
+    # of `retained_levels_deployed`.
     condition = (!local.lifecycle_resolved["aks"].create
-      || !contains(local.retained_levels_explicit, "egress")
+      || !contains(local.retained_levels_surfaced, "egress")
     || local.lifecycle_resolved["egress"].deployed_source == "level")
-    error_message = "egress resolves to RETAIN while the cluster is being created, so aks.outboundType is DERIVED from a guess: config cannot tell a still-standing firewall from one that never existed. CONFIRM in the portal whether the firewall and route table are deployed. outboundType is create-time — a wrong value proposes REPLACING the cluster (`task up` will refuse without execution.confirmDestroy). You can remove this ambiguity two ways, both shipped: state the fact with `egress.lifecycle.deployed: true|false`, or state the outcome with `aks.outboundType`, which is cross-checked against it."
+    error_message = "egress resolves to RETAIN while the cluster is being created, so aks.outboundType is DERIVED from a guess: config cannot tell a still-standing firewall from one that never existed. CONFIRM in the portal whether the firewall and route table are deployed. outboundType is create-time — a wrong value proposes REPLACING the cluster (`task up` will refuse without execution.confirmDestroy). Remove this ambiguity by stating the fact ON THIS LEVEL: `egress.lifecycle.deployed: true|false`. A `defaults`-tier statement is inherited and still STEERS the derived value, but it does not settle the question for this level and does not silence this warning; neither does `aks.outboundType`, which is a CROSS-CHECK against the derivation rather than an answer to whether the firewall is standing."
   }
 }
 
@@ -893,8 +953,12 @@ check "retained_resources_unmanaged" {
     # the wording that stood here ("so the class is closed rather than the
     # instance") claimed more than any grep can deliver.
     #
-    # SCOPED TO *EXPLICIT* RETAINS -- see `local.retained_levels_explicit` in
-    # lifecycle.tf for the measured reason. Firing on every retain was tried on
+    # SCOPED TO THE UNION -- see `local.retained_levels_surfaced` in
+    # lifecycle.tf, and the measured reason for scoping it at all. (This said
+    # "SCOPED TO *EXPLICIT* RETAINS -- see `local.retained_levels_explicit`",
+    # which E-2 made false when it re-pointed this check at the union; found
+    # while closing R-52, PRE-EXISTING to it. After R-52 no check reads the
+    # explicit list.) Firing on every retain was tried on
     # the sibling check above -- `check "egress_retained_without_prior_deployment"`,
     # declared EARLIER IN THIS FILE (search its name; the line number that
     # used to be cited here shifted twice during E-1 alone, once when the
