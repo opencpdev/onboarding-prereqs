@@ -52,8 +52,23 @@ Tracker ID, 104 of them, and nothing else. That invariant is what makes it audit
 deliberately NOT added here. Two such items are open and are tracked in the `Enhancements Required` table of
 `reviewer-agent-first-synthesis-items-tracker.md`, each now carrying its own **Acceptance** column entry:
 
-- **`E-1`** — `aks.outboundType` AUTHORED, not derived. Status **Backlog**. Gated on E-2's measurement: it closes
-  as *superseded by E-2*, with no code change, if the extended enumerator reports 0 wrong.
+- **`E-1`** — `aks.outboundType` becomes load-bearing. Status **Done** (2026-11-09).
+  **CORRECTED, AND THE ORIGINAL IS KEPT BECAUSE IT WAS MINE:** this line read
+  "`aks.outboundType` AUTHORED, not derived. Status **Backlog**. Gated on E-2's
+  measurement: it closes as *superseded by E-2*, with no code change, if the
+  extended enumerator reports 0 wrong." Both halves needed correcting. The GATE
+  fired as written -- E-2's enumerator reports 0 wrong -- and the row was offered
+  for closure on exactly that basis; the operator read it and chose to build E-1
+  anyway, because `aks.outboundType` was ALREADY an accepted key that `main.tf`
+  then ignored, so the row repaired a decorative key rather than adding a new
+  one. And "AUTHORED, not derived" is not what shipped: the wired value is still
+  the E-2 derivation, and an authored value is a CROSS-CHECK that must agree with
+  it or the plan is rejected. It can never override, because `egress` associates
+  a 0.0.0.0/0 route table to the node subnets and `outbound_type` is create-time,
+  so a forced value would build a cluster with no outbound path and the only
+  remedy would be replacing it. Evidence by log path, not retyped figures:
+  `~/.claude-bg/e1_gates2.log` (lint/validate/test/refs), `e1_enum1.log` with
+  `e1_enum_fals1.log` as its falsifier, and `e1_mutants2.log`.
 - **`E-2`** — add `lifecycle.deployed`, a FACT key. Status **Backlog**.
   **CORRECTED 2026-11-08, AND THE ORIGINAL IS KEPT BECAUSE IT WAS MINE:** this line read
   *"**This is what closes `O-07`'s Partial**, whose `check` is silent on every retain that authors no

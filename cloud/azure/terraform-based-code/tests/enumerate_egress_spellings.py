@@ -11,26 +11,37 @@ written for. This script IS that artefact.
 
 E-2 LANDED AND BOTH THE AXES AND THE VERDICT CHANGED, so the old figure is not
 merely stale -- it answers a question that no longer exists:
-  * a fourth axis, DEPLOYED, was added (240 -> 720 rows);
+  * a fourth axis, DEPLOYED, was added (and E-1 added a fifth, AUTHORED);
   * "WRONG" was REDEFINED. It used to mean `intent == "retain" and
     outbound_type == "loadBalancer"`, which over-counted: plain `enabled: false`
     resolves to retain and means "I never wanted egress", for which loadBalancer
     is CORRECT. The old test could not say otherwise because config carried no
     fact to compare against. It now means the DERIVED existence disagrees with
     the STATED `lifecycle.deployed` fact.
-  * measured after E-2: 720 enumerated, 720 EVALUATED, 0 ABORTED, 0 wrong --
-    and the same run under ENUM_MUTATE=egress_present reports 96, which is
-    what makes the 0 falsifiable rather than merely green.
+  * the clean run reports 0 wrong, and a run under one of the ENUM_MUTATE
+    hooks below reports non-zero, which is what makes the 0 falsifiable rather
+    than merely green. BOTH NUMBERS COME FROM THE RUN, NOT FROM HERE: the pair
+    that used to be printed in this paragraph went stale at E-1, in a docstring
+    whose next line already said not to quote it (round-1 finding 7).
 Re-run it when the predicate changes; quote its output, never this docstring.
 
-WHAT "720" IS AND IS NOT, stated because the number reads like coverage and is
-not (round-1 finding 11). It is a ROW count: 4 ENABLED x 10 LIFECYCLE x 6
-DEFAULTS x 3 DEPLOYED. `deployed` can only be spelled inside a level's
+E-1 ADDED A FIFTH AXIS AND A SECOND PROPERTY. `aks.outboundType` became a
+cross-check instead of a decorative key, so each egress spelling is now
+enumerated against absent / loadBalancer / userDefinedRouting, and each row is
+scored on TWO things: the derived `outbound_type`, and whether the code calls
+the authored value a CONFLICT. Quote the row and WRONG counts from the output.
+
+WHAT THE ROW COUNT IS AND IS NOT, stated because it reads like coverage and is
+not (round-1 finding 11). It is a ROW count: ENABLED x LIFECYCLE x DEFAULTS x
+DEPLOYED x AUTHORED, printed by the run itself. `deployed` can only be spelled inside a level's
 `lifecycle` block, so the 24 `L=A` (no-block) combos are written identically for
-all three DEPLOYED keys -- **48 of the 720 rows are exact duplicates**. And the
-DEFAULTS axis carries no `deployed` variants at all, so **the defaults-tier
-inheritance path is NOT in these 720** even though it is what Acceptance CASE 3
-and the `check "egress_retained_without_prior_deployment"` hatch both turn on.
+all three DEPLOYED keys, so a block of rows are exact DUPLICATES of each other.
+And the DEFAULTS axis carries no `deployed` variants at all, so **the
+defaults-tier inheritance path is not enumerated here** even though it is what
+Acceptance CASE 3 and the `check "egress_retained_without_prior_deployment"`
+hatch both turn on. (Two counts stood here. Both were 720-era and went stale
+inside the commit that added the fifth axis -- in the very paragraph warning
+that the row count reads like coverage and is not. Round-1 finding 7.)
 Those two paths are covered by `tests/deployed.tftest.hcl` (CASE 3 and the
 precedence case), not here. Widening the DEFAULTS axis would be a real
 improvement and is deliberately NOT claimed to have been done.
@@ -69,6 +80,15 @@ DEPLOYED = {
     "F": "    deployed: false",
 }
 
+# E-1. THE AUTHORED AXIS. `aks.outboundType` stopped being decorative: it is
+# now cross-checked against the derivation, so every egress spelling has to be
+# enumerated against all three ways of writing (or not writing) it.
+AUTHORED = {
+    "A": None,                  # key absent -- every pre-E-1 config
+    "L": "loadBalancer",
+    "U": "userDefinedRouting",
+}
+
 DEFAULTS = {
     "TF": ["  lifecycle:", "    create: true", "    delete: false"],
     "FT": ["  lifecycle:", "    create: false", "    delete: true"],
@@ -85,8 +105,17 @@ def section_bounds(lines, name):
         e += 1
     return s, e
 
-def build(base_lines, e_key, l_key, d_key, p_key="A"):
+def build(base_lines, e_key, l_key, d_key, p_key="A", a_key="A"):
     lines = list(base_lines)
+    # E-1: rewrite the AUTHORED key first, in the aks section. valid.yaml ships
+    # `outboundType: loadBalancer`, so "absent" means DELETING a line rather
+    # than declining to add one -- get that backwards and the A arm silently
+    # measures the L arm.
+    s, e = section_bounds(lines, "aks")
+    body = [l for l in lines[s + 1:e] if not l.startswith("  outboundType")]
+    if AUTHORED[a_key] is not None:
+        body.append("  outboundType: " + AUTHORED[a_key])
+    lines = lines[:s] + [lines[s]] + body + lines[e:]
     s, e = section_bounds(lines, "egress")
     body = [l for l in lines[s + 1:e]
             if not l.strip().startswith("#") and l.strip()
@@ -145,6 +174,7 @@ EXPR = ('jsonencode({i = local.lifecycle_resolved["egress"].intent, '
         's = local.lifecycle_resolved["egress"].source, '
         'p = local.egress_present, o = local.outbound_type, '
         'd = local.lifecycle_resolved["egress"].deployed, '
+        'oa = local.outbound_type_authored, oc = local.outbound_type_conflict, '
         'ds = local.lifecycle_resolved["egress"].deployed_source})')
 
 # THE SCRIPT BUILDS ITS OWN WORKSPACE, because relying on the caller's was the
@@ -209,6 +239,25 @@ def build_workspace(dst):
             anchor, "      deployed = local._lifecycle_default_deployed"))
         print("MUTATED (ENUM_MUTATE=deployed_tier): the LEVEL tier of `deployed` is ignored")
 
+    # THIRD HOOK, ADDED AT E-1. `ENUM_MUTATE=authored_ignored` reverts E-1 by
+    # pinning `local.outbound_type_conflict` to false, which is precisely the
+    # pre-E-1 world: the authored key is parsed and then ignored. The clean run
+    # must report 0 and this one must report NON-ZERO, or the conflict half of
+    # the oracle is measuring nothing. Note it cannot be falsified by mutating
+    # `outbound_type` instead -- E-1 never changed the wired value, so the two
+    # properties need two hooks.
+    if os.environ.get("ENUM_MUTATE") == "authored_ignored":
+        lp = os.path.join(dst, "locals.tf")
+        src = open(lp).read()
+        anchor = ("  outbound_type_conflict = (local.outbound_type_authored != null\n"
+                  "  && local.outbound_type_authored != local.outbound_type_derived)")
+        if anchor not in src:
+            sys.stderr.write("ENUM_MUTATE=authored_ignored: anchor not found in locals.tf; "
+                             "the mutation did NOT apply, so any result is meaningless\n")
+            sys.exit(2)
+        open(lp, "w").write(src.replace(anchor, "  outbound_type_conflict = false"))
+        print("MUTATED (ENUM_MUTATE=authored_ignored): the authored value is ignored again")
+
     r = subprocess.run(["terraform", "init", "-input=false"], cwd=dst,
                        capture_output=True, text=True)
     if r.returncode != 0:
@@ -229,17 +278,18 @@ def evaluate(path, root):
 def main():
     base_lines = open(BASE).read().split("\n")
     rows, wrong = [], []
-    combos = list(itertools.product(ENABLED, LIFECYCLE, DEFAULTS, DEPLOYED))
+    combos = list(itertools.product(ENABLED, LIFECYCLE, DEFAULTS, DEPLOYED, AUTHORED))
     ws = tempfile.mkdtemp(prefix="enumws.", dir="/home/ubuntu/tf_tmp")
     print("building a scratch workspace with a LOCAL backend in %s ..." % ws)
     build_workspace(ws)
     with tempfile.TemporaryDirectory(dir=os.path.join(ws, "tests", "data")) as td:
-        for e_key, l_key, d_key, p_key in combos:
-            f = os.path.join(td, "e%s_l%s_d%s_p%s.yaml" % (e_key, l_key, d_key, p_key))
-            open(f, "w").write(build(base_lines, e_key, l_key, d_key, p_key))
+        for e_key, l_key, d_key, p_key, a_key in combos:
+            f = os.path.join(td, "e%s_l%s_d%s_p%s_a%s.yaml"
+                             % (e_key, l_key, d_key, p_key, a_key))
+            open(f, "w").write(build(base_lines, e_key, l_key, d_key, p_key, a_key))
             got = evaluate(os.path.relpath(f, ws), ws)
             if got is None:
-                rows.append((e_key, l_key, d_key, p_key, "ABORT", "", "", "", "", "", ""))
+                rows.append((e_key, l_key, d_key, p_key, a_key, "ABORT", "", "", "", "", "", ""))
                 continue
             # E-2 REDEFINED "WRONG", and the redefinition is the point.
             #
@@ -261,7 +311,7 @@ def main():
             # anything. Scoring it marked 78 rows WRONG against an expectation
             # no code is obliged to meet -- an oracle defect, not a code defect.
             if got["i"] == "conflict":
-                rows.append((e_key, l_key, d_key, p_key, got["i"], got["s"],
+                rows.append((e_key, l_key, d_key, p_key, a_key, got["i"], got["s"],
                              got["d"], got["ds"], got["p"], got["o"], "n/a-rejected"))
                 continue
             # `stated` is this ROW's own authoring, not Terraform's answer --
@@ -270,14 +320,26 @@ def main():
             expected = "userDefinedRouting" if (
                 got["i"] == "retain" and stated is True) or got["i"] == "present" \
                 else "loadBalancer"
-            bad = got["o"] != expected
-            rows.append((e_key, l_key, d_key, p_key, got["i"], got["s"],
+            # E-1 ADDS A SECOND PROPERTY, SCORED FROM THE TABLES, NOT THE CODE.
+            # `terraform console` evaluates locals; it never runs a precondition,
+            # so "would this plan be REJECTED" is unobservable here -- which is
+            # why `local.outbound_type_conflict` exists as a local at all. The
+            # expectation still comes from this script's own axis keys: a row is
+            # in conflict exactly when it AUTHORED something and that something
+            # differs from what the row's egress spelling implies. Scoring the
+            # code's answer against the code's own predicate would be the
+            # round-2 finding-4 mistake a second time.
+            want_conflict = (AUTHORED[a_key] is not None
+                             and AUTHORED[a_key] != expected)
+            bad = got["o"] != expected or got["oc"] != want_conflict
+            rows.append((e_key, l_key, d_key, p_key, a_key, got["i"], got["s"],
                          got["d"], got["ds"], got["p"], got["o"], expected))
             if bad:
-                wrong.append((e_key, l_key, d_key, p_key))
+                wrong.append((e_key, l_key, d_key, p_key, a_key,
+                              got["o"], expected, got["oc"], want_conflict))
     if "--rows" in sys.argv:
         for r in rows:
-            print("  E=%-1s L=%-2s D=%-2s P=%-1s  intent=%-12s source=%-8s "
+            print("  E=%-1s L=%-2s D=%-2s P=%-1s A=%-1s  intent=%-12s source=%-8s "
                   "deployed=%-5s dsrc=%-8s present=%-5s out=%-20s want=%s" % r)
     # ---------------------------------------------------------------------
     # FAIL CLOSED. THIS SCRIPT PRINTED "WRONG: 0" WHILE MEASURING NOTHING.
@@ -290,8 +352,8 @@ def main():
     # quoted as an E-2 acceptance figure. CLAUDE.md's rule is explicit and was
     # violated by this file: a result that cannot be read means "I cannot
     # tell", never "it succeeded".
-    aborted = [r for r in rows if r[4] == "ABORT"]
-    excluded = [r for r in rows if r[10] == "n/a-rejected"]
+    aborted = [r for r in rows if r[5] == "ABORT"]
+    excluded = [r for r in rows if r[11] == "n/a-rejected"]
     print("\nenumerated %d configurations (%d evaluated, %d ABORTED)"
           % (len(rows), len(rows) - len(aborted), len(aborted)))
     # ROUND-2 FINDING 9. Excluding conflict rows is CORRECT -- O-02 rejects them
@@ -312,9 +374,10 @@ def main():
         print("and fix what it reports (an uninitialised backend needs")
         print("`terraform init -backend=false` in a scratch copy of the tree).")
         sys.exit(2)
-    print("WRONG (derived existence disagrees with the STATED fact, E-2): %d" % len(wrong))
+    print("WRONG (E-2: derived existence disagrees with the STATED fact; or"
+          " E-1: the authored/derived conflict verdict is wrong): %d" % len(wrong))
     for w in wrong:
-        print("    E=%s;L=%s;D=%s;P=%s" % w)
+        print("    E=%s;L=%s;D=%s;P=%s;A=%s  out=%s want=%s  conflict=%s want=%s" % w)
     print("\nRe-derive the figure quoted in tracker-status.md, end-user-guide.md,")
     print("the E-1 backlog row and ~99 fixtures from THIS output, not from prose.")
 

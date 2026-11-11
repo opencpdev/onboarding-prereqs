@@ -36,10 +36,24 @@ locals {
 
 # ---- Derived values (B-02) -------------------------------------------------
 locals {
-  # aks.outboundType is DERIVED, not authored (DL-6): userDefinedRouting only
-  # when the egress firewall is actually BUILT (create-time cluster property),
-  # else loadBalancer. Never read local.aks.outboundType verbatim — this is the
-  # value modules must use.
+  # aks.outboundType is DERIVED and CROSS-CHECKED against what the operator
+  # wrote (DL-6, E-1): userDefinedRouting only when the egress firewall is
+  # actually BUILT or standing (a create-time cluster property), else
+  # loadBalancer. `local.outbound_type` is the value modules must use.
+  #
+  # E-1: `local.aks.outboundType` IS READ NOW, BUT ONLY TO REJECT. This comment
+  # used to say "never read it verbatim", and `main.tf` duly wired the module
+  # from the derivation -- so the key was admitted by the schema, written in
+  # both shipped inputs, validated in ONE direction, and then ignored. It
+  # validated and did nothing. E-1 makes it load-bearing as a CROSS-CHECK, not
+  # as an override: the wired value still comes from the derivation, and an
+  # authored value that DISAGREES with it fails the plan instead of steering
+  # it. An override was considered and rejected -- `egress.create` associates a
+  # 0.0.0.0/0 route table to the node subnets, so an operator who forced
+  # loadBalancer past a standing firewall would get a cluster with no working
+  # egress, and `outbound_type` is create-time, so the only fix is REPLACING
+  # the cluster. The worst case of a cross-check is a rejected typo; the worst
+  # case of an override is a replaced production cluster.
   #
   # READS THE RESOLVED INTENT, NOT THE RAW `enabled` FLAG, and the difference is
   # not cosmetic. `main.tf` dispatches module.egress on
@@ -126,7 +140,42 @@ locals {
     && local.lifecycle_resolved["egress"].deployed)
   )
 
-  outbound_type = local.egress_present ? "userDefinedRouting" : "loadBalancer"
+  outbound_type_derived = local.egress_present ? "userDefinedRouting" : "loadBalancer"
+
+  # NULL IS A THIRD STATE AND MUST STAY ONE. `try(..., null)` keeps "said
+  # nothing" distinct from "said loadBalancer"; collapsing them to a string
+  # would make the conflict below fire on silence, which is every config
+  # written before E-1. A bare `outboundType:` key also lands here as null --
+  # the R-38 null hazard -- and is treated as unstated rather than aborting.
+  # BOTH HALVES ARE NOW TESTED, and they were not when this comment first
+  # claimed them: run "an_ABSENT_outboundType_still_DERIVES_the_value" covers
+  # the missing key and run
+  # "a_NULL_VALUED_outboundType_is_unstated_rather_than_loadBalancer" covers the
+  # null-valued one. The second was added at round-1 finding 3, after a reviewer
+  # mutation collapsing the null to "loadBalancer" SURVIVED the whole suite --
+  # an untested assertion about a newly-added local, which is precisely what the
+  # R-30 new-surface rule exists to catch. Note `cue vet` rejects the bare
+  # spelling at `task lint`, so an operator meets that first; the suite feeds
+  # yaml straight to terraform and never runs cue, which is why the
+  # terraform-level behaviour needs a fixture of its own.
+  outbound_type_authored = try(local.aks.outboundType, null)
+
+  # THE WIRED VALUE IS THE DERIVED ONE, ALWAYS. Not `coalesce(authored,
+  # derived)`: an accepted authored value is by definition equal to the derived
+  # one (that is what the precondition enforces), so a coalesce would be
+  # equivalent today and would silently become an override the moment the
+  # precondition was weakened. The failure direction matters more than the
+  # elegance -- see the header above.
+  outbound_type = local.outbound_type_derived
+
+  # The six-case matrix (PRD §9, E-1) reduces to exactly this: an authored
+  # value is in conflict when it is present and differs from what the config
+  # implies. The two ACCEPT cases are agreement, the two DEFAULT cases are
+  # silence, and the two REJECT cases are this boolean. validation.tf acts on
+  # it; `tests/enumerate_egress_spellings.py` reads it to score the REJECTED
+  # outcome, which `terraform console` cannot observe from a precondition.
+  outbound_type_conflict = (local.outbound_type_authored != null
+  && local.outbound_type_authored != local.outbound_type_derived)
 
   # subnet name -> CIDR, keyed off network.subnets[]. Feeds the CIDR-overlap
   # validation (B-04) and any module that needs a subnet's prefix by name

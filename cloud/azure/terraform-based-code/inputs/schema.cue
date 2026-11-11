@@ -195,7 +195,12 @@ aks: {
 	upgradeChannel?:       string
 	nodeOsUpgradeChannel?: string
 	addons?:               #Addons
-	outboundType?:         string
+	// E-1. Azure names four outbound types; this stack maps two, and an
+	// unknown value must fail at `cue vet` rather than at apply time. The
+	// key stays OPTIONAL: omitted, the value derives from the egress intent;
+	// written, it is CROSS-CHECKED against that derivation by validation.tf
+	// and must agree. It never overrides.
+	outboundType?: "loadBalancer" | "userDefinedRouting"
 }
 
 bastion: {

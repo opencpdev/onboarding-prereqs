@@ -103,31 +103,21 @@ aks:
   addons:
     monitoring: false
     azureMonitorMetrics: false
-  # DERIVED — leave as loadBalancer. The root derives userDefinedRouting when the
-  # egress firewall will EXIST: it is being created, or it is retained AND the code
-  # can tell it is still standing (`local.egress_present`).
-  # CLOSED BY E-2, and the superseded wording is recorded because it was copied
-  # into every fixture: it read "nothing in input.yaml records what is DEPLOYED
-  # in Azure, so 'still standing' is INFERRED, and the inference is wrong for
-  # some retain spellings (measured: 22 of 240 configurations)". `input.yaml` now
-  # records it -- `lifecycle.deployed: true|false` -- so "still standing" is a
-  # LOOKUP, not an inference. RE-MEASURED after E-2 with the `deployed` axis added
-  # and WRONG redefined as "derived existence disagrees with the STATED fact":
-  # 720 enumerated, 720 EVALUATED, 0 ABORTED, 0 wrong.
-  #
-  # THE ABORT COUNT IS PART OF THE CLAIM, NOT DECORATION. This figure was first
-  # published as a bare "0 wrong" that was MEASURED ON NOTHING: `terraform
-  # console` cannot run in this tree (the backend is azurerm and uninitialised),
-  # every one of the 720 rows ABORTed, and the script reported 0 anyway. It now
-  # builds its own local-backend workspace, counts aborts, and exits non-zero if
-  # any row could not be evaluated.
-  # AND THE 0 IS FALSIFIABLE, which a bare 0 never is:
-  #   ENUM_MUTATE=egress_present python3 tests/enumerate_egress_spellings.py
-  # reverts the derivation to the pre-E-2 block-presence rule and reports 96.
-  # Re-derive both from the script, never from this comment.
-  # outboundType is still CREATE-TIME, so a wrong value would still propose
-  # REPLACING the cluster -- `task up` refuses without execution.confirmDestroy.
-  # Greenfield with no firewall is unaffected.
+  # OPTIONAL, AND CROSS-CHECKED (E-1). Omit it and the root derives the value:
+  # userDefinedRouting when the egress firewall will EXIST after this apply --
+  # it is being created, or it is retained AND you stated `egress.lifecycle.
+  # deployed: true` -- otherwise loadBalancer. Write it and it must AGREE with
+  # that derivation, or the plan is REJECTED. It is a cross-check, never an
+  # override: an authored value cannot force a different outbound type, it can
+  # only fail fast when what you believe and what this file implies disagree.
+  # Legal values are loadBalancer and userDefinedRouting; `cue vet` rejects the
+  # rest. outboundType is CREATE-TIME, so a wrong value proposes REPLACING the
+  # cluster -- which is the whole reason it is worth stating and checking.
+  # The enumerator behind this is tests/enumerate_egress_spellings.py; run it
+  # for the current figures rather than trusting a number written here. (A
+  # paragraph of measurements used to live in this comment. It went stale at
+  # E-1 inside the same commit that added the axis, which is what CLAUDE.md's
+  # STOPPING RULE 3 means by "a number in a comment must be GATED or GONE".)
   outboundType: loadBalancer
 
 bastion:

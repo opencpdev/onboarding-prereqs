@@ -186,7 +186,20 @@ aks:
   # outboundType is still CREATE-TIME, so a wrong value would still propose
   # REPLACING the cluster -- `task up` refuses without execution.confirmDestroy.
   # Greenfield with no firewall is unaffected.
-  outboundType: loadBalancer
+  # E-1 CORRECTED THIS FIXTURE. It authored `loadBalancer` while this config's
+  # egress firewall WILL exist, which is a contradiction: `egress` associates a
+  # 0.0.0.0/0 route table to the node subnets, so the cluster would be created
+  # with no working outbound path. It passed every gate for the life of this
+  # repo because `main.tf` wired the module from the derivation and the authored
+  # value was never read in this direction. Every fixture carrying this
+  # contradiction was corrected at E-1; bad-outboundtype.yaml keeps the mirror
+  # case on purpose, because rejecting it IS that fixture's point. (A count
+  # stood here, citing a sweep script that lives outside the repo and so could
+  # never be opened from this comment -- and the sweep was not a census: it
+  # copied only git-TRACKED files, so E-1's own new fixtures were absent from
+  # its workspace and scored UNREADABLE rather than measured. Round-1 finding 5;
+  # STOPPING RULE 3.)
+  outboundType: userDefinedRouting
 
 # ---- LEVEL: bastion (independent; any time after network) -------------------
 bastion:

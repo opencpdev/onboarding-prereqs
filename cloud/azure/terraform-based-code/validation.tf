@@ -576,18 +576,64 @@ resource "terraform_data" "validation" {
       error_message = "dnsResolver.inboundSubnet must not name the reserved outbound subnet — PRD §8.7 builds ONLY the inbound endpoint, and that subnet is reserved for an outbound endpoint that is out of scope. Azure would accept this silently (R-32, DL-9)."
     }
 
-    # ---- egress / outbound-type coherence -------------------------------------
-    # outboundType is DERIVED (local.outbound_type, B-02) — this only rejects
-    # an author contradicting that: writing userDefinedRouting by hand while
-    # there will be NO firewall to route through.
-    # READS `local.egress_present`, THE SAME PREDICATE locals.tf derives
-    # outbound_type from. It tested `lifecycle_resolved["egress"].create` for one
-    # round, which FALSELY REJECTED a retained-and-still-standing egress — the
-    # one case where UDR is the only correct value. Two places answering "does
-    # the firewall exist" must answer it identically; now they are one local.
+    # ---- egress / outbound-type coherence (E-1) -------------------------------
+    # THE SIX-CASE MATRIX, AS TWO REJECTIONS. `outbound_type` is derived from
+    # `local.egress_present`; an AUTHORED `aks.outboundType` is a CROSS-CHECK
+    # against that derivation, never an override. Agreement and silence both
+    # plan clean, so these two preconditions are the whole matrix:
+    #   firewall will exist  + userDefinedRouting -> accept (agreement)
+    #   firewall will exist  + loadBalancer       -> REJECT  (second block)
+    #   firewall will exist  + nothing authored   -> derive userDefinedRouting
+    #   no firewall          + loadBalancer       -> accept (agreement)
+    #   no firewall          + nothing authored   -> derive loadBalancer
+    #   no firewall          + userDefinedRouting -> REJECT  (first block)
+    # Both are gated on the cluster being CREATED: `outbound_type` is a
+    # create-time property of a cluster, so with no cluster there is nothing to
+    # get wrong, and rejecting anyway would break every config that turns aks
+    # off while leaving an egress stanza in place.
+    #
+    # BOTH READ `local.outbound_type_conflict` RATHER THAN RE-DERIVING THE
+    # COMPARISON, and that local reads `local.egress_present` -- the same
+    # predicate locals.tf derives `outbound_type` from. These arms tested
+    # `lifecycle_resolved["egress"].create` for one round, which FALSELY
+    # REJECTED a retained-and-still-standing egress, the one case where UDR is
+    # the only correct value. Then they read `egress_present` directly, which
+    # was equivalent but left the conflict local declared and unused -- `tflint`
+    # rejected that and `tests/test_validate.sh` failed on it. The complaint was
+    # right for a better reason than the one it gave: "does the authored value
+    # contradict the config" is ONE question, and this file's history is a list
+    # of what happens when one question is answered in two places. Each arm now
+    # adds only WHICH direction it is, and the enumerator scores the same local
+    # the plan acts on.
+    #
+    # (Two adjacent paragraphs stood here, the older one describing the
+    # `egress_present` form the newer one had just replaced. Round-1 finding 6.)
     precondition {
-      condition     = !local.lifecycle_resolved["aks"].create || local.egress_present || try(local.aks.outboundType, "loadBalancer") != "userDefinedRouting"
-      error_message = "aks.outboundType: userDefinedRouting requires the egress firewall to EXIST after this apply (DL-6) — either it is being created, or it is RETAINED and still standing (`egress.enabled: true` with `lifecycle: {create: false, delete: false}`). outboundType is derived, not authored; leave it as loadBalancer when there will be no firewall to route through."
+      condition     = !local.lifecycle_resolved["aks"].create || !local.outbound_type_conflict || local.outbound_type_authored != "userDefinedRouting"
+      error_message = "aks.outboundType: userDefinedRouting requires the egress firewall to EXIST after this apply (DL-6) — either it is being created, or it is RETAINED and still standing (`egress.enabled: true` with `lifecycle: {create: false, delete: false, deployed: true}`). There will be no firewall to route through, so either leave outboundType unset and let it derive, write loadBalancer, or state the firewall's existence with `egress.lifecycle.deployed: true`."
+    }
+
+    # THE OTHER HALF, ADDED AT E-1 -- AND IT IS THE DANGEROUS ONE. Before E-1
+    # this combination planned CLEAN: the authored value was never read in this
+    # direction, so `egress.enabled: true` plus `aks.outboundType: loadBalancer`
+    # built the firewall, associated a 0.0.0.0/0 route table to the node
+    # subnets, and created a cluster that does not route through it. Nothing
+    # failed, and `outbound_type` is create-time, so the cluster stayed broken
+    # until REPLACED. `tests/data/egress-enabled.yaml` carried exactly that
+    # contradiction as a PASSING fixture until this guard was written.
+    precondition {
+      condition     = !local.lifecycle_resolved["aks"].create || !local.outbound_type_conflict || local.outbound_type_authored != "loadBalancer"
+      error_message = "aks.outboundType: loadBalancer contradicts an egress firewall that WILL exist after this apply (DL-6, E-1) — `egress` associates a 0.0.0.0/0 route table to the node subnets, so a cluster created with loadBalancer has no working outbound path. Either let outboundType derive (omit it), write userDefinedRouting, or stop creating/retaining egress. outboundType is create-time: fixing it later REPLACES the cluster."
+    }
+
+    # THE ENUM. Azure names four outbound types; this stack maps two. An
+    # unknown value must fail HERE rather than at apply time, and `cue vet`
+    # rejects it too -- but the test suite feeds yaml straight to terraform and
+    # never runs cue, so the guard has to exist in both places. Same enum-guard
+    # precedent as backend.type and bastion.sku.
+    precondition {
+      condition     = local.outbound_type_authored == null || contains(["loadBalancer", "userDefinedRouting"], local.outbound_type_authored)
+      error_message = "aks.outboundType must be \"loadBalancer\" or \"userDefinedRouting\" — this stack maps those two (DL-6); Azure's managedNATGateway and userAssignedNATGateway are not implemented here. Omit the key to let it derive from the egress intent."
     }
 
     # =========================================================================
@@ -781,10 +827,39 @@ check "egress_retained_without_prior_deployment" {
     # said about it, outbound_type derived from a global default, and the
     # create-time-replacement warning suppressed. Only a statement ABOUT THIS
     # LEVEL can resolve this level's ambiguity.
+    # E-1 TRIED TO ADD A FOURTH ARM HERE AND IT WAS WRONG -- recorded because
+    # the mistake is instructive and three EXISTING runs caught it. The arm was
+    # `|| local.outbound_type_authored != null`, on the reasoning that this
+    # warning claims `outboundType` was "DERIVED from a guess", which reads
+    # false once the operator has written the value by hand.
+    #
+    # IT CONFUSES TWO DIFFERENT QUESTIONS. This warning is about a fact in
+    # AZURE -- is the retained firewall standing? -- and `aks.outboundType`
+    # answers a question about the CLUSTER: what outbound path should it be
+    # created with. Authoring the second does not settle the first. Worse, it
+    # would have been silenced by BOILERPLATE: most fixtures in this repo and
+    # both shipped inputs carry `outboundType: loadBalancer` inherited from the
+    # template rather than as a deliberate statement, so the arm would have
+    # muted a safety advisory on configs whose author never considered the
+    # question. (A figure stood here and was wrong by about fivefold -- an
+    # estimate, never derived, exactly what STOPPING RULE 3 forbids. Derive it
+    # if you need it: grep -lE '^  outboundType: loadBalancer' tests/data/*.yaml)
+    # And the message stays TRUE regardless: an authored value is a CROSS-CHECK
+    # that never steers the wired value, so what reaches the cluster is still
+    # the derivation -- still the guess.
+    #
+    # Only a LEVEL-tier `deployed` statement resolves a level's ambiguity, which
+    # is what E-2's round-1 finding 5 established when it re-scoped this same
+    # condition away from the `defaults` tier. The arm reopened that hole by a
+    # different route. Caught by run "a_NULL_valued_deployed_falls_through_
+    # rather_than_being_read_as_authored" (tests/deployed.tftest.hcl), run
+    # "null_valued_lifecycle_keys_fall_through_instead_of_being_read_as_authored"
+    # (tests/lifecycle.tftest.hcl) and run "a_null_bodied_lifecycle_block_still_
+    # counts_as_explicit" (tests/retained.tftest.hcl).
     condition = (!local.lifecycle_resolved["aks"].create
       || !contains(local.retained_levels_explicit, "egress")
     || local.lifecycle_resolved["egress"].deployed_source == "level")
-    error_message = "egress resolves to RETAIN while the cluster is being created, so aks.outboundType is DERIVED from a guess: config cannot tell a still-standing firewall from one that never existed. CONFIRM in the portal whether the firewall and route table are deployed. outboundType is create-time — a wrong value proposes REPLACING the cluster (`task up` will refuse without execution.confirmDestroy). Tracked as E-1/E-2."
+    error_message = "egress resolves to RETAIN while the cluster is being created, so aks.outboundType is DERIVED from a guess: config cannot tell a still-standing firewall from one that never existed. CONFIRM in the portal whether the firewall and route table are deployed. outboundType is create-time — a wrong value proposes REPLACING the cluster (`task up` will refuse without execution.confirmDestroy). You can remove this ambiguity two ways, both shipped: state the fact with `egress.lifecycle.deployed: true|false`, or state the outcome with `aks.outboundType`, which is cross-checked against it."
   }
 }
 
@@ -821,7 +896,11 @@ check "retained_resources_unmanaged" {
     # SCOPED TO *EXPLICIT* RETAINS -- see `local.retained_levels_explicit` in
     # lifecycle.tf for the measured reason. Firing on every retain was tried on
     # the sibling check above -- `check "egress_retained_without_prior_deployment"`,
-    # declared at validation.tf:704, i.e. EARLIER IN THIS FILE -- and broke 10
+    # declared EARLIER IN THIS FILE (search its name; the line number that
+    # used to be cited here shifted twice during E-1 alone, once when the
+    # new preconditions were inserted above it and again when the comment
+    # explaining them grew -- a file:line cite into the SAME file is only
+    # as stable as every edit above it) -- and broke 10
     # suites: plain `enabled: false`
     # resolves to retain, so an all-retains advisory fires on nearly every
     # ordinary config and is ignored exactly as fast as one that never fires.

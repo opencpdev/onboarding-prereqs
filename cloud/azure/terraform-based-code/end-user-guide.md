@@ -685,20 +685,23 @@ DL-16 gives each level three intents. Two are automatic; **one is not**.
 
 > **KNOWN LIMITATION for `egress` only — read this before retaining a firewall.**
 > For every other level the two spellings above mean the same thing. For
-> `egress` they currently do **not**, because the cluster's `outboundType` is
-> derived from whether a firewall exists — and **nothing in `input.yaml` records
-> what is actually deployed in Azure**. Today the code infers it, and the
-> inference is wrong for some spellings: measured over 240 configurations, 22
-> derive `loadBalancer` for a firewall that is still standing. `outboundType` is
-> **create-time**, so the next plan proposes **replacing the cluster**.
+> `egress` they used to differ, and the reason is worth knowing before you
+> retain a firewall. The cluster's `outboundType` is derived from whether a
+> firewall exists, and **`input.yaml` used to record only what you WANTED**, so
+> the code had to infer existence from the spelling of your intent. That
+> inference was wrong for some spellings — it would derive `loadBalancer` for a
+> firewall that was still standing. `outboundType` is **create-time**, so the
+> next plan proposes **replacing the cluster**.
 > `task up` refuses to apply that without `execution.confirmDestroy: true`, so
 > you get blocked rather than damaged — but you get blocked.
-> **It gets the OTHER direction wrong too, and more loudly.** If you write
-> `lifecycle: {create: false, delete: false}` for an egress you never deployed,
-> the code reads that as "it is standing" and derives `userDefinedRouting` — a
-> cluster told to route through a firewall and a route table that do not exist.
-> Azure rejects that at apply, so it fails immediately and destroys nothing; the
-> advisory also fires. Noisy, not dangerous — the opposite of the case above.
+> **It USED TO get the other direction wrong too, and more loudly.** Writing
+> `lifecycle: {create: false, delete: false}` for an egress you never deployed
+> was read as "it is standing" and derived `userDefinedRouting` — a cluster told
+> to route through a firewall and a route table that do not exist. Azure
+> rejected that at apply, so it failed immediately and destroyed nothing. Noisy,
+> not dangerous — the opposite of the case above. Since E-2 neither direction is
+> guessed: `deployed` defaults to **false**, so an unstated retain derives
+> `loadBalancer` rather than asserting a firewall exists on your behalf.
 > **FIXED BY E-2 — SAY IT INSTEAD OF SPELLING IT.** Both directions above came
 > from the same root cause: the code had to guess whether a retained firewall
 > was still standing, because `input.yaml` recorded only what you WANT. It now
@@ -713,13 +716,30 @@ DL-16 gives each level three intents. Two are automatic; **one is not**.
 > false` (or leaving the key out) gives `loadBalancer`. Plain `enabled: false`
 > still means "I never wanted a firewall" and is still correct on its own —
 > you only need `deployed` when you are RETAINING something that exists.
-> Re-measured after E-2 with the fact as the oracle: **720 enumerated, 720
-> evaluated, 0 aborted, 0 wrong** — and reverting the derivation to the old
-> block-presence rule reports **96**, which is what makes the 0 mean something.
-> Run them yourself rather than trusting this page:
-> `python3 tests/enumerate_egress_spellings.py` and
-> `ENUM_MUTATE=egress_present python3 tests/enumerate_egress_spellings.py`.
+> Measure it rather than trusting this page — the figures that used to be
+> printed here went stale inside the commit that changed the axes, twice:
+> `python3 tests/enumerate_egress_spellings.py` reports the current count, and
+> `ENUM_MUTATE=egress_present python3 tests/enumerate_egress_spellings.py`
+> reverts the derivation so you can see the clean run's zero mean something.
 > Greenfield users with no firewall are unaffected.
+>
+> **AND SINCE E-1 YOU CAN SAY IT TWICE, ON PURPOSE.** `aks.outboundType` is an
+> optional key. Leave it out and the value derives as described above. Write it
+> and it must **agree** with that derivation, or the plan is rejected with the
+> reason. It is a cross-check, not an override — you cannot force a cluster onto
+> `loadBalancer` while a firewall and its 0.0.0.0/0 route table stand, because
+> that cluster would have no working outbound path. What the key buys you is a
+> **plan-time failure instead of a silent wrong value**, on the one attribute
+> whose correction replaces the cluster:
+>
+> ```yaml
+> aks:
+>   outboundType: userDefinedRouting   # must match what egress implies
+> ```
+>
+> Use it as a belt-and-braces assertion whenever you retain an egress: if your
+> `deployed:` statement and your `outboundType:` statement disagree, you find
+> out before anything is built rather than after.
 
 **Retain is NOT automatic, and getting the order wrong destroys what you meant
 to keep.** Setting `enabled: false` gives the module `count = 0`, and `count = 0`
@@ -783,11 +803,18 @@ them yet:
 
 | Feature | Status | Tracker |
 | --- | --- | --- |
-| An **authored** `aks.outboundType` | not yet implemented — it is DERIVED from whether egress is present, which is why the egress toggle below is a known limitation | E-1 |
 
-**Four features have come OFF this list and the rows were deleted rather than
-reworded.** `lifecycle.deployed` shipped at E-2 — §8a and the egress note above
-are the procedure — which is the FOURTH time a row here outlived the feature it
+**The table above is EMPTY, and that is a statement rather than an oversight.**
+Every row this guide has ever carried here described a feature that then
+shipped, and the row outlived it each time. The last one claimed an **authored**
+`aks.outboundType` was "not yet implemented". What shipped at E-1 is not quite
+what that row described: the key is authorable and **cross-checked**, not an
+override — the egress note above is the procedure.
+
+**Five features have come OFF this list and the rows were deleted rather than
+reworded.** `aks.outboundType` shipped at E-1 (the egress note above), and
+`lifecycle.deployed` shipped at E-2 — §8a and that same note are the
+procedure — which was the FOURTH time a row here outlived the feature it
 described. Retain shipped at O-03 (§9 is the procedure). The per-item
 `y`/`n`/`a`/`q` prompts shipped at O-05 — §6 is the procedure — and that row
 stayed here, false, through the whole of O-05; it was caught at O-06 by looking

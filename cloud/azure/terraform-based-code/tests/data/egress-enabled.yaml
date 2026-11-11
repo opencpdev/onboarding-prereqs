@@ -166,7 +166,13 @@ aks:
   # outboundType is still CREATE-TIME, so a wrong value would still propose
   # REPLACING the cluster -- `task up` refuses without execution.confirmDestroy.
   # Greenfield with no firewall is unaffected.
-  outboundType: loadBalancer
+  # E-1 CORRECTED THIS FIXTURE. It read `loadBalancer` while `egress.enabled:
+  # true` builds the firewall AND the 0.0.0.0/0 route table -- a cluster that
+  # cannot reach the internet. It passed every gate for the whole life of this
+  # repo because the authored value was parsed and then ignored. The same
+  # contradiction now lives in bad-outbound-lb-with-firewall.yaml, where it
+  # is asserted to FAIL.
+  outboundType: userDefinedRouting
 
 # ---- LEVEL: bastion (independent; any time after network) -------------------
 bastion:
