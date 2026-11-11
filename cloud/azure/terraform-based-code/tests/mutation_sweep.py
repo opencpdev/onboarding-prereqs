@@ -257,9 +257,12 @@ COVERED_ELSEWHERE = {
         "(wiring.subnet_prefixes/subnet_delegations + the subnet SET check)",
     ("identity", "role_assignments"):
         "root_dispatch.all_levels_enabled_produces_real_outputs "
-        "(wiring.role_assignment_roles[\"0\"], wiring.role_assignment_scopes[\"0\"], "
-        "wiring.role_assignment_principal_ids[\"0\"] — spelled out in full: the shorthand "
-        "scopes/principal_ids names different, real outputs on module.access)",
+        "(wiring.role_assignment_roles / role_assignment_scopes / "
+        "role_assignment_principal_ids, each keyed "
+        "\"Network Contributor|controlPlaneUami|vnet\" — CONTENT-keyed since O-01 "
+        "re-keyed modules/identity off the list index; spelled out in full because "
+        "the shorthand scopes/principal_ids names different, real outputs on "
+        "module.access)",
     ("egress", "associate_subnet_ids"):
         "root_egress_dispatch.egress_enabled_wiring_resolves_to_real_network_subnet_ids "
         "(associated_subnet_ids[nodepool1] and [nodepool2] each == their OWN "

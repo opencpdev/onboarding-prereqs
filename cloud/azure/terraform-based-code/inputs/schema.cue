@@ -22,6 +22,22 @@
 
 package inputs
 
+// ITEM SCOPE GETS ITS OWN, NARROWER FRAGMENT (O-01 round-1 finding 3).
+// DL-16 says the fragment is "reused at any scope"; as built, item scope admits
+// `create`/`delete` and rejects `deployed`, which is a LEVEL-scope FACT that
+// nothing reads at item scope. Granting the full fragment and then rejecting it
+// at plan time would ship a key `cue vet` accepts and the plan refuses -- the
+// inverse of the E-1 defect (a key accepted and silently ignored) and just as
+// dishonest. Rejecting it HERE means the operator hears about it at `task lint`
+// instead of at plan.
+// The retain/conflict limit stays a PRECONDITION rather than a schema rule,
+// because it is a constraint on VALUES (`create:false` with `delete` unstated),
+// which is where level scope expresses conflict too.
+#ItemLifecycle: {
+	create?: bool
+	delete?: bool
+}
+
 #Lifecycle: {
 	create?: bool
 	delete?: bool
@@ -35,17 +51,41 @@ package inputs
 	name:          string
 	addressPrefix: string
 	delegation?:   string
+
+	// R-39 / O-01: DL-16 says the lifecycle fragment is "reused at any scope",
+	// and until now it was granted to the 7 LEVELS and to no item type. Item
+	// scope admits `present` and `decommission` only -- `retain` and `conflict`
+	// are rejected by a precondition, because every retain surface (task retain,
+	// the report section, the plan-time advisory) is LEVEL-addressed and an item
+	// resolving to retain would be a silent destroy.
+	lifecycle?: #ItemLifecycle
 }
 
 #RoleAssignment: {
 	role:     string
 	assignee: string
 	scope:    string
+
+	// R-39 / O-01: DL-16 says the lifecycle fragment is "reused at any scope",
+	// and until now it was granted to the 7 LEVELS and to no item type. Item
+	// scope admits `present` and `decommission` only -- `retain` and `conflict`
+	// are rejected by a precondition, because every retain surface (task retain,
+	// the report section, the plan-time advisory) is LEVEL-addressed and an item
+	// resolving to retain would be a silent destroy.
+	lifecycle?: #ItemLifecycle
 }
 
 #AksRbacRoleAssignment: {
 	role:          string
 	groupObjectId: string
+
+	// R-39 / O-01: DL-16 says the lifecycle fragment is "reused at any scope",
+	// and until now it was granted to the 7 LEVELS and to no item type. Item
+	// scope admits `present` and `decommission` only -- `retain` and `conflict`
+	// are rejected by a precondition, because every retain surface (task retain,
+	// the report section, the plan-time advisory) is LEVEL-addressed and an item
+	// resolving to retain would be a silent destroy.
+	lifecycle?: #ItemLifecycle
 }
 
 #ConditionalAccess: {

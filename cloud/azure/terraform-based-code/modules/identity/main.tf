@@ -41,7 +41,24 @@ locals {
 }
 
 resource "azurerm_role_assignment" "this" {
-  for_each = { for idx, ra in var.role_assignments : tostring(idx) => ra }
+  # CONTENT-KEYED, NOT INDEX-KEYED (O-01/R-39). This read
+  # `{ for idx, ra in var.role_assignments : tostring(idx) => ra }`, which keys
+  # each assignment by its POSITION in `input.yaml`. Two consequences, the
+  # second of which blocked per-item lifecycle outright:
+  #   - reordering the list renumbers every key, so Terraform destroys and
+  #     recreates live role assignments nobody edited;
+  #   - removing one entry -- which is exactly what `lifecycle.create: false`
+  #     now does -- shifts every later entry down one key, so skipping one
+  #     assignment would have destroyed and recreated the survivors.
+  # `modules/access` was deliberately content-keyed at K-02 for the first
+  # reason ("reordering input.yaml cannot destroy/recreate live cluster-admin
+  # bindings"); this module carried no rationale for differing. The key format
+  # matches `local._lifecycle_item_lists` in lifecycle.tf so the root and the
+  # module agree on an item's identity.
+  # MIGRATION COST IS ZERO RIGHT NOW and that is why it is done here: nothing
+  # has ever been applied to a real subscription -- every MV row is still open
+  # -- so there is no state holding the old keys.
+  for_each = { for ra in var.role_assignments : "${ra.role}|${ra.assignee}|${ra.scope}" => ra }
 
   scope                            = each.value.scope == "vnet" ? var.vnet_id : each.value.scope
   role_definition_name             = each.value.role

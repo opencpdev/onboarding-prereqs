@@ -62,6 +62,11 @@ network:
     addressPrefixes:                 # /24 was full -> second /24 added (Decision DL-3)
       - 10.68.18.0/24
       - 10.68.19.0/24
+  # PER-ITEM LIFECYCLE (O-01): any entry below may carry
+  #   lifecycle: { create: false, delete: true }
+  # to be left out while the rest of the level is built. `create: false` ALONE
+  # is RETAIN, which is level-scope only and is rejected here -- see
+  # end-user-guide.md section 9c.
   subnets:
     - name: AzureFirewallSubnet      # reserved name
       addressPrefix: 10.68.18.0/26

@@ -50,7 +50,12 @@ module "network" {
   # recorded in mutation_sweep.COVERED_ELSEWHERE so the sweep prints the citation
   # instead of leaving this arg silently uncounted.
   subnets = [
-    for s in try(local.network.subnets, []) : {
+    # O-01/R-39: the ITEM-RESOLVED set, not the raw list. `local.items_kept`
+    # applies `item -> level -> defaults` and drops anything resolving to
+    # `create: false`; null-normalisation of the raw key lives there too, so
+    # there is ONE definition of "is this item built" shared with the
+    # preconditions that must agree with it.
+    for s in local.items_kept["network.subnets"] : {
       name           = s.name
       address_prefix = s.addressPrefix
       delegation     = try(s.delegation, null)
@@ -79,7 +84,8 @@ module "identity" {
   # mutation_sweep.COVERED_ELSEWHERE. This is the DL-4/R-5 UAMI surface — the
   # scope must be the VNet and the principal the CONTROL-PLANE UAMI, not kubelet.
   role_assignments = [
-    for ra in try(local.identity.roleAssignments, []) : {
+    # O-01/R-39: item-resolved, see the `subnets` note above.
+    for ra in local.items_kept["identity.roleAssignments"] : {
       role     = try(ra.role, null)
       assignee = try(ra.assignee, null)
       scope    = try(ra.scope, null)
@@ -233,7 +239,11 @@ module "access" {
     # that is load-bearing on a normal plan is validation.tf's, covered by
     # bad_access_null_rbac_fails. Same shape as J-03's shadowed
     # `try(local.bastion.sku, "Standard")` fallback.
-    for ra in(try(local.access.aksRbacRoleAssignments, null) != null ? local.access.aksRbacRoleAssignments : []) : {
+    # O-01/R-39: item-resolved. The null-normalisation reasoned about above now
+    # lives in `local._lifecycle_item_lists`, which feeds this list -- the same
+    # two cases (destroy plans, module reuse) are still covered, in one place
+    # rather than one copy per consumer.
+    for ra in local.items_kept["access.aksRbacRoleAssignments"] : {
       role            = ra.role
       group_object_id = ra.groupObjectId
     }

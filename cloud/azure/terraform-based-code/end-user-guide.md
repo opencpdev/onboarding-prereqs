@@ -800,6 +800,49 @@ correct".
 > automatic behaviour, which is why the old framing "Retain-on-disable" was
 > itself misleading and has been dropped.
 
+### 9c. Skipping ONE item instead of a whole level
+
+Everything in §9 switches a **level** on or off. Since **O-01** you can also do
+it to a single **item** inside a level — one subnet, one role assignment, one
+RBAC binding — with the same `lifecycle` key:
+
+```yaml
+network:
+  enabled: true
+  subnets:
+    - name: opencp-dev-snet-management
+      addressPrefix: 10.68.19.16/28
+      lifecycle: { create: false, delete: true }   # build the VNet, skip THIS subnet
+    - name: opencp-dev-aks-nodepool1               # untouched
+      addressPrefix: 10.68.18.128/26
+```
+
+It works on the three lists that have items: `network.subnets`,
+`identity.roleAssignments` and `access.aksRbacRoleAssignments`.
+
+**An item statement beats the level's**, which beats `defaults` — so a level
+that is being created can still have individual items left out.
+
+**Three things will be REJECTED at `task plan`, on purpose:**
+
+- **`create: false` on its own.** That spelling means *retain* ("it exists,
+  stop managing it"), and retain is a **level-scope** feature: `task retain`,
+  the `RETAINED RESOURCES` report section and the plan-time advisory all work
+  on levels, not on items. Allowing it per item would mean a destroy with
+  nothing warning you. Write `{ create: false, delete: true }` — "this must not
+  exist" — which is the spelling above. If an item was already built, that
+  **does** destroy it, exactly as deleting the entry from `input.yaml` would.
+- **`deployed` on an item.** It is a level-scope *fact* (see §9b) and nothing
+  reads it per item. `cue vet` rejects it at `task lint`, before a plan.
+- **Two identical items in one list.** An item is identified by its content —
+  a subnet by `name`, a role assignment by role+assignee+scope, an RBAC binding
+  by role+groupObjectId — so two identical entries are one item written twice.
+
+**The guards see it.** A subnet you skip is genuinely gone as far as the rest
+of the config is concerned: if `aks.nodeSubnet` names it, or a level needs
+`AzureBastionSubnet` or `AzureFirewallSubnet`, or you skip every subnet, the
+plan is **rejected** rather than built against something that will not exist.
+
 ## Not yet implemented
 
 These are part of the project's design but are **not built**. Do not plan around

@@ -380,9 +380,9 @@ run "all_levels_enabled_produces_real_outputs" {
       module.identity[0].wiring.location == "westus2" &&
       module.identity[0].wiring.control_plane_uami_name == "opencp-dev-aks-cp-uami" &&
       module.identity[0].wiring.kubelet_uami_name == "opencp-dev-aks-kubelet-uami" &&
-      module.identity[0].wiring.role_assignment_roles["0"] == "Network Contributor" &&
-      module.identity[0].wiring.role_assignment_scopes["0"] == module.network[0].vnet_id &&
-      module.identity[0].wiring.role_assignment_principal_ids["0"] == module.identity[0].cp_uami_principal_id
+      module.identity[0].wiring.role_assignment_roles["Network Contributor|controlPlaneUami|vnet"] == "Network Contributor" &&
+      module.identity[0].wiring.role_assignment_scopes["Network Contributor|controlPlaneUami|vnet"] == module.network[0].vnet_id &&
+      module.identity[0].wiring.role_assignment_principal_ids["Network Contributor|controlPlaneUami|vnet"] == module.identity[0].cp_uami_principal_id
     )
     error_message = "identity module wiring (rg/location/both UAMI names/role-assignment scope, role and principal) must come from the configured values in main.tf"
   }

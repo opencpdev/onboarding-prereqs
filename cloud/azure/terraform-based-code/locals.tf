@@ -177,18 +177,40 @@ locals {
   outbound_type_conflict = (local.outbound_type_authored != null
   && local.outbound_type_authored != local.outbound_type_derived)
 
-  # subnet name -> CIDR, keyed off network.subnets[]. Feeds the CIDR-overlap
-  # validation (B-04) and any module that needs a subnet's prefix by name
-  # ahead of the network module's own id outputs.
-  subnet_cidrs = { for s in local.network.subnets : s.name => s.addressPrefix }
+  # subnet name -> CIDR, keyed off the subnets that are actually BUILT. Feeds
+  # the CIDR-overlap validation (B-04) and any module that needs a subnet's
+  # prefix by name ahead of the network module's own id outputs.
+  #
+  # ITEM-RESOLVED SINCE O-01's ROUND-1 FINDING 1, and the bug it fixes was
+  # MEASURED, not hypothesised: this read `local.network.subnets` raw, so the
+  # guards built on it -- `aks.nodeSubnet` exists, `aks.apiServerSubnet`
+  # exists, `dnsResolver.inboundSubnet` exists -- could not see an item-scope
+  # `lifecycle.create: false`. A config lifecycling away the subnet named by
+  # `aks.nodeSubnet` PLANNED CLEANLY with `node_subnet_id = null`. A guard that
+  # reads the authored list while the modules read the resolved one is not a
+  # guard; it is a second opinion nobody asked for.
+  subnet_cidrs = { for s in local.items_kept["network.subnets"] : s.name => s.addressPrefix }
 
   # R-32: subnet name -> delegation (null when the subnet has none). Same shape
-  # and same guarantees as subnet_cidrs above — `network.subnets` is required by
-  # inputs/schema.cue, so neither needs a `try()` around the comprehension.
+  # and same guarantees as subnet_cidrs above, INCLUDING the item resolution --
+  # the DL-9 delegation guard is about the subnet the resolver will actually
+  # attach to, so a subnet that is not built cannot satisfy it.
   # Feeds the DL-9 delegation precondition in validation.tf: Azure requires the
   # DNS-resolver inbound endpoint's subnet to be delegated to
   # Microsoft.Network/dnsResolvers, which nothing validated before R-32.
-  subnet_delegations = { for s in local.network.subnets : s.name => try(s.delegation, null) }
+  #
+  # ITEM-RESOLVED FOR CONSISTENCY, AND THE MUTATION SURVIVES -- recorded as an
+  # EQUIVALENT MUTANT rather than as coverage, which is R-30's answer two.
+  # Reverting this one line to the raw list leaves the whole suite green, and
+  # the reason is MASKING, not a missing fixture: a subnet that is lifecycled
+  # away is already absent from `local.subnet_cidrs`, so the EXISTENCE guard
+  # for `dnsResolver.inboundSubnet` rejects the config before the DELEGATION
+  # guard can be the deciding clause. There is no config in which this line is
+  # the only thing standing between the operator and a wrong plan. It is kept
+  # resolved anyway so the two sibling maps cannot drift apart, which is the
+  # defect that produced finding 1 in the first place -- but it is NOT claimed
+  # to be tested.
+  subnet_delegations = { for s in local.items_kept["network.subnets"] : s.name => try(s.delegation, null) }
 }
 
 # ---- CIDR arithmetic helpers (B-04) -----------------------------------------
@@ -210,6 +232,10 @@ locals {
     }
   ]
 
+  # READS THE AUTHORED LIST ON PURPOSE (O-01 round-1 finding 1). Two authored
+  # subnets whose CIDRs overlap are a config error whether or not one of them is
+  # currently switched off at item scope; using the resolved set would defer the
+  # clash to whenever the second one is re-enabled. Stricter, never looser.
   cidr_subnet_ranges = [
     for s in try(local.network.subnets, []) : {
       name  = s.name

@@ -299,7 +299,9 @@ run "bad_ca_enabled_without_targetappid_fails" {
 #      input whose grant IS correct, so a precondition that refused too much
 #      would turn the suite red rather than green.
 #   2. SPECIFICALLY for the scope clause — `roleassignment_literal_vnet_scope_is_accepted`
-#      below. `modules/identity/main.tf:46` passes any non-"vnet" scope through
+#      below. `modules/identity/main.tf`'s `azurerm_role_assignment.this` sets
+#      `scope = each.value.scope == "vnet" ? var.vnet_id : each.value.scope`,
+#      which passes any non-"vnet" scope through
 #      as a literal resource id, so a grant written with the VNet's own id is a
 #      correct R-5 grant, and the first version of the clause refused it.
 #      Without that run, widening the clause would have been a claim with no

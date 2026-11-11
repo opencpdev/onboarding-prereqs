@@ -79,9 +79,16 @@ run "network_contributor_role_assignment_on_vnet" {
   # R-01 (Epic-A-I-fixes, fixes G-03): the original implementation hardcoded
   # this single assignment and never read identity.roleAssignments[] at all,
   # and never set principal_type/skip_service_principal_aad_check. Updated to
-  # drive the assignment from var.role_assignments (now a for_each keyed by
-  # list index, so the resource address is azurerm_role_assignment.this["0"])
-  # and assert the two new attributes.
+  # drive the assignment from var.role_assignments and assert the two new
+  # attributes.
+  #
+  # KEYED BY CONTENT (O-01/R-39), so the address is
+  # azurerm_role_assignment.this["<role>|<assignee>|<scope>"]. This said "keyed
+  # by list index" and was true until per-item lifecycle needed to REMOVE
+  # entries: an index key renumbers every survivor on a removal, so skipping
+  # one assignment would destroy and recreate the others. modules/access was
+  # content-keyed at K-02 for the same hazard; this module carried no
+  # rationale for differing.
   command = apply
 
   module {
@@ -100,27 +107,32 @@ run "network_contributor_role_assignment_on_vnet" {
   }
 
   assert {
-    condition     = azurerm_role_assignment.this["0"].scope == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet"
+    # O-01/R-39: CONTENT KEY, not the index `"0"` this asserted until the
+    # module was re-keyed. Index keys renumber the survivors whenever an entry
+    # is removed -- which is exactly what an item-scope `lifecycle.create:
+    # false` does -- so filtering was not safely possible on them. The address
+    # changing is the POINT of that fix, not a casualty of it.
+    condition     = azurerm_role_assignment.this["Network Contributor|controlPlaneUami|vnet"].scope == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/opencp-dev-control-plane-opencp/providers/Microsoft.Network/virtualNetworks/opencp-dev-vnet"
     error_message = "role assignment scope must equal var.vnet_id when scope keyword is 'vnet' (DL-4)"
   }
 
   assert {
-    condition     = azurerm_role_assignment.this["0"].role_definition_name == "Network Contributor"
+    condition     = azurerm_role_assignment.this["Network Contributor|controlPlaneUami|vnet"].role_definition_name == "Network Contributor"
     error_message = "role assignment must grant the role named in var.role_assignments"
   }
 
   assert {
-    condition     = azurerm_role_assignment.this["0"].principal_id == azurerm_user_assigned_identity.control_plane.principal_id
+    condition     = azurerm_role_assignment.this["Network Contributor|controlPlaneUami|vnet"].principal_id == azurerm_user_assigned_identity.control_plane.principal_id
     error_message = "role assignment principal must resolve 'controlPlaneUami' to the control-plane UAMI"
   }
 
   assert {
-    condition     = azurerm_role_assignment.this["0"].principal_type == "ServicePrincipal"
+    condition     = azurerm_role_assignment.this["Network Contributor|controlPlaneUami|vnet"].principal_type == "ServicePrincipal"
     error_message = "role assignment must set principal_type=ServicePrincipal (PRD §8.2)"
   }
 
   assert {
-    condition     = azurerm_role_assignment.this["0"].skip_service_principal_aad_check == true
+    condition     = azurerm_role_assignment.this["Network Contributor|controlPlaneUami|vnet"].skip_service_principal_aad_check == true
     error_message = "role assignment must set skip_service_principal_aad_check=true (R-5: UAMI principal_id assigned in the same apply that creates it hits AAD replication lag otherwise)"
   }
 }
@@ -158,12 +170,12 @@ run "role_assignments_reads_full_list_not_hardcoded" {
   }
 
   assert {
-    condition     = azurerm_role_assignment.this["0"].role_definition_name == "Network Contributor" && azurerm_role_assignment.this["0"].principal_id == azurerm_user_assigned_identity.control_plane.principal_id
+    condition     = azurerm_role_assignment.this["Network Contributor|controlPlaneUami|vnet"].role_definition_name == "Network Contributor" && azurerm_role_assignment.this["Network Contributor|controlPlaneUami|vnet"].principal_id == azurerm_user_assigned_identity.control_plane.principal_id
     error_message = "first entry must grant Network Contributor to the control-plane UAMI"
   }
 
   assert {
-    condition     = azurerm_role_assignment.this["1"].role_definition_name == "Reader" && azurerm_role_assignment.this["1"].principal_id == azurerm_user_assigned_identity.kubelet.principal_id
+    condition     = azurerm_role_assignment.this["Reader|kubeletUami|vnet"].role_definition_name == "Reader" && azurerm_role_assignment.this["Reader|kubeletUami|vnet"].principal_id == azurerm_user_assigned_identity.kubelet.principal_id
     error_message = "second entry must grant Reader to the kubelet UAMI — proves assignee resolution isn't hardcoded to controlPlaneUami"
   }
 }

@@ -42,6 +42,11 @@ locals {
 
   # Subnets: a name must EITHER be a reserved Azure name (pass through
   # verbatim) OR carry the prefix.
+  # READS THE AUTHORED LIST ON PURPOSE (O-01 round-1 finding 1 swept every raw
+  # read; this one is kept). A badly-named subnet is badly named whether or not
+  # an item-scope `lifecycle.create: false` currently switches it off, and
+  # reading `local.items_kept` here would let that key SILENCE a naming
+  # violation. Stricter than the resolved set, never looser.
   naming_unprefixed_subnets = [
     for s in try(local.network.subnets, []) : s.name
     if !contains(local.naming_reserved, s.name) && local.naming_prefix != "" && !startswith(s.name, "${local.naming_prefix}-")

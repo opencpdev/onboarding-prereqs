@@ -348,4 +348,226 @@ locals {
       )
     }
   }
+
+  # ---- O-01 / R-39: THE ITEM TIER (`item -> level -> defaults`) -------------
+  #
+  # O-01's Acceptance says lifecycle resolves "per scope (ITEM -> level ->
+  # defaults)" and PRD DL-16 says the fragment is "reused at any scope, so
+  # future resources inherit it for free". Until now it was granted to the 7
+  # LEVELS and to no item type, which is the SOLE reason O-01 read `Partial`.
+  #
+  # KEYED, NOT POSITIONAL, AND THAT IS THE WHOLE SAFETY ARGUMENT. Each list is
+  # turned into a map under a CONTENT key before anything is resolved or
+  # filtered. A positional key renumbers the survivors the moment one item is
+  # removed, so Terraform destroys and recreates resources nobody touched --
+  # `modules/access` was deliberately content-keyed at K-02 for exactly that
+  # reason, and `modules/identity` was INDEX-keyed with no rationale recorded.
+  # Filtering an index-keyed list is not safely possible, so identity is
+  # re-keyed to match this map. MEASURED, not assumed: the old form read
+  # `for_each = { for idx, ra in var.role_assignments : tostring(idx) => ra }`.
+  #
+  # THREE LISTS. `access.aksRbacRoleAssignments` is the third and is named
+  # neither in O-01's status row nor in R-39's; omitting it would have
+  # reproduced the partial delivery both rows exist to close.
+  # THE `[*]` IS THE NULL GUARD, NOT DECORATION. `try(x, [])` traps ERRORS only,
+  # so a schema-shaped-but-null key (`subnets:` with no value) passes through as
+  # null and `for s in null` raises "Iteration over null value" -- the hazard
+  # main.tf's `aksRbacRoleAssignments` comment reasoned about. The obvious
+  # `cond ? list : []` form does NOT work here: HCL unifies the two branches and
+  # rejects "tuple with 10 elements" against "tuple with 0 elements"
+  # ("Inconsistent conditional result types", measured, not guessed). A splat on
+  # a null yields an empty tuple and is a no-op on a list, which is exactly the
+  # normalisation wanted, with no second branch to unify against.
+  _lifecycle_item_raw = {
+    "network.subnets" = {
+      level = "network"
+      list  = try(local.network.subnets[*], [])
+      keys  = [for s in try(local.network.subnets[*], []) : try(s.name, "")]
+    }
+    "identity.roleAssignments" = {
+      level = "identity"
+      list  = try(local.identity.roleAssignments[*], [])
+      keys = [for ra in try(local.identity.roleAssignments[*], []) :
+      "${try(ra.role, "")}|${try(ra.assignee, "")}|${try(ra.scope, "")}"]
+    }
+    "access.aksRbacRoleAssignments" = {
+      level = "access"
+      list  = try(local.access.aksRbacRoleAssignments[*], [])
+      keys = [for ra in try(local.access.aksRbacRoleAssignments[*], []) :
+      "${try(ra.role, "")}|${try(ra.groupObjectId, "")}"]
+    }
+  }
+
+  # BUILT OVER `distinct(keys)` SO IT CANNOT COLLIDE, and that is a
+  # measurement, not a style choice. The obvious `{ for s in list : s.name => s }`
+  # raises HCL's own `Duplicate object key` against a line of THIS file the
+  # moment two items are identical -- no config file, no key, no remedy -- and
+  # MEASURED, that error wins the race against the precondition written to
+  # explain it: the map is built while the precondition is still waiting on it.
+  # First-wins dedupe lets the map build, so
+  # `validation.tf`'s duplicate-item precondition is what the operator actually
+  # hears. The collapse is never load-bearing: a config that reaches it is
+  # rejected before any resource is planned.
+  _lifecycle_item_lists = {
+    for lname, spec in local._lifecycle_item_raw : lname => {
+      level = spec.level
+      items = { for k in distinct(spec.keys) : k => spec.list[index(spec.keys, k)] }
+    }
+  }
+
+  item_duplicate_keys = {
+    for lname, spec in local._lifecycle_item_raw : lname => sort(distinct([
+      for k in spec.keys : k if length([for j in spec.keys : j if j == k]) > 1
+    ]))
+  }
+
+  # THE FALLBACK IS THE LEVEL'S *RESOLVED* VALUE, NOT THE LEVEL'S RAW KEY.
+  # That is what makes this a three-tier chain with two lines: the level has
+  # already folded `lifecycle.create` -> `enabled` -> `defaults` into one
+  # answer, so inheriting it inherits the whole chain. Re-deriving the tiers
+  # here would be a second copy that could drift from the first, which is the
+  # defect `_lifecycle_pairs` was split into two stages to prevent.
+  #
+  # `source` HAS EXACTLY TWO VALUES AND THEY MEAN SOMETHING NARROW: "item" ==
+  # this item stated it, "level" == it did not. It deliberately does not
+  # re-report WHICH tier answered for the level, because an item cannot reach
+  # `defaults` except through its level, so a third value would describe a
+  # path that does not exist.
+  #
+  # NULL-SAFE for the same reason the level resolver is: YAML `create:` with
+  # nothing after it is a null that `try()` returns and `can()` reports true
+  # for, so `coalesce` is what expresses "skip what was not stated".
+  item_lifecycle_resolved = {
+    for lname, spec in local._lifecycle_item_lists : lname => {
+      for k, it in spec.items : k => {
+        create = coalesce(
+          try(it.lifecycle.create, null),
+          local.lifecycle_resolved[spec.level].create,
+        )
+        delete = coalesce(
+          try(it.lifecycle.delete, null),
+          local.lifecycle_resolved[spec.level].delete,
+        )
+        source = try(it.lifecycle.create, null) != null ? "item" : "level"
+
+        # Did this ITEM state anything at all? `source` cannot answer that: an
+        # item stating `delete` ONLY leaves `source == "level"` while still
+        # having spoken. The rejection below must fire on what the ITEM said,
+        # so it needs this and not `source`.
+        #
+        # LOAD-BEARING AGAINST THE MISTAKE SOMEONE WOULD ACTUALLY MAKE, and
+        # NOT against a constant. Writing the rejection as `r.source == "item"`
+        # is CAUGHT -- it misses the delete-only item, which is what run
+        # "an_item_that_authors_only_delete_still_resolves_to_CONFLICT_and_is_REJECTED"
+        # pins (tests/item_lifecycle.tftest.hcl).
+        #
+        # BUT PINNING `stated` TO `true` SURVIVES THE WHOLE SUITE, and that is
+        # recorded as an EQUIVALENT MUTANT rather than as coverage, because the
+        # R-30 rule says a survivor has three answers and this one is answer
+        # two. The reasoning, which rests on ANOTHER FILE: with the level gate
+        # present, a flagged item must sit in a level that IS being created, so
+        # `create` is true and the only reachable intents are `present` and
+        # `conflict`; `conflict` requires the LEVEL to state `delete: true`,
+        # and O-02's level-scope precondition rejects that first. So the
+        # second job of this term -- not reporting a LEVEL's conflict twice
+        # against an item that never spoke -- is unreachable today.
+        # IF O-02's CONFLICT REJECTION EVER WEAKENS, this term becomes live
+        # with no test behind it. Same shape, and the same cross-reference
+        # rather than a silent "proven", as the `intent == "retain"` term in
+        # locals.tf.
+        stated = try(it.lifecycle.create, null) != null || try(it.lifecycle.delete, null) != null
+
+        # Same four-state table as DL-16, named with the same words. `retain`
+        # and `conflict` are REPORTED here and REJECTED in validation.tf --
+        # reporting them rather than silently coercing is what lets the
+        # precondition name the offending item back to the operator.
+        intent = (
+          coalesce(try(it.lifecycle.create, null), local.lifecycle_resolved[spec.level].create)
+          ? (coalesce(try(it.lifecycle.delete, null), local.lifecycle_resolved[spec.level].delete) ? "conflict" : "present")
+          : (coalesce(try(it.lifecycle.delete, null), local.lifecycle_resolved[spec.level].delete) ? "decommission" : "retain")
+        )
+      }
+    }
+  }
+
+  # WHAT THE MODULES ACTUALLY RECEIVE. Filtering here rather than in `main.tf`
+  # keeps ONE definition of "is this item built" for the wiring AND for the
+  # guards that have to agree with it -- validation.tf's DL-4/R-5 Network
+  # Contributor guarantee reads this list, because a raw-list read would pass
+  # on an entry that is WRITTEN and never CREATED.
+  #
+  # THAT SENTENCE WAS FALSE WHEN FIRST WRITTEN, and round-1 finding 1 measured
+  # it: three preconditions were re-pointed here and SIX other guards were left
+  # reading the authored lists, so three invariants became defeatable from
+  # `input.yaml` -- a Bastion planned against a null subnet id, an
+  # `aks.nodeSubnet` naming a subnet that is not built, and a VNet built with
+  # zero subnets while "requires a non-empty subnets list" passed. All now read
+  # this local, directly or through `local.subnet_cidrs`.
+  #
+  # TWO READS STAY RAW, DELIBERATELY, because for them the AUTHORED list is the
+  # right question and using the resolved one would LOOSEN a check:
+  #   - `local.cidr_subnet_ranges` (locals.tf), the B-04 overlap arithmetic.
+  #     Two authored subnets that overlap are a config error whether or not one
+  #     of them is currently switched off, and an operator who re-enables the
+  #     second should not discover the clash then.
+  #   - `local.naming_unprefixed_subnets` (naming.tf). A badly-named subnet is
+  #     badly named whether or not it is built, and reading the resolved set
+  #     would let `lifecycle.create: false` silence a naming violation.
+  # Both are STRICTER than the resolved set, never looser, which is why they
+  # are listed here rather than fixed.
+  #
+  # THE LEVEL TIER IS DELIBERATELY *NOT* APPLIED HERE, and this is the second
+  # thing round-1 finding 1 taught. The obvious form --
+  # `if local.item_lifecycle_resolved[lname][k].create` -- folds the level's
+  # answer in, so when a LEVEL is switched off every one of its items vanishes
+  # from this list and therefore from every guard reading it. MEASURED: that
+  # emptied `local.subnet_cidrs` and silenced `check "aks_apiserver_subnet_size"`
+  # on two PRE-EXISTING runs that had nothing to do with item scope
+  # (`a_level_lifecycle_block_beats_the_enabled_sugar`, `bad_cross_level_fails`).
+  # The level tier is already applied where it belongs -- each module's own
+  # `count` -- so applying it again here applies it twice, and the second
+  # application lands on the GUARDS rather than on the resources.
+  #
+  # So membership asks exactly one question: did THIS ITEM opt out. The
+  # three-tier resolution stays in `item_lifecycle_resolved`, which is what the
+  # Acceptance is about and what the rejection rule reads.
+  items_kept = {
+    for lname, spec in local._lifecycle_item_lists : lname => [
+      for k, it in spec.items : it if coalesce(try(it.lifecycle.create, null), true)
+    ]
+  }
+
+  # The offenders, for the precondition messages. An item-scope `retain` or
+  # `conflict` is rejected; naming the keys is what makes the error actionable.
+  #
+  # TWO GATES, BOTH FOUND BY MEASUREMENT RATHER THAN BY REASONING, and the
+  # first one is a defect this local shipped with for one test run:
+  #
+  #   - THE LEVEL MUST BE BEING CREATED. When a level is off, every item
+  #     INHERITS `create: false` with `delete: false`, which is literally
+  #     `retain` -- so an unguarded rule rejected any config that merely
+  #     switched a level off. Measured: 6 runs across 6 files failed, among
+  #     them `all_levels_disabled_produces_null_outputs_everywhere`. An item
+  #     inside a level that is not being built is not a decision anyone made.
+  #
+  #   - THE ITEM MUST HAVE SPOKEN. An item that says nothing and inherits a
+  #     level `conflict` is the LEVEL's defect, already rejected by O-02's
+  #     precondition; flagging it here would report one fault twice and point
+  #     the operator at the wrong line of their file.
+  item_lifecycle_unsupported = {
+    for lname, spec in local._lifecycle_item_lists : lname => sort([
+      for k, r in local.item_lifecycle_resolved[lname] : k
+      if local.lifecycle_resolved[spec.level].create && r.stated
+      && (r.intent == "retain" || r.intent == "conflict")
+    ])
+  }
+
+  # A `deployed` FACT at item scope would be a key the schema accepts and the
+  # code ignores -- which is precisely the defect E-1 had to repair for
+  # `aks.outboundType`. Rejected rather than shipped as decoration.
+  item_lifecycle_deployed_stated = {
+    for lname, spec in local._lifecycle_item_lists : lname => sort([
+      for k, it in spec.items : k if try(it.lifecycle.deployed, null) != null
+    ])
+  }
 }

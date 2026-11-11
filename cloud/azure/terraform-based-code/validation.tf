@@ -22,7 +22,8 @@ locals {
   # DERIVED FROM THE ENABLED-BASED PRECONDITIONS IN THIS FILE, edge by edge, and
   # the first version of this map was NOT that -- it silently omitted
   # `identity -> network` even though validation.tf's own enabled-graph encodes
-  # it and main.tf:54 wires identity to module.network[0].vnet_id. The omission
+  # it and main.tf's `module "identity"` block wires `vnet_id` to
+  # `module.network[0].vnet_id`. The omission
   # was invisible to every test, and a config that destroys the VNet while
   # keeping the identity and its VNet-scoped role assignment planned CLEAN. The
   # comment here claimed the two graphs "cannot drift apart silently"; they had
@@ -200,7 +201,10 @@ resource "terraform_data" "validation" {
       condition = !local.lifecycle_resolved["network"].create || (
         can(local.network.vnet.name) &&
         length(try(local.network.vnet.addressPrefixes, [])) > 0 &&
-        length(try(local.network.subnets, [])) > 0
+        # O-01 round-1 finding 1: the RESOLVED set. Lifecycling away every
+        # subnet left this clause passing on the authored list while the VNet
+        # was built with none.
+        length(local.items_kept["network.subnets"]) > 0
       )
       error_message = "creating network requires network.vnet.name, a non-empty network.vnet.addressPrefixes, and a non-empty network.subnets. A level is CREATED when `enabled: true`, or when `lifecycle.create: true`, which WINS over `enabled` (DL-16)."
     }
@@ -210,7 +214,10 @@ resource "terraform_data" "validation" {
       condition = !local.lifecycle_resolved["identity"].create || (
         can(local.identity.controlPlaneUami) &&
         can(local.identity.kubeletUami) &&
-        length(try(local.identity.roleAssignments, [])) > 0
+        # O-01/R-39: the ITEM-RESOLVED list, not the raw one. An entry
+        # carrying `lifecycle.create: false` is WRITTEN but never CREATED,
+        # so a raw-list read would pass while nothing exists.
+        length(local.items_kept["identity.roleAssignments"]) > 0
       )
       error_message = "creating identity requires controlPlaneUami, kubeletUami, and a non-empty roleAssignments list. A level is CREATED when `enabled: true`, or when `lifecycle.create: true`, which WINS over `enabled` (DL-16)."
     }
@@ -240,7 +247,8 @@ resource "terraform_data" "validation" {
     # stated rather than hidden: a wrong role with `aks.enabled: false` passes
     # here and is caught by the first run that enables the cluster.
     # THE SCOPE CLAUSE ACCEPTS A LITERAL VNET ID, NOT ONLY THE KEYWORD, because
-    # `modules/identity/main.tf:46` deliberately passes any non-"vnet" scope
+    # `modules/identity/main.tf`'s `azurerm_role_assignment.this` deliberately
+    # passes any non-"vnet" scope
     # through as a literal resource id — so a grant written with the VNet's own
     # id is a CORRECT R-5 grant, and refusing it would have been a real
     # over-refusal introduced by this guard. Found by review. The pattern is
@@ -275,7 +283,12 @@ resource "terraform_data" "validation" {
       # cannot decide any reachable case is not a guard, so it is gone rather
       # than kept with a fixture that could not distinguish it.
       condition = !local.lifecycle_resolved["aks"].create || anytrue([
-        for ra in try(local.identity.roleAssignments, []) :
+        # O-01/R-39: ITEM-RESOLVED. This is the DL-4/R-5 guarantee -- the
+        # control-plane UAMI must HOLD Network Contributor on the VNet before
+        # the cluster is created -- so what matters is what gets CREATED.
+        # Reading the raw list would let `lifecycle.create: false` on this very
+        # entry satisfy the guard while the assignment is never made.
+        for ra in local.items_kept["identity.roleAssignments"] :
         try(ra.role, "") == "Network Contributor" &&
         (try(ra.scope, "") == "vnet" ||
         can(regex("/virtualNetworks/[^/]+$", try(ra.scope, "")))) &&
@@ -355,9 +368,64 @@ resource "terraform_data" "validation" {
       error_message = "access.conditionalAccess.enabled requires policyName, includeGroupObjectId, and targetAppId."
     }
 
+    # ---- O-01 round-1 finding 5: two items cannot share an identity ---------------
+    #
+    # Item scope identifies an item by its CONTENT, so two byte-identical
+    # entries are one item written twice -- and the map that gives each item a
+    # stable address cannot hold both. Without this, HCL raises its own
+    # `Duplicate object key` against a line of `lifecycle.tf`, naming no config
+    # file, no key and no remedy. Under the old INDEX keys the same config
+    # planned, silently creating the resource twice over.
+    precondition {
+      condition = alltrue([
+        for lname, keys in local.item_duplicate_keys : length(keys) == 0
+      ])
+      error_message = "two or more items in the same list are identical, and item-scope `lifecycle` identifies an item by its CONTENT, so they cannot be told apart: ${jsonencode({ for lname, keys in local.item_duplicate_keys : lname => keys if length(keys) > 0 })}. For subnets the identity is the `name`; for `identity.roleAssignments` it is role|assignee|scope; for `access.aksRbacRoleAssignments` it is role|groupObjectId. Delete the duplicate, or make the entries differ."
+    }
+
+    # ---- O-01 / R-39: the ITEM tier admits TWO of DL-16's four states --------------
+    #
+    # `present` and `decommission` only. `retain` and `conflict` are REPORTED by
+    # `local.item_lifecycle_resolved` and REJECTED here.
+    #
+    # WHY RETAIN IS REJECTED RATHER THAN IMPLEMENTED, stated because it is a
+    # deliberate limit and not an oversight: at LEVEL scope `create: false`
+    # yields `count = 0`, which PLANS A DESTROY, and an entire path exists so
+    # that is never silent -- `task retain` (which runs `terraform state rm`),
+    # the RETAINED RESOURCES section of the report, and the plan-time advisory
+    # `check "retained_resources_unmanaged"`. Every one of those is
+    # LEVEL-addressed. An item resolving to retain would therefore be a destroy
+    # with no surface warning about it, which is the exact defect class this
+    # repo exists to catch. Failing closed costs an operator one error message;
+    # the alternative costs them a resource. Item-ADDRESSED retain is the
+    # item-scope analogue of O-03 and O-07 and belongs to its own row.
+    #
+    # CONFLICT is rejected for the same reason it is at level scope (O-02):
+    # `create` and `delete` both true states two incompatible intents.
+    precondition {
+      condition = alltrue([
+        for lname, keys in local.item_lifecycle_unsupported : length(keys) == 0
+      ])
+      error_message = "item-scope `lifecycle` admits `create: true` (build it) and `create: false, delete: true` (do not build it) only. These items resolve to RETAIN or CONFLICT, which are supported at LEVEL scope and not at item scope: ${jsonencode({ for lname, keys in local.item_lifecycle_unsupported : lname => keys if length(keys) > 0 })}. RETAIN means \"it exists, stop managing it\" and is made safe by `task retain`, the RETAINED RESOURCES report section and the plan-time advisory -- all of which address LEVELS, so an item retain would be a SILENT DESTROY. Write `delete: true` if you want the item gone, or move the retain to the whole level."
+    }
+
+    # A `deployed` FACT at item scope would be a key `schema.cue` accepts and no
+    # code reads -- which is precisely what E-1 had to repair for
+    # `aks.outboundType`, an already-accepted key that `main.tf` ignored.
+    # Rejected rather than shipped as decoration.
+    precondition {
+      condition = alltrue([
+        for lname, keys in local.item_lifecycle_deployed_stated : length(keys) == 0
+      ])
+      error_message = "`lifecycle.deployed` is a LEVEL-scope fact and nothing reads it at item scope, so accepting it here would ship a key that silently does nothing. Stated on these items: ${jsonencode({ for lname, keys in local.item_lifecycle_deployed_stated : lname => keys if length(keys) > 0 })}. It exists to tell a retained-and-standing LEVEL from one that never existed (E-2); move it to the level's own `lifecycle` block."
+    }
+
     # ---- access -------------------------------------------------------------------
     precondition {
-      condition     = !local.lifecycle_resolved["access"].create || length(try(local.access.aksRbacRoleAssignments, null) != null ? local.access.aksRbacRoleAssignments : []) > 0
+      # O-01/R-39: ITEM-RESOLVED (see the identity notes above). The explicit
+      # null-normalisation that stood here now lives in
+      # `local._lifecycle_item_lists`, which feeds this list.
+      condition     = !local.lifecycle_resolved["access"].create || length(local.items_kept["access.aksRbacRoleAssignments"]) > 0
       error_message = "creating access requires a non-empty aksRbacRoleAssignments list. A level is CREATED when `enabled: true`, or when `lifecycle.create: true`, which WINS over `enabled` (DL-16)."
     }
 
@@ -453,12 +521,20 @@ resource "terraform_data" "validation" {
     # network.subnets", which also naturally catches the rename case.
     # =========================================================================
     precondition {
-      condition     = !local.lifecycle_resolved["egress"].create || contains([for s in try(local.network.subnets, []) : s.name], "AzureFirewallSubnet")
+      # O-01 round-1 finding 1: the RESOLVED set, not the authored one. A
+      # reserved subnet lifecycled away is NOT there, and this guard exists to
+      # say so -- reading the raw list let the plan build the level against a
+      # null subnet id.
+      condition     = !local.lifecycle_resolved["egress"].create || contains([for s in local.items_kept["network.subnets"] : s.name], "AzureFirewallSubnet")
       error_message = "creating egress requires a subnet named exactly \"AzureFirewallSubnet\" in network.subnets — this reserved name must not be renamed (DL-1)."
     }
 
     precondition {
-      condition     = !local.lifecycle_resolved["bastion"].create || contains([for s in try(local.network.subnets, []) : s.name], "AzureBastionSubnet")
+      # O-01 round-1 finding 1: the RESOLVED set, not the authored one. A
+      # reserved subnet lifecycled away is NOT there, and this guard exists to
+      # say so -- reading the raw list let the plan build the level against a
+      # null subnet id.
+      condition     = !local.lifecycle_resolved["bastion"].create || contains([for s in local.items_kept["network.subnets"] : s.name], "AzureBastionSubnet")
       error_message = "creating bastion requires a subnet named exactly \"AzureBastionSubnet\" in network.subnets — this reserved name must not be renamed (DL-1)."
     }
 

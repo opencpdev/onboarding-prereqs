@@ -303,14 +303,17 @@ _unmarked() {  # <file> <literal> -> lines naming it WITHOUT a not-yet marker
 # failure recorded for `removed {}` (O-03), `approve.sh` (O-04), the per-item
 # prompts (O-05) and `decommission` (O-06).
 #
-# THE LIST IS NOW EMPTY, AND THAT IS STATED RATHER THAN HIDDEN. The next
-# genuinely-unbuilt CONFIG KEY is per-ITEM lifecycle (`O-01`, still Partial:
-# `#Subnet` and `#RoleAssignment` carry no `lifecycle` field), but there is no
-# literal spelling of it that the guide would plausibly use and that would not
-# false-positive on the seven LEVEL `lifecycle` blocks the guide documents
-# throughout. A probe that cannot fire is worse than no probe, because it scores
-# a PASS, so none is added. The detector itself stays proven by CASE 8, which
-# calls `_unmarked` against a fixture rather than against the guide.
+# THE LIST IS NOW EMPTY, AND THAT IS STATED RATHER THAN HIDDEN. No probe is
+# added for a config key that does not exist yet, because a probe that cannot
+# fire is worse than no probe: it scores a PASS. The detector itself stays
+# proven by CASE 8, which calls `_unmarked` against a fixture rather than
+# against the guide.
+#
+# (An example stood here naming per-ITEM lifecycle as the next unbuilt key,
+# "`#Subnet` and `#RoleAssignment` carry no `lifecycle` field". O-01 built it;
+# they do. Deleted rather than replaced with the next candidate, which would go
+# stale the same way -- this comment block's own text records that happening
+# five times already.)
 for probe in ; do
   # `-F`: the comment above claims "-F throughout" and this gate was the one
   # exception, so `.` in `lifecycle.deployed` matched any character and a line
