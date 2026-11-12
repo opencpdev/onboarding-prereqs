@@ -114,6 +114,13 @@ make_stubs() {
   rm -rf "$d"; mkdir -p "$d"
   CALLS="$d/../calls.log"; : > "$CALLS"
   ALL_CALLS="$d/../all_calls.log"; : >> "$ALL_CALLS"
+  # R-50: ARGV ONE PER LINE, AND WHY `$CALLS` CANNOT SERVE.
+  # The two logs above record `"$*"`, which JOINS argv with spaces -- so an
+  # address containing a space is indistinguishable from two separate
+  # arguments, which is exactly the difference between `"${TARGET_ARGS[@]}"`
+  # and `${TARGET_ARGS[*]}`. O-08 round 13 mutated that and the mutant SURVIVED
+  # at 187/187 for this reason. A one-arg-per-line log can tell them apart.
+  ARGV_LOG="$d/../argv.log"; : > "$ARGV_LOG"
 
   # `bash` and `head` are here for the reason M-06 learned the hard way: a
   # stub PATH that withholds a binary the case is NOT about produces a FALSE
@@ -292,6 +299,11 @@ make_stubs() {
       printf '#!/bin/bash\n'
       printf 'printf "%%s | %%s | %%s\\n" "$PWD" "${0##*/}" "$*" >> %s\n' "$CALLS"
       printf 'printf "%%s | %%s | %%s\\n" "$PWD" "${0##*/}" "$*" >> %s\n' "$ALL_CALLS"
+      # R-50: the set-equality evidence. Written only on `apply`, so no other
+      # case's log grows, and the snapshot is taken while the file still exists.
+      printf 'if [ "$1" = "apply" ]; then\n'
+      printf '  { printf "=== apply\\n"; for _a in "$@"; do printf "%%s\\n" "$_a"; done; } >> %s\n' "$ARGV_LOG"
+      printf 'fi\n'
       printf 'case "$1" in\n'
       if [ "$showmode" = "twodocsilent" ]; then
         # TWO documents where the SECOND is malformed in a way the extraction
@@ -375,7 +387,7 @@ run_up_tty() {  # run_up_tty <projdir> <stubdir> <keystrokes> -> OUT, RC
 }
 
 # =============================================================================
-# CASES: 1-34 — the case set this file declares. check_refs.py asserts that the
+# CASES: 1-35 — the case set this file declares. check_refs.py asserts that the
 # banners it finds EQUAL this set, so a `# CASE n —` the author did not intend
 # is a LOUD mismatch rather than a silently-minted extra definition. Scoped
 # honestly: that holds for files the checker SCANS (tests/*.sh, scripts/*.sh)
@@ -1379,6 +1391,127 @@ run_up_args "$P" "$WORK/bin29" --partial
 has "$OUT" "nobody to choose" && check "and says why" 0 || check "and says why" 1
 has "$(cat "$CALLS")" "apply" && check "and it applied nothing" 1 \
   || check "and it applied nothing" 0
+
+# ---------------------------------------------------------------------------
+# CASE 35 — R-50: THE `-target` SET MUST EQUAL THE TARGETS FILE.
+#
+# CASE 30 asserts only that argv `has "-target="` -- a SUBSTRING test. O-08
+# round 13 mutated the targets-consumption block and found FOUR non-equivalent
+# mutants surviving at 187/187, the worst being `head -n -1`, which SILENTLY
+# DROPS THE LAST approved target while up.sh prints "partial apply complete"
+# and exits 0. An operator approves N items and N-1 are applied.
+#
+# WHY A STUB approve.sh. CASE 30 drives the REAL walk through a pty, which is
+# the right subject for "does the walk choose correctly". This case is about
+# CONSUMPTION: given a targets file, does argv match it. A stub hands us
+# crafted contents -- blank line, space-bearing address, empty file -- which
+# the real walk cannot be made to emit on demand.
+#
+# THE ADDRESSES ARE THE ONES THIS CODEBASE ACTUALLY PRODUCES, not invented
+# space-bearing strings. `modules/access` has been CONTENT-keyed since K-02
+# (`"<role>|<group_object_id>"`, and the role names contain spaces), and O-01
+# re-keyed `modules/identity` the same way (`"<role>|<assignee>|<scope>"`).
+# So `module.identity.azurerm_role_assignment.this["Network Contributor|...` is
+# a NORMAL address here, and under `${TARGET_ARGS[*]}` it splits into two argv
+# slots. R-50's row called that "an address containing spaces", which reads as
+# hypothetical; it is the routine shape for two of the seven modules.
+# ---------------------------------------------------------------------------
+mk_stub_approve() {  # <projdir> ; reads the crafted targets from <projdir>/targets.in
+  cat > "$1/scripts/approve.sh" <<'AEOF'
+#!/bin/bash
+# R-50 TEST STUB. Not the real walk -- it exists only to hand up.sh a CRAFTED
+# tfplan.targets so the consumption block can be exercised in isolation.
+# NO `dirname`, NO `basename`: this runs under `env -i PATH=<stubdir>` and the
+# stub PATH links only rm/jq/yq/cat/bash/head. Calling anything else fails
+# SILENTLY here -- the redirect still creates an EMPTY tfplan.targets, up.sh's
+# `-s` test then says "no targets", and the whole thing falls through to a
+# WHOLE-PLAN apply while the case believes it tested the targeted one. That is
+# the M-06 false-negative lesson this suite already records, hit again.
+_plan="${!#}"
+cat "${0%/*}/../targets.in" > "${_plan}.targets"
+exit 0
+AEOF
+  chmod +x "$1/scripts/approve.sh"
+}
+
+_target_set_matches() {  # <expected-targets-file> -> "OK" or a diagnosis
+  local want_file="$1" got want
+  # NON-VACUITY FIRST. Without these guards the comparison is "" = "" whenever
+  # the apply never ran, which PASSES while proving nothing -- not hypothetical:
+  # the first version of this helper shipped without them, went green, and THREE
+  # of R-50's four mutants survived because of it. An assertion that cannot fail
+  # is worse than none, because it scores.
+  [ -s "$ARGV_LOG" ] || { printf 'VACUOUS: argv log empty -- the apply never ran or never logged'; return; }
+  grep -q '^=== apply$' "$ARGV_LOG" || { printf 'VACUOUS: argv log has no apply record'; return; }
+  [ -s "$want_file" ] || { printf 'VACUOUS: no expected targets to compare against'; return; }
+  # COMPARED AGAINST WHAT approve.sh WROTE, not against the file at apply time.
+  # MEASURED: up.sh does `rm -f "$PARTIAL_TARGETS"` (scripts/up.sh, just after
+  # consume_plan) BEFORE it execs the apply, so the file is already gone when
+  # the stub could copy it -- an at-apply snapshot is empty every time, which
+  # is exactly how the vacuous version went green. The stub writes argv; this
+  # file is the same bytes approve.sh handed up.sh.
+  # SCOPED TO THE LAST APPLY, not the whole log. The stub APPENDS, so grepping
+  # the file takes the union of every apply it ever saw. MEASURED by the
+  # round-1 reviewer: delete `exit 0` from scripts/up.sh so a partial apply
+  # falls through to a SECOND whole-plan apply, and the union still matched --
+  # these cases stayed green. CASE 30/30b/32 catch that one, so this is
+  # hardening rather than a hole, but a set assertion that silently unions two
+  # applies is not asserting what it says.
+  got="$(awk '/^=== apply$/ {buf=""; next} {buf=buf $0 "\n"} END {printf "%s", buf}' "$ARGV_LOG" \
+        | grep '^-target=' | sed 's/^-target=//' | sort)"
+  want="$(grep -v '^[[:space:]]*$' "$want_file" | sort)"
+  if [ "$got" = "$want" ]; then printf 'OK'; else
+    printf 'got[%s] want[%s]' "$(printf '%s' "$got" | tr '\n' ',')" "$(printf '%s' "$want" | tr '\n' ',')"
+  fi
+}
+
+# --- 35: a BLANK LINE among real targets ----------------------------------
+# Catches `scripts/up.sh:621` dropping `[ -n "$_t" ]` (argv gains a bare `-target=`) and
+# `scripts/up.sh:622` `head -n -1` (the last target vanishes).
+P="$WORK/p35"; scratch_project "$P" yes true true
+cp "$UP" "$P/scripts/up.sh"; mk_stub_approve "$P"
+printf 'module.network.azurerm_virtual_network.vnet
+
+module.aks.azurerm_kubernetes_cluster.this
+' > "$P/targets.in"
+make_stubs "$WORK/bin35" terraform mixed 0 clean
+run_up_args "$P" "$WORK/bin35" --partial
+_R="$(_target_set_matches "$P/targets.in")"
+[ "$_R" = "OK" ] && check "CASE 35: the -target SET equals the targets file's non-blank lines" 0   || check "CASE 35: the -target SET equals the targets file's non-blank lines ($_R)" 1
+
+# --- 35b: a SPACE-BEARING address, the shape O-01 and K-02 both produce ----
+# Catches `scripts/up.sh:680` `"${TARGET_ARGS[@]}"` -> `${TARGET_ARGS[*]}`.
+P="$WORK/p35b"; scratch_project "$P" yes true true
+cp "$UP" "$P/scripts/up.sh"; mk_stub_approve "$P"
+printf '%s
+%s
+' \
+  'module.identity.azurerm_role_assignment.this["Network Contributor|controlPlaneUami|vnet"]' \
+  'module.network.azurerm_virtual_network.vnet' > "$P/targets.in"
+make_stubs "$WORK/bin35b" terraform mixed 0 clean
+run_up_args "$P" "$WORK/bin35b" --partial
+_R="$(_target_set_matches "$P/targets.in")"
+[ "$_R" = "OK" ] && check "CASE 35b: a space-bearing address survives as ONE argv slot" 0   || check "CASE 35b: a space-bearing address survives as ONE argv slot ($_R)" 1
+
+# --- 35c: an EMPTY targets file means APPLY THE SAVED PLAN WHOLE ----------
+# Catches `scripts/up.sh:549` `-s` -> `-f`: with `-f` an empty file sets PARTIAL_TARGETS,
+# TARGET_ARGS comes out empty and up.sh REFUSES, turning a legitimate
+# whole-plan apply into a failure.
+P="$WORK/p35c"; scratch_project "$P" yes true true
+cp "$UP" "$P/scripts/up.sh"; mk_stub_approve "$P"
+: > "$P/targets.in"
+make_stubs "$WORK/bin35c" terraform mixed 0 clean
+run_up_args "$P" "$WORK/bin35c" --partial
+APPLY_LINE="$(grep -a 'apply -input' "$CALLS" | tail -1)"
+[ "$RC" -eq 0 ] && check "CASE 35c: an EMPTY targets file still applies (rc=0)" 0   || check "CASE 35c: an EMPTY targets file still applies (rc=$RC, out=[$OUT])" 1
+has "$APPLY_LINE" "tfplan" && check "CASE 35d: ...and applies the SAVED PLAN, not a targeted re-plan" 0   || check "CASE 35d: ...and applies the SAVED PLAN, not a targeted re-plan (got [$APPLY_LINE])" 1
+# ...and the EXCLUSION, which the positive above does not imply: carrying the
+# saved plan AND a -target would be the worst of both, because terraform
+# IGNORES -target when given a saved plan (CASE 30b's subject). Unreachable
+# today since PARTIAL_TARGETS stays empty on this path; asserted anyway,
+# because "unreachable" is a claim about today's control flow, not about the
+# next edit to it.
+has "$APPLY_LINE" "-target=" && check "CASE 35e: ...and carries NO -target alongside the saved plan (got [$APPLY_LINE])" 1 || check "CASE 35e: ...and carries NO -target alongside the saved plan" 0
 
 # CASE 30 — THE PARTIAL APPLY ITSELF: approve.sh present, a terminal, one item
 # approved and one skipped. The apply must carry -target and must NOT carry
