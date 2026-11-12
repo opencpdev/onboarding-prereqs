@@ -387,7 +387,7 @@ run_up_tty() {  # run_up_tty <projdir> <stubdir> <keystrokes> -> OUT, RC
 }
 
 # =============================================================================
-# CASES: 1-35 — the case set this file declares. check_refs.py asserts that the
+# CASES: 1-37 — the case set this file declares. check_refs.py asserts that the
 # banners it finds EQUAL this set, so a `# CASE n —` the author did not intend
 # is a LOUD mismatch rather than a silently-minted extra definition. Scoped
 # honestly: that holds for files the checker SCANS (tests/*.sh, scripts/*.sh)
@@ -1466,8 +1466,9 @@ _target_set_matches() {  # <expected-targets-file> -> "OK" or a diagnosis
 }
 
 # --- 35: a BLANK LINE among real targets ----------------------------------
-# Catches `scripts/up.sh:621` dropping `[ -n "$_t" ]` (argv gains a bare `-target=`) and
-# `scripts/up.sh:622` `head -n -1` (the last target vanishes).
+# Catches the read loop in `scripts/up.sh` dropping its `[ -n "$_t" ]` filter
+# (argv gains a bare `-target=`) and its `done <` taking `head -n -1` (the last
+# target vanishes).
 P="$WORK/p35"; scratch_project "$P" yes true true
 cp "$UP" "$P/scripts/up.sh"; mk_stub_approve "$P"
 printf 'module.network.azurerm_virtual_network.vnet
@@ -1480,7 +1481,7 @@ _R="$(_target_set_matches "$P/targets.in")"
 [ "$_R" = "OK" ] && check "CASE 35: the -target SET equals the targets file's non-blank lines" 0   || check "CASE 35: the -target SET equals the targets file's non-blank lines ($_R)" 1
 
 # --- 35b: a SPACE-BEARING address, the shape O-01 and K-02 both produce ----
-# Catches `scripts/up.sh:680` `"${TARGET_ARGS[@]}"` -> `${TARGET_ARGS[*]}`.
+# Catches the apply's `"${TARGET_ARGS[@]}"` in `scripts/up.sh` -> `${TARGET_ARGS[*]}`.
 P="$WORK/p35b"; scratch_project "$P" yes true true
 cp "$UP" "$P/scripts/up.sh"; mk_stub_approve "$P"
 printf '%s
@@ -1494,7 +1495,8 @@ _R="$(_target_set_matches "$P/targets.in")"
 [ "$_R" = "OK" ] && check "CASE 35b: a space-bearing address survives as ONE argv slot" 0   || check "CASE 35b: a space-bearing address survives as ONE argv slot ($_R)" 1
 
 # --- 35c: an EMPTY targets file means APPLY THE SAVED PLAN WHOLE ----------
-# Catches `scripts/up.sh:549` `-s` -> `-f`: with `-f` an empty file sets PARTIAL_TARGETS,
+# Catches the targets-file test in `scripts/up.sh` going `-s` -> `-f`: with
+# `-f` an empty file sets PARTIAL_TARGETS,
 # TARGET_ARGS comes out empty and up.sh REFUSES, turning a legitimate
 # whole-plan apply into a failure.
 P="$WORK/p35c"; scratch_project "$P" yes true true
@@ -1512,6 +1514,88 @@ has "$APPLY_LINE" "tfplan" && check "CASE 35d: ...and applies the SAVED PLAN, no
 # because "unreachable" is a claim about today's control flow, not about the
 # next edit to it.
 has "$APPLY_LINE" "-target=" && check "CASE 35e: ...and carries NO -target alongside the saved plan (got [$APPLY_LINE])" 1 || check "CASE 35e: ...and carries NO -target alongside the saved plan" 0
+
+# CASE 36 — R-51: A TARGETS FILE WITHOUT `--partial` MUST NOT DRIVE A TARGETED
+# APPLY. `scripts/up.sh` took the targeted-vs-atomic decision from the
+# side-channel file ALONE and never consulted its own `$PARTIAL`. O-08 round 13
+# reproduced it: a stub approve.sh that exits 0 having written tfplan.targets
+# makes a plain `bash scripts/up.sh` -- no `--partial` anywhere -- perform a
+# targeted apply.
+#
+# THIS WAS NOT A LIVE BUG AND MUST NOT BE RECORDED AS ONE. With the shipped
+# pair the file cannot be present here: `scripts/approve.sh:115` removes it
+# before the walk and REFUSES (exit 1) if the removal fails, so up.sh aborts at
+# the approval step instead of reaching this decision. What R-51 fixes is that
+# the whole guarantee rested on that single cross-script invariant with no
+# independent defence on the up.sh side -- one edit to approve.sh, or one
+# non-shipped copy of it, and a selection nobody approved under this invocation
+# drives the apply.
+#
+# REFUSES RATHER THAN SILENTLY APPLYING THE WHOLE PLAN. The suggested one-liner
+# in the row (`[ "$PARTIAL" -eq 1 ] && [ -s ... ]`) would fall through to the
+# saved-plan apply, which is defensible -- the plan was just approved item by
+# item -- but reaching this line at all means the cross-script invariant is
+# already broken, and this script's own idiom for "a flag and the world
+# disagree" is to stop and say so (the humanInteraction/--partial refusal above
+# it, and the approve.sh-absent refusal below it, are both exactly that).
+# A false refusal would need a non-empty tfplan.targets to survive approve.sh's
+# unconditional pre-walk removal, which is the state this is about.
+P="$WORK/p36"; scratch_project "$P" yes true true
+cp "$UP" "$P/scripts/up.sh"; mk_stub_approve "$P"
+# The O-01 content-keyed address again: a stale selection is most likely to
+# carry one, and a refusal that mishandled quoting would show up here.
+printf '%s\n' 'module.identity.azurerm_role_assignment.this["Network Contributor|controlPlaneUami|vnet"]' > "$P/targets.in"
+make_stubs "$WORK/bin36" terraform mixed 0 clean
+run_up_args "$P" "$WORK/bin36"
+[ "$RC" -ne 0 ] && check "CASE 36: a targets file with no --partial is REFUSED (rc!=0)" 0 || check "CASE 36: a targets file with no --partial is REFUSED (rc=$RC, out=[$OUT])" 1
+# The three assertions below are the ones that would still have teeth if the
+# refusal were ever softened to the fall-through reading: nothing targeted, and
+# nothing applied at all.
+grep -q -- '^-target=' "$ARGV_LOG" && check "CASE 36b: ...and no -target reached the apply" 1 || check "CASE 36b: ...and no -target reached the apply" 0
+grep -q '^=== apply$' "$ARGV_LOG" && check "CASE 36c: ...and NOTHING was applied" 1 || check "CASE 36c: ...and NOTHING was applied" 0
+# NOT `has "$OUT" "--partial"`: that was this assertion's first form and it
+# PASSED BEFORE THE FIX EXISTED -- the delegation banner in scripts/up.sh
+# already prints the word
+# when it delegates to the walk, so the assertion scored without testing
+# anything. Measured on the red run, not reasoned about. It now names the file
+# the operator has to delete, which no other message on this path prints.
+#
+# ONE MUTANT SURVIVES THIS ASSERTION AND IS EQUIVALENT, NOT A GAP. Vaguing only
+# the FIRST of the two sentences that name the file leaves the "Delete ... and
+# re-run" line still naming it, so the property asserted here is still TRUE
+# under that mutant -- there is nothing to fix and it is NOT recorded as
+# coverage. Removing BOTH mentions IS caught. Cited to ~/.claude-bg/r51_mut4.log,
+# which measured THIS code; r51_mut1/r51_mut3 measured the pre-review script and
+# a one-sentence form of the message, so they do not support this sentence.
+{ has "$OUT" "up: FAILED" && has "$OUT" "tfplan.targets"; } && check "CASE 36d: ...and the message names the stale file to delete" 0 || check "CASE 36d: ...and the message names the stale file to delete (out=[$OUT])" 1
+
+# CASE 37 — R-51 round-1 F1: THE CI BRANCH MUST NEVER TARGET, EVEN WITH A
+# TARGETS FILE SITTING THERE. CASE 36 covers the approve.sh branch, which is
+# the only door that exists today; this covers the INVARIANT instead of a door.
+#
+# WHY IT EXISTS: the round-1 reviewer added one assignment of PARTIAL_TARGETS
+# to the humanInteraction=false branch and reached the targeted re-plan with
+# $PARTIAL=0 -- the exact state R-51 forbids -- with every suite in the tree
+# green. CASE 36 could not see it because it asserts about the OTHER branch.
+#
+# THE CI BRANCH IS THE ONE NOTHING EVER CLEANS: with humanInteraction:false
+# up.sh never invokes approve.sh, so approve.sh's pre-walk removal -- the whole
+# basis for "the file cannot be here" -- never runs on this path. A stale
+# tfplan.targets from an earlier interactive run survives into CI untouched.
+# That makes the seeded file below a REACHABLE state, not a contrived one.
+# MEASURED: that mutant now fails this case, with and without the consumption
+# guard in scripts/up.sh -- ~/.claude-bg/r51_mut4.log, mutants B and B2.
+P="$WORK/p37"; scratch_project "$P" yes false true
+cp "$UP" "$P/scripts/up.sh"
+printf '%s\n' 'module.identity.azurerm_role_assignment.this["Network Contributor|controlPlaneUami|vnet"]' > "$P/tfplan.targets"
+make_stubs "$WORK/bin37" terraform mixed 0 clean
+run_up "$P" "$WORK/bin37"
+APPLY_LINE="$(grep -a 'apply -input' "$CALLS" | tail -1)"
+[ "$RC" -eq 0 ] && check "CASE 37: a seeded targets file does not disturb the CI apply (rc=0)" 0 || check "CASE 37: a seeded targets file does not disturb the CI apply (rc=$RC, out=[$OUT])" 1
+has "$APPLY_LINE" "tfplan" && check "CASE 37b: ...which applies the SAVED PLAN" 0 || check "CASE 37b: ...which applies the SAVED PLAN (got [$APPLY_LINE])" 1
+# THE ONE THAT CATCHES THE MUTANT. Asserted on the apply's real argv rather
+# than on the printed line, because `${TARGET_ARGS[@]}` reaches argv directly.
+grep -q -- '^-target=' "$ARGV_LOG" && check "CASE 37c: ...and NO -target, whatever is in the file" 1 || check "CASE 37c: ...and NO -target, whatever is in the file" 0
 
 # CASE 30 — THE PARTIAL APPLY ITSELF: approve.sh present, a terminal, one item
 # approved and one skipped. The apply must carry -target and must NOT carry

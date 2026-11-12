@@ -546,8 +546,36 @@ elif [ -f "scripts/approve.sh" ]; then
   # approve.sh writes this ONLY when items were skipped under --partial. Its
   # absence means "apply the saved plan whole", which is the default and the
   # safer instrument.
-  if [ -s "${PLAN_OUT}.targets" ]; then
+  #
+  # R-51: AND THIS INVOCATION MUST HAVE ASKED FOR A SELECTION. Until R-51 this
+  # read the side-channel file alone and never consulted $PARTIAL, so whatever
+  # wrote the file decided whether the apply was targeted -- O-08 round 13
+  # reproduced it with a stub approve.sh and a plain `up.sh`, no flag. It was
+  # never a live bug: scripts/approve.sh removes the file before its walk and
+  # refuses if the removal fails, so with the shipped pair the file cannot be
+  # here when $PARTIAL is 0, and that is why this must not be recorded as one.
+  # It was a guarantee resting entirely on a cross-SCRIPT invariant, with no
+  # defence on this side of it. Now both sides have to agree.
+  if [ -s "${PLAN_OUT}.targets" ] && [ "$PARTIAL" -eq 1 ]; then
     PARTIAL_TARGETS="${PLAN_OUT}.targets"
+  elif [ -s "${PLAN_OUT}.targets" ]; then
+    # REFUSES rather than quietly applying the saved plan whole. The whole-plan
+    # reading is defensible -- the plan was just approved item by item -- but
+    # reaching this line means the invariant above is ALREADY broken, and this
+    # script answers "the flag and the world disagree" by stopping: the same
+    # answer it gives --partial with humanInteraction:false, and --partial with
+    # no approve.sh. Guessing which half of an ambiguous request was meant is
+    # the thing those two refusals exist to avoid.
+    echo "up: FAILED — ${PLAN_OUT}.targets names a SELECTION of items, but this" >&2
+    echo "  run was not given --partial, so nothing in it chose that selection." >&2
+    echo "  scripts/approve.sh deletes that file before every walk, so finding" >&2
+    echo "  it here means it came from somewhere else — an approve.sh that is" >&2
+    echo "  not the one this repo ships, or a writer racing it." >&2
+    echo "  Nothing was applied. Delete ${PLAN_OUT}.targets and re-run. If you" >&2
+    echo "  meant to select items, re-run with --partial and choose them in the" >&2
+    echo "  walk — approve.sh deletes this file and writes its own; passing" >&2
+    echo "  --partial does NOT apply the selection sitting in it now." >&2
+    exit 1
   fi
 elif [ "$PARTIAL" -eq 1 ]; then
   # --partial SELECTS items during the per-item walk, and the walk lives in
@@ -616,6 +644,30 @@ consume_plan() {
 # NOT the plan that was reviewed, so terraform shows its own plan and asks.
 # That is the safety net for the drift between the two.
 if [ -n "$PARTIAL_TARGETS" ]; then
+  # R-51 ROUND-1 F1: THE CROSS-CHECK IS REPEATED HERE, AT THE CONSUMPTION
+  # POINT, because the one at the assignment site above guards a DOOR and this
+  # guards the INVARIANT. MEASURED, not anticipated: the round-1 reviewer added
+  # a second assignment on the humanInteraction=false branch -- four words --
+  # and reached this targeted re-plan with $PARTIAL=0, the exact state R-51
+  # forbids, with every suite in the tree still green. A guard that must be
+  # REMEMBERED at each future assignment site is the same single point of
+  # failure R-51 was filed to remove, just moved to a new place.
+  # UNREACHABLE TODAY, and said so rather than left looking covered: there is
+  # one assignment site and it already tests $PARTIAL. What pins it is
+  # CASE 37 in tests/test_m07_up.sh, which drives the CI branch with a seeded
+  # targets file and fails the moment that branch starts targeting.
+  # MEASURED, and recorded as equivalent rather than as coverage: deleting THIS
+  # block alone leaves the suite green, because today's single assignment site
+  # already tests $PARTIAL. Opening the second door is caught with the block
+  # (the refusal fires) and caught without it (that case asserts on the apply
+  # argv, so it sees the -target either way), so
+  # what is unproven is only the belt beside the braces. ~/.claude-bg/r51_mut4.log.
+  if [ "$PARTIAL" -ne 1 ]; then
+    echo "up: FAILED — a targeted apply was prepared, but this run was not" >&2
+    echo "  given --partial, so nothing in it chose those targets." >&2
+    echo "  Nothing was applied." >&2
+    exit 1
+  fi
   TARGET_ARGS=()
   while IFS= read -r _t; do
     [ -n "$_t" ] && TARGET_ARGS+=("-target=$_t")

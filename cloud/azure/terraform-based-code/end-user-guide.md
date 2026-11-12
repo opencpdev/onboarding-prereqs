@@ -902,6 +902,27 @@ subnet is too small (needs room for the delegated integration subnet), a pod
 CIDR overlaps the VNet address space, or a `roleAssignments` entry does not
 grant Network Contributor on the VNet to the control-plane identity.
 
+**`up: FAILED — tfplan.targets names a SELECTION of items`**
+`task up` found a target list naming specific items, but this run never chose
+them, so it refuses rather than applying a selection nobody made. With the
+scripts this repo ships that file cannot be there: `scripts/approve.sh` deletes
+it before every walk and fails loudly if it cannot. So treat the message as
+what it says — something other than the shipped `approve.sh` wrote that file.
+Delete it and re-run:
+
+```bash
+rm -f tfplan.targets
+task up
+```
+
+If you did mean to apply only some items, re-run with `--partial` and choose
+them in the walk — `scripts/approve.sh` writes its own list, so the file you
+just deleted was never going to be the selection you got.
+
+Note the asymmetry: this refusal is on the interactive path. With
+`execution.humanInteraction: false` a stray `tfplan.targets` is ignored
+entirely and the saved plan is applied whole, which is why CI never trips here.
+
 **`terraform validate` passes but `task lint` fails**
 They check different things. `lint` covers `input.yaml` (yamllint, `cue vet`)
 and this repo's own comments and markdown tables. Read which of the three

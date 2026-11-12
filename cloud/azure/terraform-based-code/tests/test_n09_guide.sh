@@ -31,7 +31,7 @@
 # that breaks it, because writing it forces the question "what would make this
 # fail?" before the assertion ships.
 #
-# CASES: 1-17 — see the banners below. CASES 4, 6, 8, 11, 14b, 14d, 14f and 14g
+# CASES: 1-18 — see the banners below. CASES 4, 6, 8, 11, 14b, 14d, 14f and 14g
 # carry SELF-PROOFS: each plants a defect and requires the check above it to
 # report. A checker that has never been shown to fire is not evidence.
 # WHERE they plant differs and the distinction matters: 4, 6, 8, 11 and 14d
@@ -1609,6 +1609,40 @@ printf '%s\n' "$SHAPE_RENDER" | grep -qF 'RETAINED RESOURCES' \
 printf '%s\n' "$SHAPE_RENDER" | grep -qiE 'RETAIN WAS|last apply' \
   && bad 'the malformed render does NOT emit §8a'"'"'s table or footer' 'the guide would be describing a block that is absent' \
   || ok 'the malformed render does NOT emit §8a'"'"'s table or footer'
+
+# CASE 18 — R-51 round-2 F5: THE TROUBLESHOOTING HEADING QUOTES A MESSAGE
+# scripts/up.sh ACTUALLY PRINTS. An operator finds that entry by pasting the
+# error, so the heading is a COPY of a string that lives in another file, with
+# nothing tying the two together -- new ungated coupling, introduced by the
+# same change that added the entry. Round 2 found it by noticing that the
+# surviving-equivalent message mutant would silently falsify the heading while
+# every suite stayed green. Gated here rather than left as a known risk.
+#
+# THE SUBSTITUTION IS THE POINT: the script writes `${PLAN_OUT}.targets` and
+# the operator sees `tfplan.targets`, because PLAN_OUT defaults to tfplan. The
+# heading must match what they SEE; this asserts it against what the script
+# SAYS, which is the only way the two can drift apart unnoticed.
+case_ 18 'the troubleshooting heading quotes a string scripts/up.sh really prints'
+UP_SH="${SELF_DIR}/scripts/up.sh"
+HEAD_LINE="$(grep -n '^\*\*`up: FAILED' "$GUIDE" | head -1 | cut -d: -f2-)"
+HEAD_TXT="${HEAD_LINE#\*\*\`}"; HEAD_TXT="${HEAD_TXT%\`\*\*}"
+# NON-VACUITY FIRST: an empty extraction would make every `has` below trivially
+# true, which is how an assertion scores while testing nothing (R-50's lesson).
+[ -n "$HEAD_TXT" ] && [ "${#HEAD_TXT}" -gt 20 ] \
+  && ok 'SELF-PROOF: a troubleshooting heading quoting an up: FAILED message was found' \
+  || bad 'SELF-PROOF: a troubleshooting heading quoting an up: FAILED message was found' "extracted [$HEAD_TXT]"
+HEAD_AS_SCRIPT="${HEAD_TXT/tfplan./\$\{PLAN_OUT\}.}"
+[ "$HEAD_AS_SCRIPT" != "$HEAD_TXT" ] \
+  && ok 'SELF-PROOF: the heading names the DEFAULT plan file, so the substitution fired' \
+  || bad 'SELF-PROOF: the heading names the DEFAULT plan file, so the substitution fired' "no tfplan. in [$HEAD_TXT]"
+grep -qF -- "$HEAD_AS_SCRIPT" "$UP_SH" \
+  && ok 'the quoted heading matches a message scripts/up.sh prints' \
+  || bad 'the quoted heading matches a message scripts/up.sh prints' "scripts/up.sh has no [$HEAD_AS_SCRIPT]"
+# AND THE DEFAULT IT RELIES ON. Without this the substitution above could be
+# silently wrong -- the heading would name a file the script never produces.
+grep -qF 'PLAN_OUT="${PLAN_OUT:-tfplan}"' "$UP_SH" \
+  && ok 'and PLAN_OUT still defaults to tfplan, which the heading assumes' \
+  || bad 'and PLAN_OUT still defaults to tfplan, which the heading assumes' 'the default moved; the guide heading is now wrong'
 
 GUIDE_SUM_AFTER="$(md5sum "$GUIDE" 2>/dev/null || echo absent)"
 [ "$GUIDE_SUM_BEFORE" = "$GUIDE_SUM_AFTER" ] && ok 'the real guide was never written to' \

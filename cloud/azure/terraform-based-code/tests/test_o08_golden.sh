@@ -5229,7 +5229,7 @@ o27_mut "mut() names the BUDGET, not locality, when the budget is what refused" 
 # rather than argued: with a stale tfplan.targets in a read-only directory the
 # pristine script exits 1 with the refusal below, while the mutant exits 0
 # printing "approved all 14 item(s)" with the stale file intact -- and
-# scripts/up.sh:549 then reads that file and applies the PREVIOUS run's
+# scripts/up.sh then reads that file and applies the PREVIOUS run's
 # selection with -target. That is precisely the harm the clear-and-verify
 # pair at approve.sh:115 and approve.sh:116 exists to prevent, and the
 # reasoning is written out in the comment block directly above them (not
