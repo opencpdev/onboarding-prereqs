@@ -29,8 +29,8 @@ alongside the `claude-chat-memory.md` entry.
 
 | Status | Rows |
 |---|---|
-| Done | 97 |
-| Partial | 5 |
+| Done | 98 |
+| Partial | 4 |
 | Backlog | 2 |
 | **Total** | **104** |
 
@@ -42,6 +42,8 @@ awk -F'|' '/^\| *`?[A-Z]+-[0-9]+`? *\|/ {s=$4; gsub(/^ +| +$/,"",s); sub(/ .*/,"
 ```
 
 It reads the STATUS column of every `ID` row and tolerates the `Done — <commentary>` form, which a naive `| Done |` grep undercounts — the same trap `CLAUDE.md` records for the backlog tracker's action-item count.
+
+**AND THE TABLE WENT STALE A SECOND TIME, CORRECTED 2026-11-11 — RECORDED BECAUSE THE SPEED OF IT IS THE POINT.** It read `97 / 5 / 2` until this edit. `O-01`'s sole unmet Acceptance clause was per-ITEM lifecycle scope; `R-39` closed it on 2026-11-10 and flipped O-01's own row to `Done`, and the Summary four lines above was not re-derived with it. The first staleness took six epics to notice; this one took **one day** — the row and its own summary disagreed inside the same commit. Re-derived with the recipe above to `98 / 4 / 2` of 104, Partial now `N-04 N-05 O-03 O-07` and Backlog `N-07 N-08`. The prose paragraph below was already correct, which is the useful detail: a figure in a TABLE and the same figure in a SENTENCE drift independently, so correcting one is never evidence about the other. **Neither this paragraph nor that table is gated by anything** — `tests/check_refs.py` checks a table's ARITY, never its arithmetic — so re-derive before quoting either.
 
 **Epics A–I are complete (A-01 … I-13); J (J-01 … J-05), K (K-01 … K-05), L and M are COMPLETE; N is complete but for N-04/N-05 (Partial) and N-07/N-08 (Backlog); O is complete but for O-03/O-07 (Partial).** The four Partial and two Backlog rows are the whole of what is not Done, each with its reason in its own row — and every one of them is a DELIBERATE partial recorded on a reviewer's ruling or an operator's deferral, not unstarted work.
 
