@@ -470,3 +470,330 @@ run "an_EMPTY_resolved_subnet_list_is_REJECTED_on_the_nonempty_clause_alone" {
 
   expect_failures = [terraform_data.validation]
 }
+
+# ---------------------------------------------------------------------------
+# 12. R-53(a). A MISSING OR NULL IDENTITY FIELD MUST BE NAMED, NOT THROWN.
+#     O-01 keyed the three item lists BY CONTENT, which means the key is built
+#     from the item's own fields -- so an absent or null field is no longer a
+#     value problem, it is a KEY problem, and HCL reports key problems against
+#     a line of THIS repo with no config key and no remedy. That is the R-38
+#     opaque-failure class.
+#
+#     WRITTEN BEFORE THE FIX AND EXPECTED TO FAIL. There is no precondition
+#     yet; today these fixtures die inside `locals` or inside the module.
+#
+#     THREE OUTCOMES WERE MEASURED, NOT ONE -- the R-53 row claimed only the
+#     middle one, and recording the difference is the point of these runs:
+#       - EXPLICIT null (`scope:` with nothing after it) dies at `lifecycle.tf`,
+#         a ROOT file, because `try()` catches ERRORS and not nulls, so
+#         `try(ra.scope, "")` hands the null straight to the key template;
+#       - an ABSENT key with DL-4 otherwise satisfied dies at
+#         `modules/identity/main.tf`, which is what the row described;
+#       - an ABSENT key that ALSO breaks DL-4 never reaches either, because
+#         the DL-4 precondition fires first and says something useful. That
+#         third case is why every fixture here keeps DL-4 SATISFIED: otherwise
+#         the actionable error masks the opaque one and these runs would pass
+#         for the wrong reason.
+# ---------------------------------------------------------------------------
+
+run "a_NULL_identity_field_is_REJECTED_by_name_not_thrown_from_a_locals_line" {
+  command = plan
+
+  variables {
+    input_file = "tests/data/bad-item-null-scope.yaml"
+  }
+
+  # SELF-PROOF: DL-4 must be satisfied, or the DL-4 precondition is what
+  # rejects this file and the null is never the cause.
+  assert {
+    condition = length([
+      for ra in local.items_kept["identity.roleAssignments"] : ra
+      if try(ra.role, "") == "Network Contributor" && try(ra.assignee, "") == "controlPlaneUami"
+    ]) > 0
+    error_message = "this fixture must keep the DL-4 entry intact, or the DL-4 precondition masks the null and this run proves nothing"
+  }
+
+  assert {
+    condition     = length(local.item_incomplete_keys["identity.roleAssignments"]) == 1
+    error_message = "the entry with a null `scope` must be reported as incomplete, naming it back to the operator"
+  }
+
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+run "an_ABSENT_identity_field_is_REJECTED_by_name_not_thrown_from_the_module" {
+  command = plan
+
+  variables {
+    input_file = "tests/data/bad-item-absent-role.yaml"
+  }
+
+  assert {
+    condition     = length(local.item_incomplete_keys["identity.roleAssignments"]) == 1
+    error_message = "the entry whose `role` key is ABSENT must be reported as incomplete -- absent and null are different HCL paths and both have to land here"
+  }
+
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+run "a_NULL_subnet_name_is_REJECTED_by_name" {
+  command = plan
+
+  variables {
+    input_file = "tests/data/bad-item-null-subnet-name.yaml"
+  }
+
+  assert {
+    condition     = length(local.item_incomplete_keys["network.subnets"]) == 1
+    error_message = "network.subnets is keyed on `name` alone, so a null name must be reported here too -- a per-list fix that covered only identity would leave this open"
+  }
+
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+run "a_NULL_rbac_groupObjectId_is_REJECTED_by_name" {
+  command = plan
+
+  variables {
+    input_file = "tests/data/bad-item-null-rbac-group.yaml"
+  }
+
+  assert {
+    condition     = length(local.item_incomplete_keys["access.aksRbacRoleAssignments"]) == 1
+    error_message = "the third list must be covered too -- O-01 shipped all three, so a guard on two of them is the same partial delivery R-39 existed to close"
+  }
+
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+# ---------------------------------------------------------------------------
+# 13. R-53(b). AN ITEM CANNOT BUILD A LEVEL THAT IS NOT BEING BUILT.
+#     OPERATOR DECISION 2026-11-11, recorded in the R-53 row BEFORE this code:
+#     REJECT BOTH shapes.
+#
+#     The resolution order is item -> level -> defaults and the ITEM WINS, so
+#     an item stating `create: true` resolves to create=true. But the module's
+#     own `count` is driven by the LEVEL, so there is no module for the item to
+#     live in: the key is accepted and does nothing. That is the sentence
+#     `validation.tf` already uses to reject item-scope `deployed`.
+#
+#     THE DECOMMISSIONING SHAPE IS THE SHARPER ONE: level `{create:false,
+#     delete:true}` plus item `{create:true}` resolves to `conflict`, which
+#     DL-16 says is REJECTED -- and it escaped, because
+#     `item_lifecycle_unsupported` gates on the level being created.
+#
+#     WRITTEN BEFORE THE FIX AND EXPECTED TO FAIL: both fixtures plan clean
+#     today, which is the defect.
+#
+#     WHAT THIS MUST NOT BREAK, and the reason the rule is keyed on `create:
+#     true` rather than on "the item spoke": run
+#     "an_item_that_SPEAKS_inside_a_level_that_is_OFF_is_not_rejected" above is
+#     a DELIBERATE pin that switching a level off must not reject its items.
+#     Its speaking item authors `create: FALSE`, so this rule cannot reach it.
+#     If that run ever goes red, this rule has overreached.
+# ---------------------------------------------------------------------------
+
+run "an_item_create_TRUE_inside_a_level_that_is_OFF_is_REJECTED" {
+  command = plan
+
+  variables {
+    input_file = "tests/data/bad-item-create-true-level-off.yaml"
+  }
+
+  assert {
+    condition     = !local.lifecycle_resolved["access"].create
+    error_message = "this fixture must have access switched OFF, or it is not testing the level gate at all"
+  }
+
+  assert {
+    condition     = length(local.item_create_true_under_unbuilt_level["access.aksRbacRoleAssignments"]) == 1
+    error_message = "an item stating `create: true` inside a level resolving `create: false` must be named -- otherwise the key is accepted and does nothing"
+  }
+
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+run "an_item_create_TRUE_inside_a_DECOMMISSIONING_level_is_REJECTED" {
+  command = plan
+
+  variables {
+    input_file = "tests/data/bad-item-create-true-level-decommissioning.yaml"
+  }
+
+  # SELF-PROOF: this must really be the CONFLICT state, not merely an off
+  # level, or this run duplicates the one above instead of covering the
+  # escape.
+  assert {
+    condition     = local.item_lifecycle_resolved["access.aksRbacRoleAssignments"]["Azure Kubernetes Service RBAC Cluster Admin|00000000-0000-0000-0000-000000000000"].intent == "conflict"
+    error_message = "the item must resolve to CONFLICT here, or this run is not covering the escape that `item_lifecycle_unsupported`'s level gate opened"
+  }
+
+  assert {
+    condition     = length(local.item_create_true_under_unbuilt_level["access.aksRbacRoleAssignments"]) == 1
+    error_message = "a DL-16 `conflict` at item scope must be rejected -- the level gate on item_lifecycle_unsupported let it through"
+  }
+
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+# ---------------------------------------------------------------------------
+# 14. THE THREE RUNS BELOW CLOSE MEASURED SURVIVORS, not anticipated ones.
+#     The R-53 mutation sweep (~/.claude-bg/r53_mut1.log) ran 13 mutants
+#     against sections 12-13 and two lived:
+#
+#       - dropping the `assignee` clause from identity's blank-check stayed
+#         GREEN, because section 12 covers a null SCOPE and an ABSENT ROLE and
+#         nothing covered a blank ASSIGNEE. A real gap, R-30's answer one, not
+#         an equivalent: with that clause gone the null reaches
+#         `local.uami_principal_ids[each.value.assignee]` and throws from the
+#         module, which is the opaque failure R-53 exists to remove.
+#       - dropping the LEVEL GATE from the clause-(b) rule stayed GREEN,
+#         because no fixture stated `create: true` inside a level that IS
+#         built. That is the worse of the two: it means OVER-rejection was
+#         invisible, and over-rejection breaks working configs.
+#
+#     The access list's `role` half is covered here for the same reason the
+#     assignee half is -- it is the identical shape, and leaving it out would
+#     have been a gap waiting for the next sweep to find.
+# ---------------------------------------------------------------------------
+
+run "a_NULL_identity_assignee_is_REJECTED_by_name" {
+  command = plan
+
+  variables {
+    input_file = "tests/data/bad-item-null-assignee.yaml"
+  }
+
+  assert {
+    condition     = length(local.item_incomplete_keys["identity.roleAssignments"]) == 1
+    error_message = "a blank `assignee` must be reported -- each field of the identity needs its own clause, and a sweep proved the assignee clause was load-free until this run existed"
+  }
+
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+run "a_NULL_rbac_role_is_REJECTED_by_name" {
+  command = plan
+
+  variables {
+    input_file = "tests/data/bad-item-null-rbac-role.yaml"
+  }
+
+  assert {
+    condition     = length(local.item_incomplete_keys["access.aksRbacRoleAssignments"]) == 1
+    error_message = "the access list is keyed role|groupObjectId, so BOTH halves need a clause and both need a fixture"
+  }
+
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+# THE OVER-REJECTION GUARD. Everything else in sections 12-14 proves the new
+# preconditions FIRE. This one proves they stay QUIET on a legal config, which
+# no other run does: an item stating `create: true` inside a level that is
+# being built is simply the explicit spelling of the default and must plan
+# clean. Without this, deleting the level gate from
+# `item_create_true_under_unbuilt_level` is invisible -- MEASURED, it was.
+run "an_item_create_TRUE_inside_a_level_that_IS_built_is_ACCEPTED" {
+  command = plan
+
+  variables {
+    input_file = "tests/data/item-create-true-level-on.yaml"
+  }
+
+  assert {
+    condition     = local.lifecycle_resolved["access"].create
+    error_message = "access must be ON here, or this run is not testing the level gate from the permissive side"
+  }
+
+  assert {
+    condition     = length(local.item_create_true_under_unbuilt_level["access.aksRbacRoleAssignments"]) == 0
+    error_message = "an item stating `create: true` inside a level that IS built must NOT be flagged -- that is the legal, explicit spelling of the default"
+  }
+
+  assert {
+    condition     = local.item_lifecycle_resolved["access.aksRbacRoleAssignments"]["Azure Kubernetes Service RBAC Cluster Admin|00000000-0000-0000-0000-000000000000"].create
+    error_message = "and it must still resolve to create=true, or the rule has silenced the item instead of allowing it"
+  }
+
+  # `terraform_data.validation` IS DELIBERATELY ABSENT FROM THIS LIST, and its
+  # absence is the whole assertion: this config must NOT be rejected. The one
+  # entry here is a PRE-EXISTING advisory that every fixture derived from
+  # `valid.yaml` trips -- its `aks.apiServerSubnet` is a /28, Azure's hard
+  # minimum -- and it has nothing to do with R-53. Listing it is how the run
+  # tolerates that advisory without also tolerating a rejection.
+  expect_failures = [check.aks_apiserver_subnet_size]
+}
+
+# ---------------------------------------------------------------------------
+# 15. ROUND-1 FINDINGS 1 AND 2. Both were REPRODUCED before being fixed, and
+#     both were mine.
+#
+#     F1: an ABSENT `network.subnets[].name` threw `Unsupported attribute` from
+#     `locals.tf`'s `cidr_subnet_ranges` -- which reads the AUTHORED list on
+#     purpose and read `s.name` raw -- and `terraform_data.validation` never
+#     reported at all. The precondition written to replace an opaque failure
+#     was being pre-empted by one, three locals away from the reads that WERE
+#     normalised. The identity list had an absent-key fixture from the start;
+#     subnets had only an explicit-null one.
+#
+#     F2: reverting ONLY the identity `role` wrapper to a bare `try(x, "")`
+#     left the whole tree green at 228/0, because `role` had an ABSENT fixture
+#     and no EXPLICIT-NULL one -- and for an absent key a bare `try` already
+#     returns "". The sweep that missed it reverted all three identity wrappers
+#     at once; a coarse mutant credits the two fields that ARE covered for the
+#     one that is not.
+# ---------------------------------------------------------------------------
+
+run "an_ABSENT_subnet_name_is_REJECTED_by_name" {
+  command = plan
+
+  variables {
+    input_file = "tests/data/bad-item-absent-subnet-name.yaml"
+  }
+
+  assert {
+    condition     = length(local.item_incomplete_keys["network.subnets"]) == 1
+    error_message = "an ABSENT subnet `name` must reach the precondition -- it used to throw from locals.tf's cidr_subnet_ranges first, so the guard never spoke"
+  }
+
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+run "a_NULL_identity_role_is_REJECTED_by_name" {
+  command = plan
+
+  variables {
+    input_file = "tests/data/bad-item-null-role.yaml"
+  }
+
+  assert {
+    condition     = length(local.item_incomplete_keys["identity.roleAssignments"]) == 1
+    error_message = "an EXPLICIT null `role` must be reported -- absent and null are different HCL paths and `role` had a fixture for only one of them"
+  }
+
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}
+
+# THE INDEX PREFIX IS ASSERTED, NOT ASSUMED (round-1 F6). Without it,
+# `network.subnets` offenders all report as the same empty key and `distinct()`
+# collapsed two of them into one. This run pins both halves: the entry is
+# identified, and two DIFFERENT offenders stay two.
+run "two_blank_named_subnets_are_reported_SEPARATELY_with_their_indices" {
+  command = plan
+
+  variables {
+    input_file = "tests/data/bad-item-two-blank-subnet-names.yaml"
+  }
+
+  assert {
+    condition     = length(local.item_incomplete_keys["network.subnets"]) == 2
+    error_message = "two blank-named subnets must report as TWO offenders -- keyed on the partial key alone they collapse to one and the operator never learns about the second"
+  }
+
+  assert {
+    condition     = alltrue([for k in local.item_incomplete_keys["network.subnets"] : startswith(k, "[")])
+    error_message = "each offender must carry its [index], or the message names the list without naming the entry"
+  }
+
+  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+}

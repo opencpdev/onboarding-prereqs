@@ -189,7 +189,13 @@ locals {
   # `aks.nodeSubnet` PLANNED CLEANLY with `node_subnet_id = null`. A guard that
   # reads the authored list while the modules read the resolved one is not a
   # guard; it is a second opinion nobody asked for.
-  subnet_cidrs = { for s in local.items_kept["network.subnets"] : s.name => s.addressPrefix }
+  # R-53(a) NULL-SAFE: a blank subnet `name` is REJECTED by the item-identity
+  # precondition in validation.tf, so no ACCEPTED config ever reaches this line
+  # with one. All this guard has to do is not THROW first -- an `Invalid object
+  # key` here names a line of this file and pre-empts the message written to
+  # explain the problem. Excluding blanks cannot loosen anything: the config
+  # carrying one is already on its way to being rejected.
+  subnet_cidrs = { for s in local.items_kept["network.subnets"] : s.name => s.addressPrefix if try(coalesce(s.name, ""), "") != "" }
 
   # R-32: subnet name -> delegation (null when the subnet has none). Same shape
   # and same guarantees as subnet_cidrs above, INCLUDING the item resolution --
@@ -210,7 +216,25 @@ locals {
   # resolved anyway so the two sibling maps cannot drift apart, which is the
   # defect that produced finding 1 in the first place -- but it is NOT claimed
   # to be tested.
-  subnet_delegations = { for s in local.items_kept["network.subnets"] : s.name => try(s.delegation, null) }
+  # R-53(a) NULL-SAFE: a blank subnet `name` is REJECTED by the item-identity
+  # precondition in validation.tf, so no ACCEPTED config ever reaches this line
+  # with one. All this guard has to do is not THROW first -- an `Invalid object
+  # key` here names a line of this file and pre-empts the message written to
+  # explain the problem. Excluding blanks cannot loosen anything: the config
+  # carrying one is already on its way to being rejected.
+  subnet_delegations = { for s in local.items_kept["network.subnets"] : s.name => try(s.delegation, null) if try(coalesce(s.name, ""), "") != "" }
+
+  # ONE null-safe definition of "the names of the subnets that will be built".
+  # R-53 ROUND-1 F1, SECOND INSTANCE: the DL-1 reserved-name preconditions each
+  # inlined `[for s in local.items_kept["network.subnets"] : s.name]`, so an
+  # ABSENT name threw `Unsupported attribute` from a precondition that is a
+  # SIBLING of the item-identity guard on the same `terraform_data.validation`
+  # -- and a sibling cannot be protected by that guard the way `main.tf`'s
+  # module arguments are, because `depends_on` orders the MODULE after the
+  # resource, not one precondition after another. Fixing the first raw read in
+  # `cidr_subnet_ranges` simply moved the throw here. Hence one local the
+  # readers share, rather than a third and fourth copy of the same `try()`.
+  subnet_names_kept = [for s in local.items_kept["network.subnets"] : try(coalesce(s.name, ""), "")]
 }
 
 # ---- CIDR arithmetic helpers (B-04) -----------------------------------------
@@ -238,7 +262,19 @@ locals {
   # clash to whenever the second one is re-enabled. Stricter, never looser.
   cidr_subnet_ranges = [
     for s in try(local.network.subnets, []) : {
-      name  = s.name
+      # R-53 ROUND-1 F1: NULL-SAFE, AND THIS ONE WAS MISSED THE FIRST TIME.
+      # The round-1 reviewer measured it on the shipped tree: an ABSENT subnet
+      # `name` threw `Unsupported attribute` from THIS line and
+      # `terraform_data.validation` never reported at all -- so the new
+      # item-identity precondition was pre-empted by the very opaque failure it
+      # was written to replace. Reproduced before fixing.
+      # The sibling reads in this file and in naming.tf were normalised on
+      # exactly this reasoning and this one, three locals away, was not. A
+      # guard that must be REMEMBERED at each new read of `s.name` is the same
+      # single point of failure; what makes this one safe to leave as a local
+      # fix is that a blank name is REJECTED, so no accepted config reaches
+      # here with one. Pinned by run "an_ABSENT_subnet_name_is_REJECTED_by_name".
+      name  = try(coalesce(s.name, ""), "")
       cidr  = s.addressPrefix
       valid = can(cidrhost(s.addressPrefix, 0)) && can(cidrhost(s.addressPrefix, -1))
       start = can(cidrhost(s.addressPrefix, 0)) ? sum([for i, o in split(".", cidrhost(s.addressPrefix, 0)) : tonumber(o) * pow(256, 3 - i)]) : -1

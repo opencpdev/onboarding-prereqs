@@ -378,24 +378,77 @@ locals {
   # ("Inconsistent conditional result types", measured, not guessed). A splat on
   # a null yields an empty tuple and is a no-op on a list, which is exactly the
   # normalisation wanted, with no second branch to unify against.
+  # R-53(a): `try(x, "")` IS NOT NULL-SAFE, AND THE WHOLE ITEM TIER IS KEYED ON
+  # THESE STRINGS. `try()` catches ERRORS, not nulls -- so an ABSENT field is
+  # caught and defaulted while an EXPLICIT `scope:` with nothing after it hands
+  # the null straight into the template below. MEASURED, all three outcomes,
+  # because the R-53 row described only the middle one:
+  #   - explicit null  -> `Invalid template interpolation value` against a line
+  #     of THIS file. No config key, no remedy. The R-38 opaque class.
+  #   - absent key     -> "" here, but `main.tf` passes `try(ra.role, null)`, so
+  #     the null arrives at `modules/identity/main.tf`'s own content key and
+  #     throws there instead.
+  #   - absent key that ALSO breaks DL-4 -> the DL-4 precondition fires first
+  #     and says something useful, which is why the fixtures for this keep DL-4
+  #     intact; otherwise the good error masks the bad one.
+  # `try(coalesce(x, ""), "")` closes all three: coalesce REJECTS null and
+  # empty alike, that rejection is an error, and the outer try turns it into
+  # "". The point is not the default -- it is that the key BUILDS, so the
+  # precondition in validation.tf gets to speak. Exactly the move already
+  # recorded below for `Duplicate object key`: let the map build, then let the
+  # precondition explain.
+  #
+  # EVERY ONE OF THESE WRAPPERS IS INDIVIDUALLY FALSIFIABLE, and the sentence
+  # that stood here claimed so without having measured it. It said reverting
+  # any one of them to a bare `try(x, "")` is "CAUGHT by section 12", and the
+  # round-1 reviewer falsified BOTH halves: reverting ONLY the identity `role`
+  # wrapper left the whole tree green at 228/0, because `role` had an ABSENT
+  # fixture and no EXPLICIT-NULL one, and bare `try` already returns "" for an
+  # absent key. The section number was wrong too -- two of the wrappers are
+  # caught only by runs in section 14. A one-at-a-time sweep found what a
+  # sweep reverting all three at once could not; the coarse mutant is the
+  # reason the gap shipped. No cite replaces it: the runs move, and a number
+  # here cannot be gated.
   _lifecycle_item_raw = {
     "network.subnets" = {
       level = "network"
       list  = try(local.network.subnets[*], [])
-      keys  = [for s in try(local.network.subnets[*], []) : try(s.name, "")]
+      keys  = [for s in try(local.network.subnets[*], []) : try(coalesce(s.name, ""), "")]
+      blank = [for s in try(local.network.subnets[*], []) : try(coalesce(s.name, ""), "") == ""]
     }
     "identity.roleAssignments" = {
       level = "identity"
       list  = try(local.identity.roleAssignments[*], [])
       keys = [for ra in try(local.identity.roleAssignments[*], []) :
-      "${try(ra.role, "")}|${try(ra.assignee, "")}|${try(ra.scope, "")}"]
+      "${try(coalesce(ra.role, ""), "")}|${try(coalesce(ra.assignee, ""), "")}|${try(coalesce(ra.scope, ""), "")}"]
+      blank = [for ra in try(local.identity.roleAssignments[*], []) :
+      try(coalesce(ra.role, ""), "") == "" || try(coalesce(ra.assignee, ""), "") == "" || try(coalesce(ra.scope, ""), "") == ""]
     }
     "access.aksRbacRoleAssignments" = {
       level = "access"
       list  = try(local.access.aksRbacRoleAssignments[*], [])
       keys = [for ra in try(local.access.aksRbacRoleAssignments[*], []) :
-      "${try(ra.role, "")}|${try(ra.groupObjectId, "")}"]
+      "${try(coalesce(ra.role, ""), "")}|${try(coalesce(ra.groupObjectId, ""), "")}"]
+      blank = [for ra in try(local.access.aksRbacRoleAssignments[*], []) :
+      try(coalesce(ra.role, ""), "") == "" || try(coalesce(ra.groupObjectId, ""), "") == ""]
     }
+  }
+
+  # THE OFFENDERS FOR R-53(a), reported as `[index] partial-key` so the message
+  # names the ENTRY and not merely the list. The empty segment shows WHICH
+  # field went missing -- an identity entry reading `[1] Reader||vnet` has lost
+  # its assignee.
+  #
+  # THE INDEX IS LOAD-BEARING, NOT DECORATION (round-1 F6). Keyed on the
+  # partial key alone, `network.subnets` is identified by `name` and nothing
+  # else, so a blank name reported as `""` told the operator only that SOME
+  # entry had no name -- and `distinct()` then collapsed two such entries into
+  # one, hiding the second. Prefixing the index makes them distinct by
+  # construction, which is why `distinct()` is gone rather than kept.
+  item_incomplete_keys = {
+    for lname, spec in local._lifecycle_item_raw : lname => sort([
+      for i, k in spec.keys : "[${i}] ${k}" if spec.blank[i]
+    ])
   }
 
   # BUILT OVER `distinct(keys)` SO IT CANNOT COLLIDE, and that is a
@@ -559,6 +612,32 @@ locals {
       for k, r in local.item_lifecycle_resolved[lname] : k
       if local.lifecycle_resolved[spec.level].create && r.stated
       && (r.intent == "retain" || r.intent == "conflict")
+    ])
+  }
+
+  # R-53(b). AN ITEM CANNOT BUILD A LEVEL THAT IS NOT BEING BUILT.
+  # OPERATOR DECISION 2026-11-11, recorded in the R-53 row before this code.
+  #
+  # The chain is item -> level -> defaults and the ITEM WINS, so an item
+  # stating `create: true` resolves to create=true -- but the MODULE's `count`
+  # is driven by the LEVEL, so there is no module for that item to live in.
+  # The key is accepted and does nothing, which is the sentence the
+  # `deployed` rejection below already uses.
+  #
+  # THE DECOMMISSIONING SHAPE IS WHY THIS IS NOT COSMETIC: level
+  # `{create:false, delete:true}` plus item `{create:true}` resolves to
+  # `conflict`, which DL-16 REJECTS -- and it escaped, because
+  # `item_lifecycle_unsupported` gates on the level being created.
+  #
+  # KEYED ON `create: true`, NOT ON "the item spoke", AND THAT IS LOAD-BEARING:
+  # run "an_item_that_SPEAKS_inside_a_level_that_is_OFF_is_not_rejected" is a
+  # deliberate pin that switching a level off must not reject its items, and
+  # its speaking item authors `create: FALSE`. Widening this to `r.stated`
+  # turns that run red, which is the signal that the rule has overreached.
+  item_create_true_under_unbuilt_level = {
+    for lname, spec in local._lifecycle_item_lists : lname => sort([
+      for k, it in spec.items : k
+      if try(it.lifecycle.create, null) == true && !local.lifecycle_resolved[spec.level].create
     ])
   }
 

@@ -47,9 +47,15 @@ locals {
   # an item-scope `lifecycle.create: false` currently switches it off, and
   # reading `local.items_kept` here would let that key SILENCE a naming
   # violation. Stricter than the resolved set, never looser.
+  # R-53(a) NULL-SAFE, AND THE NORMALISATION IS A SEPARATE PASS ON PURPOSE:
+  # `contains()` and `startswith()` both throw on a null, and folding a blank
+  # check into the same `if` would rely on HCL short-circuiting an argument it
+  # has already evaluated. Normalising first and filtering second does not.
+  # A blank name is rejected by the item-identity precondition in
+  # validation.tf; this only has to let that message be the one heard.
   naming_unprefixed_subnets = [
-    for s in try(local.network.subnets, []) : s.name
-    if !contains(local.naming_reserved, s.name) && local.naming_prefix != "" && !startswith(s.name, "${local.naming_prefix}-")
+    for n in [for s in try(local.network.subnets, []) : try(coalesce(s.name, ""), "")] : n
+    if n != "" && !contains(local.naming_reserved, n) && local.naming_prefix != "" && !startswith(n, "${local.naming_prefix}-")
   ]
 }
 

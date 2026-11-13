@@ -420,6 +420,31 @@ resource "terraform_data" "validation" {
       error_message = "`lifecycle.deployed` is a LEVEL-scope fact and nothing reads it at item scope, so accepting it here would ship a key that silently does nothing. Stated on these items: ${jsonencode({ for lname, keys in local.item_lifecycle_deployed_stated : lname => keys if length(keys) > 0 })}. It exists to tell a retained-and-standing LEVEL from one that never existed (E-2); move it to the level's own `lifecycle` block."
     }
 
+    precondition {
+      # R-53(a). THE ITEM TIER KEYS ON CONTENT, so a missing or null field is a
+      # KEY problem, and HCL reports key problems against a line of this repo
+      # with no config key and no remedy -- the R-38 opaque class. The keys are
+      # built null-safely in `lifecycle.tf` for the sole purpose of letting
+      # this sentence be the one the operator hears instead.
+      condition = alltrue([
+        for lname, keys in local.item_incomplete_keys : length(keys) == 0
+      ])
+      error_message = "every item in a lifecycle-aware list is identified by its CONTENT, so each field making up that identity has to be present and non-empty. These entries are missing one: ${jsonencode({ for lname, keys in local.item_incomplete_keys : lname => keys if length(keys) > 0 })}. Each is reported as `[index] partial-key`, counting from 0 in the order the entries appear in your file, and the EMPTY SEGMENT of the key is the missing field -- for `network.subnets` the identity is `name` alone, so a blank one reports as `[3] `; for `identity.roleAssignments` it is role|assignee|scope, so `[1] Reader||vnet` has lost its assignee; for `access.aksRbacRoleAssignments` it is role|groupObjectId. Fill the blank field in, or delete the entry."
+    }
+
+    precondition {
+      # R-53(b). OPERATOR DECISION 2026-11-11: REJECT, rather than accept a key
+      # that does nothing. An item's `create` decides membership WITHIN a level
+      # that is being built; it cannot bring the level itself into existence,
+      # because the module's `count` is LEVEL-driven. The decommissioning shape
+      # is a DL-16 `conflict` that escaped `item_lifecycle_unsupported`'s level
+      # gate.
+      condition = alltrue([
+        for lname, keys in local.item_create_true_under_unbuilt_level : length(keys) == 0
+      ])
+      error_message = "an item's `lifecycle.create: true` cannot build a level that is not being built -- the module's `count` is driven by the LEVEL, so the item would be accepted and do nothing. These items state `create: true` inside a level resolving `create: false`: ${jsonencode({ for lname, keys in local.item_create_true_under_unbuilt_level : lname => keys if length(keys) > 0 })}. Switch the level on (`enabled: true`, or `lifecycle.create: true` at LEVEL scope, which wins over `enabled` -- DL-16), or drop the item's `create: true`. If the level is being DECOMMISSIONED (`create: false, delete: true`) this is a conflict, not an oversight: the level is on its way out and the item cannot opt back in."
+    }
+
     # ---- access -------------------------------------------------------------------
     precondition {
       # O-01/R-39: ITEM-RESOLVED (see the identity notes above). The explicit
@@ -525,7 +550,7 @@ resource "terraform_data" "validation" {
       # reserved subnet lifecycled away is NOT there, and this guard exists to
       # say so -- reading the raw list let the plan build the level against a
       # null subnet id.
-      condition     = !local.lifecycle_resolved["egress"].create || contains([for s in local.items_kept["network.subnets"] : s.name], "AzureFirewallSubnet")
+      condition     = !local.lifecycle_resolved["egress"].create || contains(local.subnet_names_kept, "AzureFirewallSubnet")
       error_message = "creating egress requires a subnet named exactly \"AzureFirewallSubnet\" in network.subnets — this reserved name must not be renamed (DL-1)."
     }
 
@@ -534,7 +559,7 @@ resource "terraform_data" "validation" {
       # reserved subnet lifecycled away is NOT there, and this guard exists to
       # say so -- reading the raw list let the plan build the level against a
       # null subnet id.
-      condition     = !local.lifecycle_resolved["bastion"].create || contains([for s in local.items_kept["network.subnets"] : s.name], "AzureBastionSubnet")
+      condition     = !local.lifecycle_resolved["bastion"].create || contains(local.subnet_names_kept, "AzureBastionSubnet")
       error_message = "creating bastion requires a subnet named exactly \"AzureBastionSubnet\" in network.subnets — this reserved name must not be renamed (DL-1)."
     }
 

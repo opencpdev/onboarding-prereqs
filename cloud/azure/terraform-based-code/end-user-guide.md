@@ -823,7 +823,7 @@ It works on the three lists that have items: `network.subnets`,
 **An item statement beats the level's**, which beats `defaults` — so a level
 that is being created can still have individual items left out.
 
-**Three things will be REJECTED at `task plan`, on purpose:**
+**These are REJECTED at `task plan`, on purpose:**
 
 - **`create: false` on its own.** That spelling means *retain* ("it exists,
   stop managing it"), and retain is a **level-scope** feature: `task retain`,
@@ -837,6 +837,24 @@ that is being created can still have individual items left out.
 - **Two identical items in one list.** An item is identified by its content —
   a subnet by `name`, a role assignment by role+assignee+scope, an RBAC binding
   by role+groupObjectId — so two identical entries are one item written twice.
+- **An item missing one of the fields that identify it.** Because an item *is*
+  its content, every field making up that identity has to be present and
+  non-empty — a `name` for a subnet, all of role/assignee/scope for a role
+  assignment, role and groupObjectId for an RBAC binding. Leaving one out, or
+  writing `scope:` with nothing after it, used to fail deep inside Terraform
+  against a line of *this project's* code, naming no key of yours; now the
+  error names the entry as `[index] partial-key`, counting from 0 in the order
+  they appear in your file, with the missing field showing as an empty segment
+  — a role assignment reported as `[1] Reader||vnet` has lost its assignee, and
+  a subnet reported as `[3] ` has no name.
+- **`create: true` on an item whose level is not being built.** An item's
+  `lifecycle` decides membership *within* a level that is being built; it
+  cannot bring the level itself into existence, because whether the level
+  exists at all is decided one tier up. Written under a level that is switched
+  off, it would be accepted and do nothing. If the level is being
+  **decommissioned** (`create: false, delete: true`) it is a straight
+  contradiction — the level is on its way out and the item cannot opt back in.
+  Switch the level on, or drop the item's `create: true`.
 
 **The guards see it.** A subnet you skip is genuinely gone as far as the rest
 of the config is concerned: if `aks.nodeSubnet` names it, or a level needs
