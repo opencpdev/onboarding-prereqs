@@ -107,7 +107,7 @@ egress:
 aks:
   # EXPLICITLY retained with enabled:false. `source == "level"` because
   # lifecycle.create is authored, so this counts as a LIVE dependent -- and
-  # because enabled is false, B-03's "creating aks requires identity to be created"
+  # because enabled is false, the aks -> identity requirement
   # does not fire, which is precisely what makes identity disableable and this
   # edge isolable. I predicted `aks -> network` was NOT independently reachable
   # (B-03 forcing identity on); that was WRONG, and checking beat asserting.

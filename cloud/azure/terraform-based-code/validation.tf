@@ -270,15 +270,18 @@ resource "terraform_data" "validation" {
       # NO `!identity.enabled` CLAUSE, and its absence is the derived result of
       # review finding it untested. Deleting it left the suite 128/0 green, and
       # the R-30 three-answer rule says to classify before recording: it is an
-      # EQUIVALENT MUTANT, not a coverage gap. The precondition whose message is
-      # "creating aks requires network and identity to be created" — cited by
-      # that message and by its run `bad_aks_without_identity_fails` rather than
+      # EQUIVALENT MUTANT, not a coverage gap. The DL-16
+      # `_lifecycle_absent_requirements` gate — which carries the
+      # aks -> network+identity edge in `_lifecycle_requires`, and is cited by
+      # that name and by its run `bad_aks_without_identity_fails` rather than
       # by a line number, because the line number I first used pointed at the
       # WRONG precondition (prose in the R-24 block, not the rule) and this is
-      # the load-bearing justification for a deletion — already
+      # the load-bearing justification for a deletion. R-43 deleted the
+      # hand-written clause this paragraph used to cite; the gate it duplicated
+      # carries the same edge, so the reasoning is unchanged — already
       # requires `aks.enabled` to imply `identity.enabled`, so the only states
-      # that clause could have decided are identity-off/aks-off (where the aks
-      # clause below fires anyway) and identity-off/aks-on (refused by that rule
+      # that clause could have decided are identity-off/aks-off (where the gate
+      # fires anyway) and identity-off/aks-on (refused by that rule
       # regardless, asserted by `bad_aks_without_identity_fails`). A clause that
       # cannot decide any reachable case is not a guard, so it is gone rather
       # than kept with a fixture that could not distinguish it.
@@ -583,11 +586,14 @@ resource "terraform_data" "validation" {
 
     # ---- cross-level enablement -----------------------------------------------
     precondition {
-      # R-24 (Epic-A-I-fixes): this guard is logically SUBSUMED by the
-      # aks.enabled => (network.enabled && identity.enabled) precondition
-      # below — whenever identity.enabled = false and aks.enabled = true, that
-      # broader rule's identity.enabled clause is already false regardless of
-      # useUserAssignedIdentity, so it always fires too. There is no reachable
+      # R-24 (Epic-A-I-fixes): this guard is logically SUBSUMED by the DL-16
+      # `_lifecycle_absent_requirements` gate, which carries the
+      # aks -> network+identity edge in `_lifecycle_requires` — whenever identity
+      # is not created and aks is, that broader rule already fires regardless of
+      # useUserAssignedIdentity. (R-43 deleted the hand-written clause this
+      # paragraph cited as "the precondition below"; the gate it duplicated
+      # carries the same edge, so the subsumption argument is unchanged. The
+      # `.enabled` wording was stale from O-03 independently of R-43.) There is no reachable
       # state where this narrower rule fires alone, so it cannot be given an
       # isolated negative-fixture test independent of the broader one; treat
       # this as defense-in-depth (a clearer, more specific error message for
@@ -598,35 +604,39 @@ resource "terraform_data" "validation" {
       error_message = "aks.useUserAssignedIdentity requires identity to be CREATED (DL-4)."
     }
 
-    precondition {
-      # Discovered while wiring G-03: identity's Network Contributor role
-      # assignment is scoped to the VNet, so identity has a hard runtime
-      # dependency on network existing — without this check, enabling
-      # identity while network is disabled fails with a confusing null-value
-      # error instead of a clear one.
-      condition     = !local.lifecycle_resolved["identity"].create || local.lifecycle_resolved["network"].create
-      error_message = "creating identity requires network to be created (DL-4) — the Network Contributor assignment needs a real VNet to scope to."
-    }
-
-    precondition {
-      condition     = !local.lifecycle_resolved["aks"].create || (local.lifecycle_resolved["network"].create && local.lifecycle_resolved["identity"].create)
-      error_message = "creating aks requires network and identity to be created (DL-4/DL-5)."
-    }
-
-    precondition {
-      condition     = !local.lifecycle_resolved["access"].create || local.lifecycle_resolved["aks"].create
-      error_message = "creating access requires aks to be created."
-    }
-
-    precondition {
-      condition     = !local.lifecycle_resolved["bastion"].create || local.lifecycle_resolved["network"].create
-      error_message = "creating bastion requires network to be created."
-    }
-
-    precondition {
-      condition     = !local.lifecycle_resolved["egress"].create || local.lifecycle_resolved["network"].create
-      error_message = "creating egress requires network to be created."
-    }
+    # ---- THE FIVE HAND-WRITTEN CROSS-LEVEL CLAUSES WERE DELETED HERE (R-43) ----
+    #
+    # They encoded identity->network, aks->network+identity, access->aks,
+    # bastion->network and egress->network by hand, duplicating the SAME edges
+    # that `_lifecycle_requires` above already carries and that the
+    # `_lifecycle_absent_requirements` precondition below already enforces.
+    #
+    # WHY DELETED RATHER THAN KEPT AS DEFENCE-IN-DEPTH. Two representations of
+    # one rule set, with nothing mechanical tying them, is the hazard the header
+    # comment above `_lifecycle_requires` already records as HAVING HAPPENED --
+    # the first version of that map silently omitted identity->network. Keeping
+    # both also made each edge UNFALSIFIABLE: deleting an edge from the table
+    # left the whole suite green, because the hand-written clause for the same
+    # edge still fired on the same fixture. Measured, do not re-derive from this
+    # comment: ~/.claude-bg/r43_red1.log (edge deleted from the table, suite
+    # stays green) and ~/.claude-bg/r43_edges3.log (per edge, which side catches
+    # which fixture).
+    #
+    # NOT deleted, and why:
+    #   * the aks.useUserAssignedIdentity clause ABOVE -- R-24 recorded it as
+    #     subsumed and deliberately unisolatable, kept for its error message.
+    #   * the remote_dns clause BELOW -- it also asserts dnsResolver.inboundSubnet
+    #     EXISTS, which the table cannot express, and r43_edges3 measured it as
+    #     the only side catching its own fixtures.
+    #   * `_lifecycle_requires` itself -- `_lifecycle_orphaned_dependents` reads
+    #     the same table, so it is load-bearing independently of this gate.
+    #
+    # KNOWN GAP, recorded rather than papered over: no fixture violates
+    # remote_dns->network as a PURE dependency (both its fixtures violate the
+    # inboundSubnet rule instead), so that edge is unproven in the
+    # ABSENT-REQUIREMENT direction only. It IS pinned in the ORPHAN direction, by
+    # `decommissioning_network_under_a_live_remote_dns_is_rejected` via
+    # `_lifecycle_orphaned_dependents` -- measured, ~/.claude-bg/r43_whichrun1.log.
 
     precondition {
       condition = !local.lifecycle_resolved["remote_dns"].create || (
@@ -786,7 +796,7 @@ resource "terraform_data" "validation" {
     # decommission both give `count = 0`, hence a null output.
     precondition {
       condition     = length(local._lifecycle_absent_requirements) == 0
-      error_message = "lifecycle: a level being created depends on one that will not be created (DL-16): ${join("; ", local._lifecycle_absent_requirements)}. Terraform reads the required level's module outputs, and a level that is not created has count 0 -- the dependent would be planned with null attributes. Retain or decommission the dependent as well, or set the required level back to create:true."
+      error_message = "lifecycle: a level being created depends on one that will not be created (DL-16): ${join("; ", local._lifecycle_absent_requirements)}. Terraform reads the required level's module outputs, and a level that is not created has count 0 -- the dependent would be planned with null attributes. Retain or decommission the dependent as well, or set the required level back to create:true. Per-edge rationale, preserved from the clauses R-43 deleted: identity requires network because its Network Contributor assignment must scope to a real VNet (DL-4); aks requires both network and identity (DL-4/DL-5)."
     }
 
     # The dependency map may only name levels the resolver actually resolves.

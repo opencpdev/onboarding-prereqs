@@ -287,9 +287,9 @@ run "bad_ca_enabled_without_targetappid_fails" {
 #   * !aks.enabled (the deliberate gate) -> wrong_role_is_permitted_when_aks_is_disabled
 # Each was measured as the SOLE detector of its own run (clause stubbed to
 # `true`, or the gate deleted; 4 for 4). A fifth clause, `!identity.enabled`,
-# was deleted rather than tested: the precondition whose message is
-# "creating aks requires network and identity to be created" (asserted by
-# `bad_aks_without_identity_fails`) already makes
+# was deleted rather than tested: the DL-16 `_lifecycle_absent_requirements`
+# gate in validation.tf, which carries the aks -> network+identity edge
+# (asserted by `bad_aks_without_identity_fails`), already makes
 # `aks.enabled` imply `identity.enabled`, so it could not decide any reachable
 # case — an equivalent mutant under R-30's three-answer rule, not a gap.
 #
@@ -680,7 +680,10 @@ run "bad_outboundtype_fails" {
 }
 
 run "bad_cross_level_fails" {
-  # violates: creating aks requires network to be created + identity.enabled (B-06, DL-4/DL-5)
+  # violates: aks -> network+identity (DL-4/DL-5), now enforced by the DL-16
+  # `_lifecycle_absent_requirements` gate -- R-43 deleted the hand-written B-06
+  # clause that duplicated it. This run is also the SOLE pin on that gate:
+  # neutralising the gate's condition fails exactly this run (~/.claude-bg/r43_gatepin1.log).
   command = plan
   variables {
     input_file = "tests/data/bad-cross-level.yaml"
@@ -697,7 +700,9 @@ run "bad_access_without_aks_fails" {
   # Isolated from valid.yaml by flipping ONLY aks.enabled to false — network/
   # identity/bastion/egress all stay at their valid.yaml defaults, so no
   # other B-06 guard can fire.
-  # violates: creating access requires aks to be created (B-06).
+  # violates: access -> aks, now enforced by the DL-16
+  # `_lifecycle_absent_requirements` gate -- R-43 deleted the hand-written
+  # B-06 clause that duplicated it.
   command = plan
   variables {
     input_file = "tests/data/bad-access-without-aks.yaml"
@@ -715,7 +720,9 @@ run "bad_egress_without_network_fails" {
   # guards the moment network.enabled = false, contaminating the isolation.
   # Built from all-levels-disabled.yaml (every level already off) with ONLY
   # egress.enabled flipped to true, so egress's guard fires alone.
-  # violates: creating egress requires network to be created (B-06).
+  # violates: egress -> network, now enforced by the DL-16
+  # `_lifecycle_absent_requirements` gate -- R-43 deleted the hand-written
+  # B-06 clause that duplicated it.
   command = plan
   variables {
     input_file = "tests/data/bad-egress-without-network.yaml"
@@ -734,7 +741,9 @@ run "bad_identity_without_network_fails" {
   # all forced off too (access off because aks off would otherwise trip the
   # unrelated access=>aks guard) — identity.enabled stays the only enabled
   # level left standing against network.enabled = false.
-  # violates: creating identity requires network to be created (B-06, DL-4).
+  # violates: identity -> network (DL-4), now enforced by the DL-16
+  # `_lifecycle_absent_requirements` gate -- R-43 deleted the hand-written
+  # B-06 clause that duplicated it.
   command = plan
   variables {
     input_file = "tests/data/bad-identity-without-network.yaml"
@@ -757,7 +766,9 @@ run "bad_aks_without_identity_fails" {
   # (irrelevant here since network stays on, but kept off per spec anyway).
   # access.enabled stays true — aks.enabled is still true here, so access=>aks
   # is unaffected.
-  # violates: creating aks requires network and identity to be created (B-06, DL-4/DL-5).
+  # violates: aks -> network+identity (DL-4/DL-5), now enforced by the DL-16
+  # `_lifecycle_absent_requirements` gate -- R-43 deleted the hand-written
+  # B-06 clause that duplicated it.
   command = plan
   variables {
     input_file = "tests/data/bad-aks-without-identity.yaml"
@@ -774,7 +785,9 @@ run "bad_bastion_without_network_fails" {
   # forced off (access off because aks off would otherwise trip access=>aks)
   # — bastion.enabled stays the only enabled level left standing against
   # network.enabled = false.
-  # violates: creating bastion requires network to be created (B-06).
+  # violates: bastion -> network, now enforced by the DL-16
+  # `_lifecycle_absent_requirements` gate -- R-43 deleted the hand-written
+  # B-06 clause that duplicated it.
   command = plan
   variables {
     input_file = "tests/data/bad-bastion-without-network.yaml"

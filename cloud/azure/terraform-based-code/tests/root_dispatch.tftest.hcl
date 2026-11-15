@@ -1142,8 +1142,8 @@ run "aks_disabled_while_the_other_enabled_levels_are_on" {
   # aks guard to `count = try(local.network.enabled, false) ? 1 : 0` left the
   # suite 116/116 green — NO fixture had aks.enabled false at all.
   #
-  # access is false in this fixture and that is FORCED by validation.tf's
-  # "creating access requires aks to be created" precondition, so `aks <- access` remains
+  # access is false in this fixture and that is FORCED by validation.tf's DL-16
+  # `_lifecycle_absent_requirements` gate (the access -> aks edge), so `aks <- access` remains
   # indistinguishable. That is a constraint-forced equivalent mutant, not a gap:
   # the two flags cannot differ in a valid config. Every other key
   # (network/identity/bastion/dnsResolver, all true here) is discriminated, and

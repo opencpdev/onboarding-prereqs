@@ -5,8 +5,8 @@
 # fixture, rewriting that guard to `try(local.network.enabled, false)` left the
 # suite green (measured 116/116) — NO fixture had aks.enabled false at all.
 #
-# access is false here too, and that is FORCED, not a choice: validation.tf's
-# "creating access requires aks to be created" precondition rejects access-without-aks
+# access is false here too, and that is FORCED, not a choice: validation.tf
+# rejects access without aks
 # (tests/data/bad-access-without-aks.yaml exists to prove it). So `aks <- access`
 # stays indistinguishable — a constraint-forced equivalent mutant, not a fixture
 # gap, because the two flags CANNOT differ in a valid config. Every other key
