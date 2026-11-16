@@ -225,7 +225,7 @@ OUT="$(run_decom_env PLAN_RC=0 UP_RC=0)"
 has "DELEGATED plan.sh" "$(cat "$CALL_LOG")" "CASE 12: it actually INVOKES scripts/plan.sh"
 has "DELEGATED up.sh" "$(cat "$CALL_LOG")" "CASE 12b: and scripts/up.sh"
 check "CASE 12c: in that order — plan BEFORE up" \
-  "$(grep -n 'DELEGATED' "$CALL_LOG" | head -1 | cut -d: -f2-)" "DELEGATED plan.sh"
+  "$(grep -n 'DELEGATED' "$CALL_LOG" | sed -n '1p' | cut -d: -f2-)" "DELEGATED plan.sh"
 has "rc=0" "$OUT" "CASE 12d: and a clean delegation succeeds"
 
 # CASE 12e — A FAILING plan ABORTS BEFORE up IS REACHED. Planning is what

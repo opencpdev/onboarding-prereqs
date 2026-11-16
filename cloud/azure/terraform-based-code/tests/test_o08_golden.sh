@@ -1275,7 +1275,7 @@ golden() { # $1 = description, $2 = actual file, $3 = golden basename under test
   printf '%s\n' "$3" >> "$WORK/golden_seen"
   if [ ! -r "$exp" ]; then bad "$1 (golden tests/data/$3 is missing or unreadable)"; return; fi
   d="$(diff -u "$exp" "$2" 2>&1)"
-  if [ -z "$d" ]; then ok "$1"; else bad "$1"; printf '%s\n' "$d" | head -60; fi
+  if [ -z "$d" ]; then ok "$1"; else bad "$1"; printf '%s\n' "$d" | sed -n '1,60p'; fi
 }
 
 # NON-TTY RUN. Streams are captured SEPARATELY, which is itself part of what is
@@ -2343,7 +2343,7 @@ C51_SEEN=0
 for _w in $C51_WRAPPERS; do
   case "$C51_USED" in
     *" $_w "*) C51_SEEN=$((C51_SEEN+1))
-               c51_opening | grep -qx "$_w" || C51_MISSING="$C51_MISSING $_w" ;;
+               c51_opening | grep -x "$_w" >/dev/null || C51_MISSING="$C51_MISSING $_w" ;;
   esac
 done
 C51_OPEN_N="$(c51_opening | wc -l)"
@@ -3893,7 +3893,7 @@ mut "the destructive append on the path 'a' opens is DELETED" \
 # have gone AND the `y` arm's own append to still be standing.
 post_m14() { # $1 = the mutated copy
   [ "$(grep -cE 'APPROVED_DESTRUCTIVE="\$\{APPROVED_DESTRUCTIVE\}' "$1")" -eq 2 ] || return 1
-  grep -A1 'y|Y) APPROVED=' "$1" | grep -q 'APPROVED_DESTRUCTIVE' || return 1
+  grep -A1 'y|Y) APPROVED=' "$1" | grep 'APPROVED_DESTRUCTIVE' >/dev/null || return 1
   return 0
 }
 mut "the destructive append in the 'a' arm ITSELF is DELETED" \
@@ -4308,7 +4308,7 @@ c21_eq "approve.sh still has the six \$APPROVED feeds the table measures" "$N_FE
 # inside the case that exists to stop typed numbers (round-6 F5). The arm is
 # now located by its STRUCTURE (`) _destructive=1 ;;`) and its alternatives
 # are counted by splitting on `|`, so dropping one reads as 3.
-ARMS_RAW="$(sed -n 's/^[[:space:]]*\(.*\)) _destructive=1 ;;.*/\1/p' "$APPROVE" | head -1)"
+ARMS_RAW="$(sed -n 's/^[[:space:]]*\(.*\)) _destructive=1 ;;.*/\1/p' "$APPROVE" | sed -n '1p')"
 N_ARMS="$(printf '%s' "$ARMS_RAW" | awk -F'|' '{print NF}')"
 c21_eq "the destructive classifier still has its four alternatives" "${N_ARMS:-0}" "4"
 

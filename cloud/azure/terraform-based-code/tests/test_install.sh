@@ -93,14 +93,14 @@ check "no terraform/tofu => non-zero exit" "$([ "$RC" -ne 0 ] && echo 0 || echo 
 # Anchored to the sentence, not to the word. `grep -qiE 'terraform|tofu'` was
 # VACUOUS: the install-URL line contains "terraform", so replacing the message
 # with "no IaC binary found" left the suite green (measured by review).
-printf '%s\n' "$OUT" | grep -q 'neither terraform nor tofu' \
+grep -q 'neither terraform nor tofu' <<< "$OUT" \
   && check "the failure states that neither terraform nor tofu was found" 0 \
   || check "the failure states that neither terraform nor tofu was found" 1
 # Anchored to the actual URLs. `grep -qiE 'install|https?://'` was VACUOUS —
 # every line of this script starts with "install:", so a replacement guidance of
 # "install it" satisfied it. Measured: stripping the real guidance left the suite
 # green.
-printf '%s\n' "$OUT" | grep -qE 'developer\.hashicorp\.com|opentofu\.org' \
+grep -qE 'developer\.hashicorp\.com|opentofu\.org' <<< "$OUT" \
   && check "the failure carries a real install URL for terraform or tofu" 0 \
   || check "the failure carries a real install URL for terraform or tofu" 1
 rm -rf "$P1"   # free the copy immediately; see the disk guard above
@@ -113,11 +113,11 @@ make_stubs "$WORK/bin2" yes yes
 P2="$WORK/p2"; isolated_copy "$P2"; rm -f "$P2/tests/terratest/go.mod"
 OUT="$(env -i PATH="$WORK/bin2" HOME="$WORK" /bin/bash "$P2/scripts/install.sh" 2>&1)"; RC=$?
 check "absent tests/terratest/go.mod does NOT fail the install" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -qi 'skip' && check "the Go step reports that it skipped" 0 || check "the Go step reports that it skipped" 1
+grep -qi 'skip' <<< "$OUT" && check "the Go step reports that it skipped" 0 || check "the Go step reports that it skipped" 1
 # `M-05` alone. The `|terratest` alternative made this VACUOUS — the skip line
 # names the path `tests/terratest/go.mod`, so deleting the M-05 sentence
 # entirely left the suite green.
-printf '%s\n' "$OUT" | grep -q 'M-05' \
+grep -q 'M-05' <<< "$OUT" \
   && check "the skip names M-05 as what will introduce the Go tests" 0 \
   || check "the skip names M-05 as what will introduce the Go tests" 1
 rm -rf "$P2"
@@ -136,13 +136,13 @@ check "go.mod present but go absent => non-zero exit" "$([ "$RC" -ne 0 ] && echo
 # run (via `go mod download` hitting "command not found"), and its error text
 # satisfied `grep -qi 'go'` and `grep -qiE '...|install'` alike — every line here
 # begins "install:". Anchored to the specific message and URL.
-printf '%s\n' "$OUT" | grep -q 'the Go toolchain is not on PATH' \
+grep -q 'the Go toolchain is not on PATH' <<< "$OUT" \
   && check "the failure states the Go TOOLCHAIN is missing (not a generic go error)" 0 \
   || check "the failure states the Go TOOLCHAIN is missing (not a generic go error)" 1
-printf '%s\n' "$OUT" | grep -q 'go\.dev/dl' \
+grep -q 'go\.dev/dl' <<< "$OUT" \
   && check "the Go failure carries the go.dev install URL" 0 \
   || check "the Go failure carries the go.dev install URL" 1
-printf '%s\n' "$OUT" | grep -q 'only when running Terratest' \
+grep -q 'only when running Terratest' <<< "$OUT" \
   && check "the Go failure explains WHY go is required here (PRD §16)" 0 \
   || check "the Go failure explains WHY go is required here (PRD §16)" 1
 rm -rf "$P3"
@@ -216,7 +216,7 @@ check "a MISSING .terraform.lock.hcl fails the install rather than being regener
 [ ! -f "$P6/.terraform.lock.hcl" ] \
   && check "no lock file is written when one was absent (nothing silently re-resolved)" 0 \
   || check "no lock file is written when one was absent (nothing silently re-resolved)" 1
-printf '%s\n' "$OUT" | grep -q 'refuses to create one' \
+grep -q 'refuses to create one' <<< "$OUT" \
   && check "the refusal says it will not create a lock, and why" 0 \
   || check "the refusal says it will not create a lock, and why" 1
 [ ! -d "$P6/.terraform" ] \
@@ -257,7 +257,7 @@ LOCK7_AFTER="$(cat "$P7/.terraform.lock.hcl")"
 [ "$LOCK7_BEFORE" = "$LOCK7_AFTER" ] \
   && check "REPRODUCIBLE: the lock is NOT rewritten to cover a new provider" 0 \
   || check "REPRODUCIBLE: the lock is NOT rewritten to cover a new provider" 1
-printf '%s\n' "$OUT" | grep -q 'init -upgrade' \
+grep -q 'init -upgrade' <<< "$OUT" \
   && check "the refusal tells the operator how to update the lock deliberately" 0 \
   || check "the refusal tells the operator how to update the lock deliberately" 1
 
@@ -274,14 +274,14 @@ printf '%s\n' "$OUT" | grep -q 'init -upgrade' \
 # That string appears only on the readonly path. Coupled to terraform's wording
 # on purpose — it is the only offline, non-flaky evidence that the flag is in
 # play, and a wording change here should force a re-read of this case.
-printf '%s\n' "$OUT" | grep -q 'Provider dependency changes detected' \
+grep -q 'Provider dependency changes detected' <<< "$OUT" \
   && check "readonly REFUSED offline (terraform's own lock error), proving the flag is in play" 0 \
   || check "readonly REFUSED offline (terraform's own lock error), proving the flag is in play" 1
 
 # ...and the refusal must come from the FLAG, not from the post-install
 # comparison. That comparison is a fallback for a lock already rewritten; if it
 # is what fired, the flag was not doing its job.
-printf '%s\n' "$OUT" | grep -q 'changed during install' \
+grep -q 'changed during install' <<< "$OUT" \
   && check "the refusal came from the flag, NOT from the post-install fallback" 1 \
   || check "the refusal came from the flag, NOT from the post-install fallback" 0
 rm -rf "$P7"
@@ -301,14 +301,14 @@ if command -v task >/dev/null 2>&1; then
   make_stubs "$WORK/bin8" yes no
   TOUT="$(cd "$P8" && env PATH="$WORK/bin8:$PATH" task install 2>&1)"; TRC=$?
   check "task install runs and succeeds (stubbed terraform, no go.mod)" "$([ "$TRC" -eq 0 ] && echo 0 || echo 1)"
-  printf '%s\n' "$TOUT" | grep -q 'install: done' \
+  grep -q 'install: done' <<< "$TOUT" \
     && check "task install reaches the script's completion line" 0 \
     || check "task install reaches the script's completion line" 1
   # and the task must propagate failure, or CI gates nothing
   mv "$P8/.terraform.lock.hcl" "$P8/lock.bak"
   TOUT2="$(cd "$P8" && env PATH="$WORK/bin8:$PATH" task install 2>&1)"; TRC2=$?
   check "task install propagates the script's FAILURE (non-zero)" "$([ "$TRC2" -ne 0 ] && echo 0 || echo 1)"
-  printf '%s\n' "$TOUT2" | grep -q 'refuses to create one' \
+  grep -q 'refuses to create one' <<< "$TOUT2" \
     && check "task install surfaces the script's own message, not a generic task error" 0 \
     || check "task install surfaces the script's own message, not a generic task error" 1
   rm -rf "$P8"
@@ -327,7 +327,7 @@ TOFU_DIR="$WORK/bin9"; rm -rf "$TOFU_DIR"; mkdir -p "$TOFU_DIR"
 printf '#!/bin/bash\nexit 0\n' > "$TOFU_DIR/tofu"; chmod +x "$TOFU_DIR/tofu"
 OUT="$(env -i PATH="$TOFU_DIR" HOME="$WORK" /bin/bash "$P9/scripts/install.sh" 2>&1)"; RC=$?
 check "tofu alone satisfies the IaC dependency" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -qE '^install: using tofu' \
+grep -qE '^install: using tofu' <<< "$OUT" \
   && check "the report names tofu as the binary in use" 0 \
   || check "the report names tofu as the binary in use" 1
 rm -rf "$P9"
@@ -343,7 +343,7 @@ P10="$WORK/p10"; isolated_copy "$P10"
 make_stubs "$WORK/bin10" yes no
 OUT="$(cd "$P10/scripts" && env -i PATH="$WORK/bin10" HOME="$WORK" /bin/bash install.sh 2>&1)"; RC=$?
 check "basename invocation succeeds (PROJECT_DIR resolves)" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -qE 'Not a directory|cannot resolve the project directory' \
+grep -qE 'Not a directory|cannot resolve the project directory' <<< "$OUT" \
   && check "basename invocation emits no cd error" 1 \
   || check "basename invocation emits no cd error" 0
 rm -rf "$P10"
@@ -360,7 +360,7 @@ printf '#!/bin/bash\nexit 0\n' > "$FAILGO/terraform"; chmod +x "$FAILGO/terrafor
 printf '#!/bin/bash\necho "go: simulated download failure" >&2\nexit 1\n' > "$FAILGO/go"; chmod +x "$FAILGO/go"
 OUT="$(env -i PATH="$FAILGO" HOME="$WORK" /bin/bash "$P11/scripts/install.sh" 2>&1)"; RC=$?
 check "a failing 'go mod download' FAILS the install" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -q 'go mod download failed' \
+grep -q 'go mod download failed' <<< "$OUT" \
   && check "the Go download failure is reported as such" 0 \
   || check "the Go download failure is reported as such" 1
 rm -rf "$P11"
@@ -382,10 +382,10 @@ printf '#!/bin/bash\necho "Error: Failed to query available provider packages" >
 chmod +x "$BADTF/terraform"
 OUT="$(env -i PATH="$BADTF" HOME="$WORK" /bin/bash "$P12/scripts/install.sh" 2>&1)"; RC=$?
 check "an unrelated init failure fails the install" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-printf '%s\n' "$OUT" | grep -q 'NOT a lock-coverage failure' \
+grep -q 'NOT a lock-coverage failure' <<< "$OUT" \
   && check "an unrelated init failure says it is NOT a lock-coverage problem" 0 \
   || check "an unrelated init failure says it is NOT a lock-coverage problem" 1
-printf '%s\n' "$OUT" | grep -q 'init -upgrade' \
+grep -q 'init -upgrade' <<< "$OUT" \
   && check "an unrelated init failure does NOT advise 'init -upgrade' (it would rewrite the lock)" 1 \
   || check "an unrelated init failure does NOT advise 'init -upgrade' (it would rewrite the lock)" 0
 rm -rf "$P12"

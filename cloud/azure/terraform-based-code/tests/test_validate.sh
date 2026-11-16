@@ -147,9 +147,9 @@ grep -q '| validate' "$WORK/calls.log" \
 # ---- F3: the ORDER the header and the row both claim (T4's order) ----
 # Swapping gates 1 and 2 left the suite green, so the claim was decorative.
 # calls.log already records invocations in order, so this is nearly free.
-FMT_LINE="$(grep -n '| fmt' "$WORK/calls.log" | head -1 | cut -d: -f1)"
-VAL_LINE="$(grep -n '| validate' "$WORK/calls.log" | head -1 | cut -d: -f1)"
-TFL_LINE="$(grep -n '| tflint' "$WORK/calls.log" | head -1 | cut -d: -f1)"
+FMT_LINE="$(grep -n '| fmt' "$WORK/calls.log" | sed -n '1p' | cut -d: -f1)"
+VAL_LINE="$(grep -n '| validate' "$WORK/calls.log" | sed -n '1p' | cut -d: -f1)"
+TFL_LINE="$(grep -n '| tflint' "$WORK/calls.log" | sed -n '1p' | cut -d: -f1)"
 [ -n "$FMT_LINE" ] && [ -n "$VAL_LINE" ] && [ "$FMT_LINE" -lt "$VAL_LINE" ] \
   && check "fmt runs BEFORE validate (PRD §14 T4 order)" 0 \
   || check "fmt runs BEFORE validate (PRD §14 T4 order)" 1

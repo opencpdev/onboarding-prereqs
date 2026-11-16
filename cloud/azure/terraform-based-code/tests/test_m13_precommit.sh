@@ -242,7 +242,7 @@ _needs_class() {   # _needs_class <hook-id> <example-path>...
   f="$(yq -r "[.repos[].hooks[] | select(.id == \"$id\") | (.files // \"\")][0] // \"\"" "$CFG" 2>/dev/null)"
   [ -n "$f" ] && [ "$f" != "null" ] || { _class_gaps="$_class_gaps $id(no-pattern)"; return; }
   for p in "$@"; do
-    printf '%s\n' "$p" | grep -qE "$f" || _class_gaps="$_class_gaps $id:${p##*/}"
+    grep -qE "$f" <<< "$p" || _class_gaps="$_class_gaps $id:${p##*/}"
   done
 }
 _needs_class check-refs \
@@ -364,8 +364,8 @@ if [ -r "$_ci" ]; then
   # that the string PRE_COMMIT_VERSION appeared SOMEWHERE, which the `env:`
   # declaration satisfied on its own, so deleting the install line passed.
   _pcv="$(yq -r '.env.PRE_COMMIT_VERSION // ""' "$_ci" 2>/dev/null)"
-  if printf '%s' "$_pr_runs" | grep -qF 'pipx install "pre-commit==${PRE_COMMIT_VERSION}"' \
-     && printf '%s' "$_pcv" | grep -qE '^[0-9]+\.[0-9]+'; then
+  if printf '%s' "$_pr_runs" | grep -F 'pipx install "pre-commit==${PRE_COMMIT_VERSION}"' >/dev/null \
+     && printf '%s' "$_pcv" | grep -E '^[0-9]+\.[0-9]+' >/dev/null; then
     check "and installs pre-commit at a pinned, concrete version" 0
   else
     echo "   install line present: $(printf '%s' "$_pr_runs" | grep -cF 'pre-commit==' || true); env.PRE_COMMIT_VERSION='${_pcv:-<absent>}'"

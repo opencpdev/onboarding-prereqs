@@ -81,12 +81,12 @@ _gls_rc=$?
 # so it cannot detect a list that was truncated or repointed — review made
 # exactly that point by repointing the scan at a single file and planting a
 # key elsewhere. These are files that must be in any correct tracked set.
-printf '%s\n' "$TRACKED" | grep -qx "README.md" \
+grep -qx "README.md" <<< "$TRACKED" \
   || die "the tracked list is missing README.md — either the list is wrong or git\
  returned a partial answer; re-run, and if it persists the scan scope is broken"
-printf '%s\n' "$TRACKED" | grep -qx "versions.tf" \
+grep -qx "versions.tf" <<< "$TRACKED" \
   || die "the tracked list is missing versions.tf — the file list is wrong, not the tree"
-printf '%s\n' "$TRACKED" | grep -qE '^modules/.*\.tf$' \
+grep -qE '^modules/.*\.tf$' <<< "$TRACKED" \
   || die "the tracked list contains no module .tf files — the scan would miss most of the code"
 
 README="$(cat README.md 2>/dev/null)"
@@ -287,7 +287,7 @@ $line"; continue ;;
       for f in ${line#client secret value: }; do
         [ -n "$f" ] || continue
         grep -hIE -e "$_CS_RE" -- "$f" 2>/dev/null \
-          | grep -qvE "$_CS_REF_RE" \
+          | grep -vE "$_CS_REF_RE" >/dev/null \
           && _scan_hits="$_scan_hits
 client secret value: $f"
       done
@@ -620,7 +620,7 @@ while IFS= read -r _f; do
       index($0, d) == 1 { inb = 1 }
       inb { print }
       inb && /^}/ { exit }
-    ' "$_f" | grep -qE '^[[:space:]]*sensitive[[:space:]]*=[[:space:]]*true' \
+    ' "$_f" | grep -E '^[[:space:]]*sensitive[[:space:]]*=[[:space:]]*true' >/dev/null \
       || _unmarked="$_unmarked $_f:$_name"
   done <<< "$(grep -hoE '^(variable|output) "[^"]*(secret|password|passwd|token|credential|connection|key|config|cert|pem|pfx)[^"]*"' "$_f" 2>/dev/null)"
 done <<< "$(printf '%s\n' "$TRACKED" | grep -E '\.tf$')"

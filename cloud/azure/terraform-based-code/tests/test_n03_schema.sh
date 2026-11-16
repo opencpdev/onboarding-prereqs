@@ -87,7 +87,7 @@ SWEEP_ERR="$(cat "$_sweep_err")"; rm -f "$_sweep_err"
   || { printf '%s\n' "$SWEEP_ERR" | tail -20 | sed 's/^/   /'; \
        check "and it passes against the pinned providers" 1; }
 
-_num() { printf '%s\n' "$SWEEP_OUT" | grep -oE "$1: [0-9]+" | grep -oE '[0-9]+' | head -1; }
+_num() { printf '%s\n' "$SWEEP_OUT" | grep -oE "$1: [0-9]+" | grep -oE '[0-9]+' | sed -n '1p'; }
 _blocks="$(_num 'blocks inspected')"
 _s8="$(_num 's8 tokens classified')"
 _attrs="$(_num 'code attribute paths resolved')"
@@ -209,11 +209,11 @@ _plant() {   # _plant <label> <anchor> <replacement>
   # fired its intended detector from one that failed for an unrelated reason —
   # and a plant whose anchor rots would look identical. Each axis names the
   # detector it expects to hear from.
-  if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -qF -- "$4"; then
+  if [ "$rc" -ne 0 ] && grep -qF -- "$4" <<< "$out"; then
     check "the sweep catches $label" 0
   else
     echo "   rc=$rc; expected message fragment: $4"
-    printf '%s\n' "$out" | grep -E "FAILED" | head -2 | sed 's/^/     got: /'
+    printf '%s\n' "$out" | grep -E "FAILED" | sed -n '1,2p' | sed 's/^/     got: /'
     check "the sweep catches $label" 1
   fi
 }

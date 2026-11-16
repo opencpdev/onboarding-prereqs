@@ -121,7 +121,7 @@ TASKS="$(awk '
 # README's own history cites.
 LEVELS="$(printf '%s\n' "$TASKS" | grep '^up:' | grep -vx 'up:incremental')"
 [ -n "$LEVELS" ] || die "derived no up:<level> tasks — the exemption would be vacuous"
-printf '%s\n' "$LEVELS" | grep -qx 'up:incremental' \
+grep -qx 'up:incremental' <<< "$LEVELS" \
   && die "up:incremental is in the level exemption; it is not a level"
 
 # ---- derive hard-required vs OPTIONAL tools from the scripts' own guards ---
@@ -182,7 +182,7 @@ OPT_TOOLS="$(grep -hoE '\[[0-9]/[0-9]\] [a-z0-9_-]+ SKIPPED — not on PATH' scr
 # disagreeing with the README.
 PRD_FILE="../prd-and-tracker-files/terraform/PRD.md"
 [ -r "$PRD_FILE" ] || die "cannot read $PRD_FILE to derive the pipeline order"
-PIPELINE="$(grep -ohE 'CI job = `task [a-z: ]+`' "$PRD_FILE" | head -1 \
+PIPELINE="$(grep -ohE 'CI job = `task [a-z: ]+`' "$PRD_FILE" | sed -n '1p' \
             | sed -E 's/^CI job = `task //; s/`$//' | tr ' ' '\n' | grep -v '^$')"
 [ -n "$PIPELINE" ] || die "derived no pipeline order from $PRD_FILE — the PRD's phrasing moved"
 
@@ -192,7 +192,7 @@ PIPELINE="$(grep -ohE 'CI job = `task [a-z: ]+`' "$PRD_FILE" | head -1 \
 QS_SEQ="$(printf '%s\n' "$QUICKSTART" | grep -oE '^task [a-z:<>][a-zA-Z0-9:<>_ -]*' \
           | sed 's/^task //' | tr ' ' '\n' | grep -v '^$')"
 [ -n "$QS_SEQ" ] || die "found no 'task ...' commands in the Quickstart — the grep is wrong"
-_qs_pos() { printf '%s\n' "$QS_SEQ" | grep -nxF "$1" | head -1 | cut -d: -f1; }
+_qs_pos() { printf '%s\n' "$QS_SEQ" | grep -nxF "$1" | sed -n '1p' | cut -d: -f1; }
 
 # =============================================================================
 # CASE 1 — every task the README names really exists.
@@ -205,7 +205,7 @@ while IFS= read -r _t; do
   [ -n "$_t" ] || continue
   # `task up:<level>` is a documented placeholder for the real level tasks.
   [ "$_t" = "up:<level>" ] && continue
-  printf '%s\n' "$TASKS" | grep -qx -- "$_t" || _unknown="$_unknown $_t"
+  grep -qx -- "$_t" <<< "$TASKS" || _unknown="$_unknown $_t"
 done <<< "$(grep -oE '^task [a-zA-Z][a-zA-Z0-9:_<>-]*' README.md | sed 's/^task //' | sort -u)"
 [ -z "$_unknown" ] \
   && check "every task the README names exists in the Taskfile" 0 \
@@ -221,7 +221,7 @@ while IFS= read -r _t; do
   [ -n "$_t" ] || continue
   # Exempt ONLY the derived level names — see LEVELS above for why `up:*` is
   # the wrong exemption.
-  printf '%s\n' "$LEVELS" | grep -qx -- "$_t" && continue
+  grep -qx -- "$_t" <<< "$LEVELS" && continue
   has "$README" "task $_t" || _missing="$_missing $_t"
 done <<< "$TASKS"
 [ -z "$_missing" ] \
@@ -292,7 +292,7 @@ done <<< "$OPT_TOOLS"
 _falsely_opt=""
 while IFS= read -r _tool; do
   [ -n "$_tool" ] || continue
-  printf '%s\n' "$OPT_TOOLS" | grep -qx -- "$_tool" && continue
+  grep -qx -- "$_tool" <<< "$OPT_TOOLS" && continue
   [ "$_tool" = "go" ] && continue
   _r="$(_row_of "$_tool")"; [ -n "$_r" ] || continue
   has "$_r" "optional" && _falsely_opt="$_falsely_opt $_tool"
@@ -356,7 +356,7 @@ while IFS= read -r _tool; do
   while IFS= read -r _nt; do
     [ -n "$_nt" ] || continue
     [ "$_nt" = "up:<level>" ] && continue
-    printf '%s\n' "$TASKS" | grep -qx -- "$_nt" || _badneed="$_badneed $_tool:$_nt"
+    grep -qx -- "$_nt" <<< "$TASKS" || _badneed="$_badneed $_tool:$_nt"
   done <<< "$(printf '%s\n' "${_r%%|*}" | grep -oE '`[a-zA-Z][a-zA-Z0-9:_<>-]*`' | tr -d '`' | sort -u)"
 done <<< "$HARD_TOOLS
 $OPT_TOOLS"
@@ -464,10 +464,10 @@ fi
 # bootstraps, inits, plans and policy-checks the shipped placeholder config
 # while believing they planned their own. Review reproduced this.
 TF_INPUT_DEFAULT="$(grep -oE "INPUT: '\{\{\.INPUT \| default \"[^\"]+\"\}\}'" Taskfile.yml \
-                    | sed -E 's/.*default "([^"]+)".*/\1/' | head -1)"
+                    | sed -E 's/.*default "([^"]+)".*/\1/' | sed -n '1p')"
 [ -n "$TF_INPUT_DEFAULT" ] || die "could not derive the Taskfile's INPUT default"
 _QS_CP="$(printf '%s\n' "$QUICKSTART" \
-           | grep -oE '^cp [^ ]+ inputs/[A-Za-z0-9_.-]+' | head -1)"
+           | grep -oE '^cp [^ ]+ inputs/[A-Za-z0-9_.-]+' | sed -n '1p')"
 QS_SRC="$(printf '%s' "$_QS_CP" | awk '{print $2}')"
 QS_INPUT="$(printf '%s' "$_QS_CP" | awk '{print $3}')"
 if [ -z "$QS_INPUT" ] || [ "$QS_INPUT" = "$TF_INPUT_DEFAULT" ]; then

@@ -251,17 +251,17 @@ check "CASE 10: a nested sub-object does not break the filter" "$(cat "$RM_LOG" 
 
 # CASE 11 — the operator's INPUT actually reaches terraform
 EXTRA="" OUT="$(run_retain INPUT="inputs/input.example.yaml" STATE_LIST="module.bastion[0].x" RESOLVED="$R_RETAIN_BASTION")"
-case "$(cat "$CALL_LOG")" in *"input_file=inputs/input.example.yaml"*) ok "CASE 11: INPUT is passed through to terraform";; *) bad "CASE 11: INPUT never reached terraform (got: $(cat "$CALL_LOG" | head -1))";; esac
+case "$(cat "$CALL_LOG")" in *"input_file=inputs/input.example.yaml"*) ok "CASE 11: INPUT is passed through to terraform";; *) bad "CASE 11: INPUT never reached terraform (got: $(cat "$CALL_LOG" | sed -n '1p'))";; esac
 
 # CASE 12 — retain.sh must invoke ONLY console/state, never plan/apply
 EXTRA="" OUT="$(run_retain STATE_LIST="module.bastion[0].x" RESOLVED="$R_RETAIN_BASTION")"
-case "$(cat "$CALL_LOG")" in *UNEXPECTED*) bad "CASE 12: retain.sh invoked an unexpected subcommand: $(grep UNEXPECTED "$CALL_LOG" | head -1)";; *) ok "CASE 12: only console/state subcommands are invoked";; esac
+case "$(cat "$CALL_LOG")" in *UNEXPECTED*) bad "CASE 12: retain.sh invoked an unexpected subcommand: $(grep UNEXPECTED "$CALL_LOG" | sed -n '1p')";; *) ok "CASE 12: only console/state subcommands are invoked";; esac
 
 # CASE 12b — same, on the CONFLICT refusal path, where the stray `terraform plan`
 # actually lived. It fired before the --dry-run branch, so --dry-run was not
 # side-effect-free either.
 EXTRA="" OUT="$(run_retain STATE_LIST="module.bastion[0].x" RESOLVED="$R_CONFLICT")"
-case "$(cat "$CALL_LOG")" in *UNEXPECTED*) bad "CASE 12b: the conflict path invoked something unexpected: $(grep UNEXPECTED "$CALL_LOG" | head -1)";; *) ok "CASE 12b: the conflict refusal invokes nothing unexpected";; esac
+case "$(cat "$CALL_LOG")" in *UNEXPECTED*) bad "CASE 12b: the conflict path invoked something unexpected: $(grep UNEXPECTED "$CALL_LOG" | sed -n '1p')";; *) ok "CASE 12b: the conflict refusal invokes nothing unexpected";; esac
 
 # CASE 13 — the O-02 orphan gate is mirrored, and refuses before touching state
 EXTRA="" OUT="$(run_retain STATE_LIST="module.network[0].x" RESOLVED="$R_ORPHAN")"

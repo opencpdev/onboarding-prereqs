@@ -748,6 +748,80 @@ PREEXISTING_LINE_DRIFT = {
 }
 
 
+# ---------------------------------------------------------------------------
+# R-35: A PIPELINE WHOSE CONSUMER CAN EXIT BEFORE DRAINING STDIN.
+#
+# Every suite and every scripts/*.sh runs `set -uo pipefail`. Under it,
+# `printf ... | grep -q PAT` returns **141 WITH THE PATTERN PRESENT**: grep -q
+# exits on the first match, the producer is killed by SIGPIPE, and pipefail
+# reports the signal. The assertion goes RED for a string that is there, which
+# is indistinguishable from a real regression at the moment it happens. R-34
+# measured the rate at 0/250 idle, 2.7% ordinary and 19.0% under load.
+#
+# THIS GATE EXISTS BECAUSE FIXING IT ONCE DID NOT HOLD. R-34 rewrote one suite;
+# R-35's row then recorded 82 survivors in three others. By the time R-35 ran,
+# tests/test_preflight.sh -- the suite whose 41 instances that row names, and
+# the only pipeline ever caught flaking by name -- was already at zero, while
+# suites written afterwards had accumulated fresh ones nothing noticed. A
+# count in a row cannot police a shape; a check can.
+#
+# THE ROW'S OWN DERIVATION COMMAND IS NOT THIS CHECK, AND THE DIFFERENCE IS THE
+# POINT. It reads `[|][[:space:]]*(grep -q|grep -m|head )`, which
+#   (a) matches the SECOND BAR OF `||`, so `|| grep -qiE ... <<<"$x"` -- a
+#       herestring with no pipeline at all -- counts as a hazard, and
+#   (b) anchors `q` as the FIRST flag letter, so `grep -Eq` and `grep -i -q`
+#       do not count at all.
+# Both were measured against this tree, not reasoned about: one false positive
+# and one missed real hazard. So the flags are parsed rather than pattern-
+# matched, and a bar preceded by a bar is not a pipe.
+#
+# `grep` with no early-exit flag, `grep -c`, `sed -n`, `tail` and `cat` all
+# read to EOF and are deliberately NOT matched -- draining is the whole fix.
+#
+# VACUITY: a clean tree legitimately reports zero, so unlike the CASE scan
+# there is no positive count to assert. What proves this check still works is
+# `--selftest`, which plants each shape and each near-miss and requires the
+# exact set back.
+PIPE_CONSUMER = re.compile(r"(?<!\|)\|[ \t]*(grep|head)(?=[ \t]|$)")
+_FLAG_WORD = re.compile(r"[ \t]+(--[A-Za-z][A-Za-z-]*|-[A-Za-z]+[0-9]*)(?=[ \t]|$|=)")
+
+
+def _grep_exits_early(rest):
+    """True if this grep invocation can stop reading before EOF.
+
+    Walks the leading flag words rather than matching a fixed spelling, so
+    `-q`, `-Eq`, `-i -q`, `--quiet`, `-m1` and `-m 1` are all seen. Stops at
+    the first non-flag word (the pattern), and at `--`, after which nothing is
+    a flag any more.
+    """
+    i = 0
+    while True:
+        m = _FLAG_WORD.match(rest, i)
+        if not m:
+            return False
+        flag = m.group(1)
+        if flag.startswith("--"):
+            if flag in ("--quiet", "--silent") or flag.startswith("--max-count"):
+                return True
+        elif "q" in flag[1:] or "m" in flag[1:]:
+            return True
+        i = m.end()
+
+
+def sigpipe_pipelines(paths):
+    """Every pipeline whose consumer can exit before draining stdin."""
+    out = []
+    for path in paths:
+        text = open(path, encoding="utf-8").read()
+        for lineno, line in enumerate(text.split("\n"), 1):
+            if line.lstrip().startswith("#"):
+                continue
+            for m in PIPE_CONSUMER.finditer(line):
+                if m.group(1) == "head" or _grep_exits_early(line[m.end():]):
+                    out.append((path, lineno, m.group(0).strip(), line.strip()))
+    return out
+
+
 def _tracked_by_basename():
     out = {}
     for f in subprocess.run(["git", "ls-files"], capture_output=True,
@@ -1041,6 +1115,36 @@ def table_arity(paths):
 # distinct-message branch, and restoring the loose separator test each left a
 # boolean suite at 17/17 while all three were regressions.
 _S = "| A | B | C |\n|---|---|---|\n"
+# R-35: the planted shapes this gate must catch, AND the near-misses it must
+# NOT fire on. The near-misses are the half that matters: every one of them is
+# a rewrite this item actually shipped, so a regex that flagged them would have
+# made the fix unrepresentable. `grep -c`, plain `grep`, `sed -n` and `tail`
+# all read to EOF; `--` ends the flags, so what follows is a pattern and not a
+# `-q`; and a full-line comment is not code.
+SIGPIPE_CASES = [
+    ("printf into grep -q",            'printf \'%s\\n\' "$X" | grep -q foo',       1),
+    ("q not first in the cluster",     'printf \'%s\' "$X" | grep -Eq foo',           1),
+    ("q as a separate flag word",      'cmd | grep -i -q foo',                        1),
+    ("--quiet",                        'cmd | grep --quiet foo',                      1),
+    ("--silent",                       'cmd | grep --silent foo',                     1),
+    ("-m with a spaced count",         'cmd | grep -m 1 foo',                         1),
+    ("-m with a joined count",         'cmd | grep -m1 foo',                          1),
+    ("--max-count=1",                  'cmd | grep --max-count=1 foo',                1),
+    ("head with a count",              'cmd | head -1',                               1),
+    ("head with no count",             'cmd | head',                                  1),
+    ("second bar of || is not a pipe", 'grep -q a <<< "$x" || grep -q b <<< "$x"',    0),
+    ("plain grep drains",              'cmd | grep foo >/dev/null',                   0),
+    ("grep -c drains",                 'cmd | grep -c foo >/dev/null',                0),
+    ("grep -v drains",                 'cmd | grep -vE "$RE" >/dev/null',             0),
+    ("grep -oE drains",                'cmd | grep -oE "pat"',                        0),
+    ("grep -A1 drains",                'cmd | grep -A1 foo',                          0),
+    ("sed -n drains",                  "cmd | sed -n '1,3p'",                         0),
+    ("tail drains",                    'cmd | tail -1',                               0),
+    ("flags end at --",                'cmd | grep -- -q',                            0),
+    ("a full-line comment is not code", '   # cmd | head -1',                         0),
+]
+
+
 ARITY_CASES = [
     ("broken header", "| A | B a | b | C |\n|---|---|---|\n| 1 | 2 | 3 |\n",
      [(1, 4, 3, 2, "separator")]),
@@ -1638,8 +1742,24 @@ def selftest():
         globals()["tracked_markdown"] = saved_md
         sys.argv = saved_argv
 
+    # R-35: the SIGPIPE-consumer gate. A clean tree reports zero, so nothing
+    # about running it on this repo proves it still works — only a planted
+    # instance does. Each case is a ONE-LINE file, so a hit is unambiguous.
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "case.sh")
+        for name, body, want in SIGPIPE_CASES:
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(body + "\n")
+            got = len(sigpipe_pipelines([path]))
+            ok = got == want
+            if not ok:
+                failures.append(name)
+            print(f"  {'ok  ' if ok else 'FAIL'} sigpipe {name:48s} "
+                  f"hits={got} want={want}")
+
     total = (len(ARITY_CASES) + len(MESSAGE_CASES) + len(CASE_CASES)
-             + len(DECLARING_CASES) + len(WIRING_CASES))
+             + len(DECLARING_CASES) + len(WIRING_CASES)
+             + len(SIGPIPE_CASES))
     print(f"\ncheck_refs selftest: {total - len(failures)}"
           f"/{total} cases as expected "
           f"(full tuples and rendered messages, not booleans — see ARITY_CASES).")
@@ -1732,6 +1852,12 @@ def main():
     # appeared in both. See the LINE_CITE block for why a name checker
     # cannot see this class.
     dangling.extend(line_cites(sorted(set(list(files) + list(shell)))))
+    # R-35: pipelines whose consumer can exit before draining stdin. Kept in
+    # its OWN list rather than folded into `dangling`, because the dangling
+    # summary says a reference "cites something that does not exist" -- true of
+    # every other entry there and false of this one. A finding reported under
+    # the wrong sentence sends the reader looking for the wrong defect.
+    sigpipe = sigpipe_pipelines(shell)
     # Files present but ZERO citations resolved means the reference regexes
     # stopped matching — a vacuous scan. An earlier version only PRINTED the
     # count and the record claimed that made vacuity visible; it does not, because
@@ -1806,6 +1932,9 @@ def main():
     for path, lineno, kind, name in dangling:
         print(f"  DANGLING {kind:8s} {path}:{lineno} -> {name}")
 
+    for path, lineno, consumer, line in sigpipe:
+        print(f"  SIGPIPE  {path}:{lineno} -> `{consumer}`  {line[:90]}")
+
     for path, lineno, got, want, ref, kind in arity:
         print(f"  TABLE ARITY {path}:{lineno} -> {arity_message(got, want, ref, kind)}")
 
@@ -1833,12 +1962,25 @@ def main():
             f"load-bearing documentation that lies."
         )
 
-    if dangling or arity:
+    if sigpipe:
+        print(
+            f"\ncheck_refs: FAIL — {len(sigpipe)} pipeline(s) feed a consumer "
+            f"that can exit before\ndraining stdin. Under `set -o pipefail` the "
+            f"producer is then killed by SIGPIPE and\nthe pipeline returns 141 "
+            f"WITH THE PATTERN PRESENT — a RED assertion for a string\nthat is "
+            f"there. Rewrite it: `printf '%s\\n' \"$X\" | grep -q P` becomes\n"
+            f"`grep -q P <<< \"$X\"`, `| grep -q P` becomes `| grep P >/dev/null`, "
+            f"and `| head -N`\nbecomes `| sed -n '1,Np'`. See R-35."
+        )
+
+    if dangling or arity or sigpipe:
         return 1
 
     if verbose:
         print("check_refs: OK — every cited check/run/fixture exists, "
-              "every markdown table row has its header's cell count.")
+              "every markdown table row has its header's cell count, "
+              "and no pipeline feeds a consumer that can exit before draining "
+              "stdin.")
     return 0
 
 

@@ -155,7 +155,7 @@ case_ 2 "the scanner's file list equals an independent find (it must not re-impl
 indep="$(find . -name '*.tf' -not -path '*/.terraform/*' -not -path './tests/*' | LC_ALL=C sort)"
 mine="$(scan_files .)"
 [ "$indep" = "$mine" ] && ok "scanner sees exactly the independent list ($(printf '%s\n' "$mine" | grep -c .) files)" \
-  || bad 'scanner file list disagrees with independent find' "$(diff <(echo "$indep") <(echo "$mine") | head -5)"
+  || bad 'scanner file list disagrees with independent find' "$(diff <(echo "$indep") <(echo "$mine") | sed -n '1,5p')"
 [ "$(printf '%s\n' "$mine" | grep -c .)" -ge 8 ] && ok 'the scanned set is non-trivial (>= 8 files)' \
   || bad 'the scanned set is non-trivial (>= 8 files)' "$(printf '%s\n' "$mine" | grep -c .)"
 
@@ -247,7 +247,7 @@ PY
 if grep -qE 'IDEMPOTENCY \(network\)|Unknown condition value' "$WORK/nat.log"; then
   ok 'the red is an idempotency verdict (value mismatch or unknown-at-plan), not an unrelated crash'
 else
-  bad 'the red is an idempotency verdict' "$(grep -E 'Error|assert' "$WORK/nat.log" | head -3)"
+  bad 'the red is an idempotency verdict' "$(grep -E 'Error|assert' "$WORK/nat.log" | sed -n '1,3p')"
 fi
 restore_copy
 
@@ -284,7 +284,7 @@ while [ "$i" -le 7 ]; do
   elif [ "$(native)" = "fail" ] && grep -qF "IDEMPOTENCY ($nm" "$WORK/nat.log"; then
     ok "assertion $i ($nm) is reached AND its equality can fail"
   else
-    bad "assertion $i ($nm) is reached AND its equality can fail" "$(grep -F 'IDEMPOTENCY' "$WORK/nat.log" | head -2)"
+    bad "assertion $i ($nm) is reached AND its equality can fail" "$(grep -F 'IDEMPOTENCY' "$WORK/nat.log" | sed -n '1,2p')"
   fi
   i=$((i+1))
 done

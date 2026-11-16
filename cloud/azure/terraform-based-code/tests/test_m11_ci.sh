@@ -46,11 +46,11 @@ CI_FILE="ci/github-actions.yml"
 # what goes stale.
 PRD_FILE="../prd-and-tracker-files/terraform/PRD.md"
 [ -r "$PRD_FILE" ] || die "cannot read $PRD_FILE to derive the pipeline"
-PR_STAGES="$(grep -ohE 'CI job = `task [a-z: ]+`' "$PRD_FILE" | head -1 \
+PR_STAGES="$(grep -ohE 'CI job = `task [a-z: ]+`' "$PRD_FILE" | sed -n '1p' \
              | sed -E 's/^CI job = `task //; s/`$//' | tr ' ' '\n' | grep -v '^$')"
 [ -n "$PR_STAGES" ] || die "derived no PR stages from the PRD's 'CI job =' sentence"
 # ... and the protected-branch half of the same sentence.
-MAIN_STAGES="$(grep -ohE '`task up output` on protected branch' "$PRD_FILE" | head -1 \
+MAIN_STAGES="$(grep -ohE '`task up output` on protected branch' "$PRD_FILE" | sed -n '1p' \
                | grep -ohE 'task up output' | sed 's/^task //' | tr ' ' '\n' | grep -v '^$')"
 [ -n "$MAIN_STAGES" ] || die "derived no protected-branch stages from the PRD"
 
@@ -173,12 +173,12 @@ CI_TASK_SEQ="$(printf '%s\n' "$CI_CODE" | grep -oE '(^|[^a-zA-Z])task [a-z][a-zA
 [ -n "$CI_TASK_SEQ" ] || CI_TASK_SEQ="__none__"
 # Order and presence are PR-job questions; "every task exists" is a whole-file
 # question, so each reads the list that matches its claim.
-_seq_pos() { printf '%s\n' "$PR_TASK_SEQ" | grep -nxF "$1" | head -1 | cut -d: -f1; }
+_seq_pos() { printf '%s\n' "$PR_TASK_SEQ" | grep -nxF "$1" | sed -n '1p' | cut -d: -f1; }
 
 _missing=""
 while IFS= read -r _s; do
   [ -n "$_s" ] || continue
-  printf '%s\n' "$PR_TASK_SEQ" | grep -qxF "$_s" || _missing="$_missing $_s"
+  grep -qxF "$_s" <<< "$PR_TASK_SEQ" || _missing="$_missing $_s"
 done <<< "$PR_STAGES"
 [ -z "$_missing" ] \
   && check "the PR job runs every stage PRD §13 names" 0 \
@@ -209,7 +209,7 @@ _unknown=""
 while IFS= read -r _t; do
   [ -n "$_t" ] || continue
   [ "$_t" = "__none__" ] && continue
-  printf '%s\n' "$TASKS" | grep -qx -- "$_t" || _unknown="$_unknown $_t"
+  grep -qx -- "$_t" <<< "$TASKS" || _unknown="$_unknown $_t"
 done <<< "$CI_TASK_SEQ"
 [ -z "$_unknown" ] \
   && _gated "every task the workflow invokes exists in Taskfile.yml" 0 \
@@ -392,9 +392,9 @@ done
 # live hole — `deploy.if` still pins the ref — but two independent statements
 # of the same branch must agree, or one of them is decoration.
 _push_branches="$(yq -r '.["on"].push.branches | join(",") // ""' "$CI_CODE_FILE" 2>/dev/null)"
-_dep_branch="$(printf '%s' "$_dep_if" | grep -oE "refs/heads/[A-Za-z0-9._/-]+" | head -1 | sed 's|refs/heads/||')"
+_dep_branch="$(printf '%s' "$_dep_if" | grep -oE "refs/heads/[A-Za-z0-9._/-]+" | sed -n '1p' | sed 's|refs/heads/||')"
 if [ -n "$_push_branches" ] && [ "$_push_branches" != "null" ] \
-   && [ -n "$_dep_branch" ] && printf '%s' ",$_push_branches," | grep -qF ",$_dep_branch,"; then
+   && [ -n "$_dep_branch" ] && printf '%s' ",$_push_branches," | grep -F ",$_dep_branch," >/dev/null; then
   check "the push trigger names the same branch the deploy job pins" 0
 else
   echo "   on.push.branches='${_push_branches}', deploy pins '${_dep_branch:-<none>}'"
@@ -466,7 +466,7 @@ done
 # stale or absent tfplan). A temporal claim needs a temporal assertion.
 DEPLOY_TASK_SEQ="$(_job_tasks deploy)"
 [ -n "$DEPLOY_TASK_SEQ" ] || DEPLOY_TASK_SEQ="__none__"
-_dep_pos() { printf '%s\n' "$DEPLOY_TASK_SEQ" | grep -nxF "$1" | head -1 | cut -d: -f1; }
+_dep_pos() { printf '%s\n' "$DEPLOY_TASK_SEQ" | grep -nxF "$1" | sed -n '1p' | cut -d: -f1; }
 _up_pos="$(_dep_pos up)"
 _late=""
 for _g in lint validate test plan policy; do
@@ -528,7 +528,7 @@ fi
 # minimal-PATH environments the other suites use legitimately lack it.
 if command -v terraform >/dev/null 2>&1; then
   _tf_env="$(yq -r '.env.TF_VERSION // ""' "$CI_CODE_FILE" 2>/dev/null)"
-  _tf_local="$(terraform version 2>/dev/null | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')"
+  _tf_local="$(terraform version 2>/dev/null | sed -n '1p' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')"
   if [ -n "$_tf_env" ] && [ "$_tf_env" = "$_tf_local" ]; then
     check "and TF_VERSION matches the terraform these gates run on" 0
   else
@@ -560,7 +560,7 @@ done
 # N-02's README says a saved plan holds resolved attribute values and is
 # gitignored for that reason; uploading it as an artifact hands it to anyone
 # with repo read access, and nothing consumes it (deploy re-plans).
-printf '%s\n' "$CI_CODE" | grep -q "upload-artifact" \
+grep -q "upload-artifact" <<< "$CI_CODE" \
   && { echo "   the workflow publishes an artifact"; \
        check "no saved plan is published as a downloadable artifact" 1; } \
   || _gated "no saved plan is published as a downloadable artifact" 0
@@ -573,7 +573,7 @@ printf '%s\n' "$CI_CODE" | grep -q "upload-artifact" \
 # both tasks must appear as CI stages. `fail on violation` is a property of the
 # tasks themselves and stays where it is already proven, locally.
 for _t in lint policy; do
-  printf '%s\n' "$CI_TASK_SEQ" | grep -qxF "$_t" \
+  grep -qxF "$_t" <<< "$CI_TASK_SEQ" \
     && check "M-12's '$_t' task runs in CI" 0 \
     || check "M-12's '$_t' task runs in CI" 1
 done
@@ -600,7 +600,7 @@ has "$README" "read-only token" || has "$README" "Fork pull requests" \
 # The workflow's own comment must not claim the `environment:` line is the
 # approval mechanism — it said exactly that, and it is false: gating comes
 # from the environment's protection rules.
-printf '%s\n' "$CI" | grep -qE "environment.*mechanism that makes a job wait" \
+grep -qE "environment.*mechanism that makes a job wait" <<< "$CI" \
   && { echo "   the workflow still claims the environment: line gates"; \
        check "and the workflow does not claim that line is the gate" 1; } \
   || _gated "and the workflow does not claim that line is the gate" 0

@@ -133,7 +133,7 @@ done
 case_ 3 "every task the guide cites exists in Taskfile.yml"
 unknown=""
 for t in $(cited_tasks "$GUIDE"); do
-  real_tasks | grep -qx "$t" || unknown="$unknown $t"
+  real_tasks | grep -x "$t" >/dev/null || unknown="$unknown $t"
 done
 [ -z "$unknown" ] && ok "every cited task exists ($(cited_tasks "$GUIDE" | grep -c .) distinct)" \
   || bad 'every cited task exists' "not in Taskfile.yml:$unknown"
@@ -145,7 +145,7 @@ cp "$GUIDE" "$WORK/g.md"
 printf '\nRun `task definitelynotareal` to finish.\n' >> "$WORK/g.md"
 planted=""
 for t in $(cited_tasks "$WORK/g.md"); do
-  real_tasks | grep -qx "$t" || planted="$planted $t"
+  real_tasks | grep -x "$t" >/dev/null || planted="$planted $t"
 done
 has 'definitelynotareal' "$planted" && ok 'a planted fake task is reported' \
   || bad 'a planted fake task is reported' "detector returned:[$planted]"
@@ -246,8 +246,8 @@ RETAIN_STEPS="$(printf '%s' "$RETAIN_SECTION" | awk '/^### 9b\./{f=1} f&&/^### /
 [ -n "$RETAIN_STEPS" ] \
   && ok "§9b has runnable retain steps to order-check" \
   || bad "§9b has runnable retain steps to order-check" "no ^INPUT= lines found -- the ordering check below would be vacuous"
-_r="$(printf '%s' "$RETAIN_STEPS" | grep -nF 'task retain' | grep -vF -- '--dry-run' | head -1 | cut -d: -f1)"
-_p="$(printf '%s' "$RETAIN_STEPS" | grep -nF 'task plan' | head -1 | cut -d: -f1)"
+_r="$(printf '%s' "$RETAIN_STEPS" | grep -nF 'task retain' | grep -vF -- '--dry-run' | sed -n '1p' | cut -d: -f1)"
+_p="$(printf '%s' "$RETAIN_STEPS" | grep -nF 'task plan' | sed -n '1p' | cut -d: -f1)"
 { [ -n "$_r" ] && [ -n "$_p" ] && [ "$_r" -lt "$_p" ]; } \
   && ok "§9 orders retain BEFORE plan (line $_r < $_p)" \
   || bad "§9 orders retain BEFORE plan" "retain=$_r plan=$_p -- plan-before-retain proposes a DESTROY"
@@ -267,7 +267,7 @@ grep -qiE 'propose a DESTROY|plans a \*\*destroy\*\*|plans a destroy' <<<"$RETAI
 _unmarked() {  # <file> <literal> -> lines naming it WITHOUT a not-yet marker
   grep -inF "$2" "$1" \
     | grep -viE 'NOT YET|not implemented|unavailable|Tracker O-0|planned|E-1|E-2' \
-    | head -3
+    | sed -n '1,3p'
 }
 
 # ROUND-3 F2: `approve.sh` was in this list and SHIPPED at O-04, so the probe
@@ -408,7 +408,7 @@ grep -q 'INPUT=inputs/' "$GUIDE" && ok 'the guide sets INPUT=inputs/...' \
 # COUPLED to the INPUT line. A bare whole-file grep for REQUIRED stayed green
 # only because the word happens to occur twice, both on INPUT lines -- a fixture
 # accident of exactly the shape as the CASE 5 vacuity fixed earlier.
-grep -B1 -A1 'INPUT=inputs/' "$GUIDE" | grep -qi 'REQUIRED' \
+grep -B1 -A1 'INPUT=inputs/' "$GUIDE" | grep -i 'REQUIRED' >/dev/null \
   && ok 'and REQUIRED appears next to the INPUT line itself' \
   || bad 'REQUIRED appears next to the INPUT line' 'an operator will read it as optional'
 # a ROOT input.yaml is NOT gitignored; inputs/input.yaml is. Steering a
@@ -426,7 +426,7 @@ fi
 #           first version of this guide shipped exactly that.
 case_ 11 "the guide never calls 'task output' with an argument"
 if grep -qE 'task output +(--|[a-z_]+)' "$GUIDE"; then
-  bad "the guide never passes arguments to 'task output'" "$(grep -nE 'task output +(--|[a-z_]+)' "$GUIDE" | head -2)"
+  bad "the guide never passes arguments to 'task output'" "$(grep -nE 'task output +(--|[a-z_]+)' "$GUIDE" | sed -n '1,2p')"
 else
   ok "no 'task output <arg>' anywhere (scripts/output.sh rejects positional args)"
 fi
@@ -434,8 +434,8 @@ fi
 # blank line, THEN an aligned table, so `task output | jq` exits 5 with a parse
 # error. A fix for the argument form introduced exactly this pipeline, which is
 # why it is asserted rather than trusted.
-if grep -nE 'task output *\| *jq' "$GUIDE" | grep -qv 'not.*pipeable\|parse error'; then
-  bad "the guide never pipes 'task output' into jq" "$(grep -nE 'task output *\| *jq' "$GUIDE" | head -2)"
+if grep -nE 'task output *\| *jq' "$GUIDE" | grep -v 'not.*pipeable\|parse error' >/dev/null; then
+  bad "the guide never pipes 'task output' into jq" "$(grep -nE 'task output *\| *jq' "$GUIDE" | sed -n '1,2p')"
 else
   ok "no 'task output | jq' recommendation (the report is JSON + a table, jq exits 5)"
 fi
@@ -454,8 +454,8 @@ grep -qE 'task output +(--|[a-z_]+)' "$WORK/g4.md" && ok 'SELF-PROOF: a planted 
 #           INPUT defect.
 case_ 12 "the quickstart runs backend:bootstrap BEFORE init"
 qs="$(awk '/^task preflight/,/^task output/' "$GUIDE")"
-bb="$(printf '%s' "$qs" | grep -n 'task backend:bootstrap' | head -1 | cut -d: -f1)"
-ti="$(printf '%s' "$qs" | grep -n 'task init' | head -1 | cut -d: -f1)"
+bb="$(printf '%s' "$qs" | grep -n 'task backend:bootstrap' | sed -n '1p' | cut -d: -f1)"
+ti="$(printf '%s' "$qs" | grep -n 'task init' | sed -n '1p' | cut -d: -f1)"
 if [ -n "$bb" ] && [ -n "$ti" ] && [ "$bb" -lt "$ti" ]; then
   ok "backend:bootstrap (line $bb of the quickstart) precedes init (line $ti)"
 else
@@ -465,7 +465,7 @@ fi
 # also appears in the quickstart, §4 and Troubleshooting, so deleting it from the
 # summary left this green. MUTANT THAT MAKES IT RED: remove `backend:bootstrap → `
 # from the `preflight → ...` line -- measured BAD with this scoping, OK without.
-sed -n '/^preflight →/p' "$GUIDE" | grep -q 'backend:bootstrap' \
+sed -n '/^preflight →/p' "$GUIDE" | grep 'backend:bootstrap' >/dev/null \
   && ok 'and the pipeline summary line names it too' \
   || bad 'the pipeline summary line names backend:bootstrap' 'the arrow line omits it'
 # ---------------------------------------------------------------------------
@@ -1258,7 +1258,7 @@ RETAIN_SECTION="$(awk '/^### 8a\./{f=1} f&&/^## /{exit} f' "$GUIDE")"
 # Two changes, because the anchor alone would not have caught this class:
 # the match must start the line, AND the extracted header must be LONGER
 # than the bare phrase, which is what makes a collapsed extraction loud.
-REPORT_HEADER="$(grep -oE '^[[:space:]]*echo "RETAINED RESOURCES[^"]*' scripts/report.sh | head -1 | sed 's/^[[:space:]]*echo "//')"
+REPORT_HEADER="$(grep -oE '^[[:space:]]*echo "RETAINED RESOURCES[^"]*' scripts/report.sh | sed -n '1p' | sed 's/^[[:space:]]*echo "//')"
 [ -n "$REPORT_HEADER" ] \
   && ok 'SELF-PROOF: a RETAINED header was extracted from scripts/report.sh' \
   || bad 'SELF-PROOF: a RETAINED header was extracted from scripts/report.sh' 'the oracle is empty, so the next assertion would be vacuous'
@@ -1472,7 +1472,7 @@ if [ "$(printf '%s' "$GUIDE_BLOCK")" = "$(printf '%s' "$RENDERED_SECTION")" ]; t
   ok '§8a'"'"'s sample block is BYTE-IDENTICAL to what report.sh renders'
 else
   bad '§8a'"'"'s sample block is BYTE-IDENTICAL to what report.sh renders' \
-      "guide drifted from the script; diff: $(diff <(printf '%s\n' "$RENDERED_SECTION") <(printf '%s\n' "$GUIDE_BLOCK") | head -6 | tr '\n' '|')"
+      "guide drifted from the script; diff: $(diff <(printf '%s\n' "$RENDERED_SECTION") <(printf '%s\n' "$GUIDE_BLOCK") | sed -n '1,6p' | tr '\n' '|')"
 fi
 
 # THE ADVISORY TEXT THE GUIDE QUOTES MUST BE THE REAL error_message, not a
@@ -1487,7 +1487,7 @@ fi
 # round-3 finding 9's own defect (a truncation presented as verbatim) with the
 # oracle pointed at the wrong half. Compare the WHOLE message now.
 ADVISORY_FULL="$(sed -n 's/^ *error_message *= *"\(.*\)"$/\1/p' validation.tf \
-                 | grep -F 'advisory (PRD R-8)' | head -1)"
+                 | grep -F 'advisory (PRD R-8)' | sed -n '1p')"
 # The message interpolates the level list. The guide necessarily renders a
 # CONCRETE example, so substitute the interpolation with the level the fenced
 # block uses; everything else must match literally.
@@ -1570,7 +1570,7 @@ SCALAR_FIXTURE=tests/data/retained_scalar_terraform_output.json
   || bad 'SELF-PROOF: the malformed-shape fixture exists and is readable' "missing $SCALAR_FIXTURE"
 
 SHAPE_RENDER="$(bash scripts/report.sh "$SCALAR_FIXTURE" 2>/dev/null || true)"
-SHAPE_LINE="$(printf '%s\n' "$SHAPE_RENDER" | grep -F 'RETAINED (unexpected shape)' | head -1)"
+SHAPE_LINE="$(printf '%s\n' "$SHAPE_RENDER" | grep -F 'RETAINED (unexpected shape)' | sed -n '1p')"
 [ -n "$SHAPE_LINE" ] \
   && ok 'SELF-PROOF: a shape banner was RENDERED by report.sh (the oracle is not empty)' \
   || bad 'SELF-PROOF: a shape banner was RENDERED by report.sh (the oracle is not empty)' 'the next assertion would be vacuous'
@@ -1590,23 +1590,23 @@ grep -qF -- "$SHAPE_LINE" <<<"$SHAPE_SECTION" \
 # FULL beneath the banner, so "in place of the whole section" is true of the
 # primary key only.
 SIB_RENDER="$(bash scripts/report.sh tests/data/retained_scalar_explicit_terraform_output.json 2>/dev/null || true)"
-SIB_LINE="$(printf '%s\n' "$SIB_RENDER" | grep -F 'RETAINED (unexpected shape)' | head -1)"
+SIB_LINE="$(printf '%s\n' "$SIB_RENDER" | grep -F 'RETAINED (unexpected shape)' | sed -n '1p')"
 [ -n "$SIB_LINE" ] && [ "$SIB_LINE" != "$SHAPE_LINE" ] \
   && ok 'SELF-PROOF: the sibling-key banner is a DISTINCT line from the primary one' \
   || bad 'SELF-PROOF: the sibling-key banner is a DISTINCT line from the primary one' 'the two fixtures are not distinct on the axis under test'
 grep -qF -- "$SIB_LINE" <<<"$SHAPE_SECTION" \
   && ok '§8a documents the SIBLING-key banner too' \
   || bad '§8a documents the SIBLING-key banner too' "§8a lacks [$SIB_LINE]"
-printf '%s\n' "$SIB_RENDER" | grep -qF 'RETAINED RESOURCES' \
+grep -qF 'RETAINED RESOURCES' <<< "$SIB_RENDER" \
   && ok 'SELF-PROOF: the sibling-malformed render DOES keep the full section' \
   || bad 'SELF-PROOF: the sibling-malformed render DOES keep the full section' 'then the guide section distinction would be wrong'
 
 # AND THE CLAIM THAT IT REPLACES THE SECTION. The old wording implied the
 # banner appears INSIDE §8a's block; measure that it does not.
-printf '%s\n' "$SHAPE_RENDER" | grep -qF 'RETAINED RESOURCES' \
+grep -qF 'RETAINED RESOURCES' <<< "$SHAPE_RENDER" \
   && bad 'the malformed render does NOT emit §8a'"'"'s own header' 'then the guide may describe it as part of that section' \
   || ok 'the malformed render does NOT emit §8a'"'"'s own header'
-printf '%s\n' "$SHAPE_RENDER" | grep -qiE 'RETAIN WAS|last apply' \
+grep -qiE 'RETAIN WAS|last apply' <<< "$SHAPE_RENDER" \
   && bad 'the malformed render does NOT emit §8a'"'"'s table or footer' 'the guide would be describing a block that is absent' \
   || ok 'the malformed render does NOT emit §8a'"'"'s table or footer'
 
@@ -1624,7 +1624,7 @@ printf '%s\n' "$SHAPE_RENDER" | grep -qiE 'RETAIN WAS|last apply' \
 # SAYS, which is the only way the two can drift apart unnoticed.
 case_ 18 'the troubleshooting heading quotes a string scripts/up.sh really prints'
 UP_SH="${SELF_DIR}/scripts/up.sh"
-HEAD_LINE="$(grep -n '^\*\*`up: FAILED' "$GUIDE" | head -1 | cut -d: -f2-)"
+HEAD_LINE="$(grep -n '^\*\*`up: FAILED' "$GUIDE" | sed -n '1p' | cut -d: -f2-)"
 HEAD_TXT="${HEAD_LINE#\*\*\`}"; HEAD_TXT="${HEAD_TXT%\`\*\*}"
 # NON-VACUITY FIRST: an empty extraction would make every `has` below trivially
 # true, which is how an assertion scores while testing nothing (R-50's lesson).

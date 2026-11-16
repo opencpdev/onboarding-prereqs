@@ -1153,7 +1153,7 @@ check "SELF-PROOF: the SHIPPED inputs/input.example.yaml does reach retain (deri
 # Two changes, because the anchor alone would not have caught this class:
 # the match must start the line, AND the extracted header must be LONGER
 # than the bare phrase, which is what makes a collapsed extraction loud.
-HDR_22="$(grep -oE '^[[:space:]]*echo "RETAINED RESOURCES[^"]*' scripts/report.sh | head -1 | sed 's/^[[:space:]]*echo "//')"
+HDR_22="$(grep -oE '^[[:space:]]*echo "RETAINED RESOURCES[^"]*' scripts/report.sh | sed -n '1p' | sed 's/^[[:space:]]*echo "//')"
 [ -n "$HDR_22" ]
 check "SELF-PROOF: a RETAINED header was extracted from the SHIPPED scripts/report.sh" $?
 # ...AND THAT IT IS NOT THE BARE PHRASE. Round-21 F3: a comment could make
@@ -1325,7 +1325,7 @@ echo "CASE 24: the plan-time advisory does not assert the levels are alive eithe
 # case exists to delete, which would have gone VACUOUS the moment the fix
 # landed instead of failing. Re-anchored there too.
 ADVISORY="$(sed -n 's/^ *error_message *= *"\(.*\)"$/\1/p' validation.tf \
-            | grep -F 'advisory (PRD R-8)' | head -1)"
+            | grep -F 'advisory (PRD R-8)' | sed -n '1p')"
 [ -n "$ADVISORY" ]
 check "SELF-PROOF: the advisory was extracted from the SHIPPED validation.tf" $?
 grep -qi 'left running in Azure' <<< "$ADVISORY"

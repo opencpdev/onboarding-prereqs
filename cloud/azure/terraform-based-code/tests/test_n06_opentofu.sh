@@ -120,7 +120,7 @@ printf 'tests/test_n06_opentofu.sh — N-06 (DL-T6) OpenTofu compatibility\n'
 # CASE 1 — OpenTofu is present, and its absence is a LOUD skip, never a silent pass
 case_ 1 "OpenTofu is installed (absence must not read as compatibility)"
 if command -v tofu >/dev/null 2>&1; then
-  tofu_ver="$(tofu version 2>/dev/null | head -1)"
+  tofu_ver="$(tofu version 2>/dev/null | sed -n '1p')"
   ok "tofu on PATH: $tofu_ver"
   # EVERY verdict below is bound to this major/minor. A future OpenTofu that
   # grows instance-address targets or `override_during` inverts CASES 5-7, and
@@ -211,8 +211,8 @@ else
   # THE FIRST DIAGNOSTIC, read with head. An earlier version of this row claimed
   # the standing note was wrong about which file fails first; that claim came
   # from reading `tail`, i.e. the LAST diagnostics, and the note was right.
-  first_err="$(grep -A3 'Error:' "$WORK/finit.log" | grep -oE 'on tests/[a-z_]+\.tftest\.hcl line [0-9]+' | head -1)"
-  first_msg="$(grep -oE '(Resource|Module) instance address with keys' "$WORK/finit.log" | head -1)"
+  first_err="$(grep -A3 'Error:' "$WORK/finit.log" | grep -oE 'on tests/[a-z_]+\.tftest\.hcl line [0-9]+' | sed -n '1p')"
+  first_msg="$(grep -oE '(Resource|Module) instance address with keys' "$WORK/finit.log" | sed -n '1p')"
   has 'tests/access.tftest.hcl' "$first_err" && ok "first diagnostic is in access.tftest.hcl ($first_err)" \
     || bad 'first diagnostic is in access.tftest.hcl' "got: $first_err"
   [ "$first_msg" = "Resource instance address with keys" ] \
@@ -319,7 +319,7 @@ else
     if grep -q 'must be exactly .AzureBastionSubnet.' "$WORK/ttest.log"; then
       ok 'and it fails on a WRONG VALUE (bastion got the generic mock subnet), proving the override was ignored'
     else
-      bad 'it fails on a wrong VALUE, not a parse error' "$(grep -E 'Error:' "$WORK/ttest.log" | head -2)"
+      bad 'it fails on a wrong VALUE, not a parse error' "$(grep -E 'Error:' "$WORK/ttest.log" | sed -n '1,2p')"
     fi
     # NARROWED: this assertion only claims Terraform raised no ADDRESS complaint.
     # The earlier `Invalid|Unsupported` alternation also matched the 16 lowercase

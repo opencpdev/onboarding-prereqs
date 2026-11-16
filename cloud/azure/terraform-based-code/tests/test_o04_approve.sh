@@ -42,7 +42,7 @@ has()  { case "$2" in *"$1"*) ok "$3";; *) bad "$3 (missing [$1] in: $(printf '%
 # A REGEX ORACLE. `has` is a substring test, which cannot pin a rendered TOKEN:
 # "import" matches the fallback's "import+no-op" too, so CASE 19 passed without
 # its branch existing (round-4 F7). Use this where the exact field matters.
-hasre(){ if printf '%s' "$2" | grep -Eq "$1"; then ok "$3"; else bad "$3 (no match /$1/ in: $(printf '%s' "$2" | tr '\n' '|' | cut -c1-200))"; fi; }
+hasre(){ if printf '%s' "$2" | grep -E "$1" >/dev/null; then ok "$3"; else bad "$3 (no match /$1/ in: $(printf '%s' "$2" | tr '\n' '|' | cut -c1-200))"; fi; }
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/o04approve.XXXXXX")" || { echo "cannot mktemp"; exit 1; }
@@ -174,7 +174,7 @@ case "$OUT" in *rc=0*) bad "CASE 9: unparseable show output must not be approved
 # possible defect here, and only the argument log can see it.
 run_approve yes "$P_TWO" >/dev/null
 case "$(cat "$CALL_LOG")" in
-  *UNEXPECTED*) bad "CASE 10: approve.sh invoked an unexpected subcommand: $(grep UNEXPECTED "$CALL_LOG" | head -1)";;
+  *UNEXPECTED*) bad "CASE 10: approve.sh invoked an unexpected subcommand: $(grep UNEXPECTED "$CALL_LOG" | sed -n '1p')";;
   *) ok "CASE 10: only 'show -json' is invoked";;
 esac
 has "show -json" "$(cat "$CALL_LOG")" "CASE 10b: and it really did call the IaC binary"
@@ -199,8 +199,8 @@ case "$OUT" in *rc=0*) bad "CASE 11: with no answer available it must not approv
 # which is not what its name says and is true for an uninteresting reason.
 # A pty run and the actual prompt string restore the meaning.
 OUT="$(run_approve_tty q "$P_TWO")"
-ROW_LINE="$(printf '%s' "$OUT" | grep -n 'azurerm_virtual_network' | head -1 | cut -d: -f1)"
-ASK_LINE="$(printf '%s' "$OUT" | grep -n 'y/n/a/q' | head -1 | cut -d: -f1)"
+ROW_LINE="$(printf '%s' "$OUT" | grep -n 'azurerm_virtual_network' | sed -n '1p' | cut -d: -f1)"
+ASK_LINE="$(printf '%s' "$OUT" | grep -n 'y/n/a/q' | sed -n '1p' | cut -d: -f1)"
 { [ -n "$ROW_LINE" ] && [ -n "$ASK_LINE" ] && [ "$ROW_LINE" -lt "$ASK_LINE" ]; } \
   && ok "CASE 12: rows are shown before the approval question" \
   || bad "CASE 12: rows must precede the question (row=$ROW_LINE ask=$ASK_LINE)"

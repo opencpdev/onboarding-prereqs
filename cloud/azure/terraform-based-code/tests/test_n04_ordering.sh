@@ -612,7 +612,7 @@ coverage_misses() {
   local list f out=""
   list="$( cd "$COPY" && python3 "$WORK/rgscoped.py" --files )"
   for f in $( cd "$COPY" && grep -rl 'resource_group_name' --include='*.tf' . 2>/dev/null | sed 's|^\./||' ); do
-    printf '%s\n' "$list" | grep -qxF "$f" || out="$out $f"
+    grep -qxF "$f" <<< "$list" || out="$out $f"
   done
   printf '%s' "$out"
 }

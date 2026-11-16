@@ -358,7 +358,7 @@ for lvl in $LEVELS; do
   # `Error: Invalid target address / No matching objects found`, rc 1. Loud
   # rather than silent, and unreachable while all 7 modules use `count`, but the
   # mismatch was gratuitous.
-  ADDR="$(printf '%s\n' "$STATE" | grep -oE "^module\\.${lvl}(\\[[^]]*\\])?" | head -1)"
+  ADDR="$(printf '%s\n' "$STATE" | grep -oE "^module\\.${lvl}(\\[[^]]*\\])?" | sed -n '1p')"
   # ANCHORED, AND INDEX-AWARE. A count-driven module prints
   # `module.bastion[0].<type>.<name>` -- MEASURED against real Terraform. The
   # previous fixed-string `grep -qF "module.bastion."` could therefore NEVER
@@ -367,7 +367,7 @@ for lvl in $LEVELS; do
   # level: the exact inverse of retain. The suite missed it because the stub
   # emitted UNINDEXED addresses that real Terraform never produces for a
   # `count` module -- a fixture that was not distinct on the axis under test.
-  if ! printf '%s\n' "$STATE" | grep -qE "^module\.${lvl}(\[|\.)"; then
+  if ! grep -qE "^module\.${lvl}(\[|\.)" <<< "$STATE"; then
     echo "retain: $lvl — not in state, skipping (already forgotten)."
     continue
   fi
