@@ -287,6 +287,66 @@ RUN_REF_BARE = re.compile(
 )
 FIXTURE_REF = re.compile(r"\b([a-z][a-z0-9]*(?:-[a-z0-9]+)+\.yaml)\b")
 
+# R-37: resolving a cited `*.yaml`. The regex above matches a NAME; this decides
+# whether that name points at anything. Kept separate from the scan so the
+# selftest can drive it with a synthetic filesystem.
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _root_exists(relname):
+    """Does `relname` exist at the PROJECT ROOT (not the caller's cwd)?
+
+    Anchored on this file's own location rather than `os.getcwd()`, so a
+    citation resolves the same way whatever directory the hook runs from.
+    """
+    return os.path.exists(os.path.join(PROJECT_ROOT, relname))
+
+
+def _cited_yaml(comment):
+    """(name, dotted) for every *.yaml a comment cites.
+
+    `\b` matches between `.` and a letter, so FIXTURE_REF stops at the dot of a
+    dotfile: `.pre-commit-config.yaml` comes back as `pre-commit-config.yaml`.
+    That dot is part of the FILENAME, not punctuation, so whether one was
+    written is captured here and carried into resolution.
+    """
+    out = []
+    for m in FIXTURE_REF.finditer(comment):
+        out.append((m.group(1), m.start(1) > 0 and comment[m.start(1) - 1] == "."))
+    return out
+
+
+def unresolved_fixtures(comment, fixtures, exists=_root_exists):
+    """Names this comment cites that point at no file, as written.
+
+    A citation resolves if it is a fixture under `tests/data/` -- the original
+    case and still the common one -- or a file at the PROJECT ROOT, with the
+    leading dot restored when the comment wrote one.
+
+    R-37: resolving against `tests/data/` alone meant any comment naming
+    `.pre-commit-config.yaml` -- a real, tracked file at this root, and one the
+    records have genuine reason to cite -- was reported as a dangling fixture.
+    The workaround was to describe the file instead of naming it, which makes
+    the checker shape the prose instead of checking it.
+
+    The dot is carried rather than stripped, so this stays STRICTER than
+    skipping dotfile-adjacent names: `.foo.yaml` resolves only against a real
+    `.foo.yaml`, never against a fixture named `foo.yaml`, and a dotfile that
+    does not exist is still reported -- with its dot, so the report names the
+    file the comment actually claimed.
+    """
+    bad = []
+    for name, dotted in _cited_yaml(comment):
+        if dotted:
+            if exists("." + name):
+                continue
+            bad.append("." + name)
+            continue
+        if name in fixtures or exists(name):
+            continue
+        bad.append(name)
+    return sorted(set(bad))
+
 
 # ---- R-33: `CASE n` citations in shell suites --------------------------------
 # A DEFINITION is a banner at COLUMN ZERO: `# CASE 12 — ...`. The column matters
@@ -1145,6 +1205,30 @@ SIGPIPE_CASES = [
 ]
 
 
+FIXTURE_CASES = [
+    # (name, comment, fixture set, synthetic root files, expected unresolved)
+    ("a cited fixture that exists resolves",
+     "# uses bad-lifecycle-conflict.yaml", {"bad-lifecycle-conflict.yaml"}, set(), []),
+    ("a typo'd fixture is still reported",
+     "# uses bad-lifecycle-conflikt.yaml", {"bad-lifecycle-conflict.yaml"}, set(),
+     ["bad-lifecycle-conflikt.yaml"]),
+    ("R-37: a dotfile at the project root resolves",
+     "# bad-* is excluded from cue vet in .pre-commit-config.yaml", set(),
+     {".pre-commit-config.yaml"}, []),
+    ("R-37: a dotfile that does NOT exist is reported WITH its dot",
+     "# see .pre-commit-config.yaml", set(), set(), [".pre-commit-config.yaml"]),
+    ("R-37: a hyphenated non-dot file at the root resolves",
+     "# see docker-compose.yaml", set(), {"docker-compose.yaml"}, []),
+    ("a dotted citation does NOT resolve via the fixture set",
+     "# see .bad-lifecycle-conflict.yaml", {"bad-lifecycle-conflict.yaml"}, set(),
+     [".bad-lifecycle-conflict.yaml"]),
+    ("an un-hyphenated name is not a candidate at all",
+     "# the file input.example.yaml", set(), set(), []),
+    ("two citations on one line are resolved independently",
+     "# .pre-commit-config.yaml and bad-no-such-fixture.yaml", set(),
+     {".pre-commit-config.yaml"}, ["bad-no-such-fixture.yaml"]),
+]
+
 ARITY_CASES = [
     ("broken header", "| A | B a | b | C |\n|---|---|---|\n| 1 | 2 | 3 |\n",
      [(1, 4, 3, 2, "separator")]),
@@ -1757,9 +1841,32 @@ def selftest():
             print(f"  {'ok  ' if ok else 'FAIL'} sigpipe {name:48s} "
                   f"hits={got} want={want}")
 
+    # R-37: fixture-citation resolution. Driven with a SYNTHETIC root so the
+    # cases cannot be satisfied by whatever happens to sit in this repo -- with
+    # one deliberate exception below, which is the opposite test.
+    for name, comment, fixtures, root, want in FIXTURE_CASES:
+        got = unresolved_fixtures(comment, fixtures, exists=lambda n, r=root: n in r)
+        ok = got == want
+        if not ok:
+            failures.append(name)
+        print(f"  {'ok  ' if ok else 'FAIL'} fixture {name:52s} {got}")
+        if not ok:
+            print(f"       expected {want}")
+
+    # THE LIVE ONE. The cases above prove the LOGIC; this proves the logic is
+    # pointed at the real tree -- it fails if `.pre-commit-config.yaml` is
+    # renamed or moved out of the project root, which is exactly the regression
+    # a synthetic root cannot see.
+    live = unresolved_fixtures("# bad-* is excluded in .pre-commit-config.yaml", set())
+    live_ok = live == []
+    if not live_ok:
+        failures.append("live .pre-commit-config.yaml resolves")
+    print(f"  {'ok  ' if live_ok else 'FAIL'} fixture "
+          f"{'LIVE: .pre-commit-config.yaml resolves at the project root':52s} {live}")
+
     total = (len(ARITY_CASES) + len(MESSAGE_CASES) + len(CASE_CASES)
              + len(DECLARING_CASES) + len(WIRING_CASES)
-             + len(SIGPIPE_CASES))
+             + len(SIGPIPE_CASES) + len(FIXTURE_CASES) + 1)
     print(f"\ncheck_refs selftest: {total - len(failures)}"
           f"/{total} cases as expected "
           f"(full tuples and rendered messages, not booleans — see ARITY_CASES).")
@@ -1808,9 +1915,8 @@ def main():
             for name in sorted(set(RUN_REF_BARE.findall(comment))):
                 if name not in runs:
                     dangling.append((path, lineno, "run(bare)", name))
-            for name in sorted(set(FIXTURE_REF.findall(comment))):
-                if name not in fixtures:
-                    dangling.append((path, lineno, "fixture", name))
+            for name in unresolved_fixtures(comment, fixtures):
+                dangling.append((path, lineno, "fixture", name))
 
     # R-31: markdown table arity. Separate from the dangling-reference scan
     # because it reads .md, not .tf — but reported through the same gate, since

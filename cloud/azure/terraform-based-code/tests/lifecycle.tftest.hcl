@@ -68,21 +68,20 @@ run "a_level_lifecycle_block_beats_the_enabled_sugar" {
     input_file = "tests/data/bad-lifecycle-level-override.yaml"
   }
 
-  # (The pre-commit config is referred to by description, not filename:
-  #  `check_refs.py`'s FIXTURE_REF matches any hyphenated `*.yaml` and resolves
-  #  it only against `tests/data/`, so spelling that dotfile's name out here is
-  #  itself reported as a dangling fixture -- which is why even this explanation
-  #  describes it instead of naming it. That is a checker false positive on a real
-  #  file, not a bad reference. Tracked as R-37 in the POST-AUDIT IMPROVEMENTS
-  #  table of reviewer-agent-first-synthesis-items-tracker.md -- a comment in one
-  #  .tftest.hcl is not a record, which is what an earlier version of this note
-  #  claimed by saying it was "recorded in O-01's row". It was not.)
+  # (`.pre-commit-config.yaml` is NAMED below, not described. It used to be
+  #  described, because `check_refs.py`'s FIXTURE_REF resolved every hyphenated
+  #  `*.yaml` against `tests/data/` alone and so reported that real, tracked
+  #  dotfile as a dangling fixture -- the checker shaping the prose instead of
+  #  checking it. Closed by R-37: a citation now resolves against the project
+  #  root too, with its leading dot restored, and a missing dotfile is still
+  #  reported WITH its dot. These lines are the live regression instance;
+  #  `check_refs.py --selftest` carries the hermetic cases beside them.)
   # NAMED `bad-*` DELIBERATELY, and it is not a contract-valid input: it encodes
   # a DL-16 CONFLICT on bastion (enabled:true + lifecycle.delete:true) and an
   # inconsistent tree (network create:false while aks create:true, i.e. a cluster
   # without its network). Both are fine HERE because resolution happens before
   # any precondition runs, and `bad-*` is excluded from `cue vet` by
-  # the repo's pre-commit config.
+  # `.pre-commit-config.yaml`.
   # HANDOFF TO O-02: once the conflict precondition exists, this run will abort
   # at plan and must gain `expect_failures = [<that precondition>]`. O-02's
   # decommission-dependents check does the same for the identity/aks pair.
@@ -317,7 +316,7 @@ run "defaults_supply_create_when_a_level_authors_lifecycle_but_no_enabled" {
   # THE THIRD PRECEDENCE TIER, which the first version of this suite left dead.
   # `inputs/schema.cue:18-20` states DL-16 allows a level authored via
   # `lifecycle` alone with no `enabled`; the CUE gate simply does not model it,
-  # and the repo's pre-commit config excludes `bad-*` from `cue vet` for exactly
+  # and `.pre-commit-config.yaml` excludes `bad-*` from `cue vet` for exactly
   # this kind of contract-legal-but-schema-unmodelled input. So the tier IS
   # reachable, and the earlier claim that testing it "would need an input the
   # schema rejects" was wrong.
