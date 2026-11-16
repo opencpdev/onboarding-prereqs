@@ -6,9 +6,12 @@
 # WHAT O-08 STILL OWED, AND WHY THE EXISTING SUITES DID NOT CLOSE IT.
 # O-08's row is "conflict cases in validation.tftest.hcl + golden test for
 # approve.sh". The conflict half shipped with O-02 — DERIVED, not assumed:
-#   grep -cE '^run "' tests/validation.tftest.hcl                     -> 67
+#   grep -cE '^run "' tests/validation.tftest.hcl
 #   grep -E '^run "' tests/validation.tftest.hcl | grep -ciE 'lifecycle|conflict|decommission|retain'
-# names 19 runs, among them run "bad_lifecycle_conflict_is_rejected".
+# names the lifecycle/conflict runs, among them run "bad_lifecycle_conflict_is_rejected".
+# THE TWO COUNTS THIS BLOCK USED TO CARRY ARE DELETED, NOT UPDATED: nothing
+# asserts them, so they went stale silently when R-55 added five runs (and
+# would again on the next one). Run the recipes -- STOPPING RULE 3.
 # THE RECIPES ARE ANCHORED AT `^run "` AND THE FIGURES WERE 69/21 UNTIL THE
 # ROUND-6 REVIEWER RAN THEM. Unanchored, `grep -c 'run "'` also counts the TWO
 # COMMENT lines in that file which cite a run by name -- derive them, do not

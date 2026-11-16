@@ -882,8 +882,16 @@ run "decommissioning_a_level_a_present_level_depends_on_is_rejected" {
   # aks is still present. Destroying the identities the cluster runs on, in the
   # same apply that keeps the cluster, is not a state an operator can have
   # meant. `enabled: true` in the fixture keeps B-03's older enabled-based
-  # precondition satisfied, so a failure here can ONLY come from the new
-  # intent-based gate.
+  # precondition satisfied. THE "ONLY" THIS COMMENT ONCE CLAIMED -- that a
+  # failure here can come from nothing but the intent-based gate -- WAS TRUE
+  # WHEN WRITTEN AND IS FALSE NOW: O-03 added `_lifecycle_absent_requirements`,
+  # this fixture violates that gate too, and `expect_failures` names
+  # `terraform_data.validation` (the RESOURCE), so either gate satisfies it.
+  # Measured -- deleting aks -> identity from the orphan consumer leaves this
+  # run GREEN (~/.claude-bg/r42_orphan1.log). The run that PINS that edge is
+  # `decommissioning_identity_under_a_retained_aks_alone_is_rejected` (R-55).
+  # This run is kept for what it uniquely covers: a dependent in CREATE, with
+  # both gates firing at once.
   expect_failures = [
     terraform_data.validation,
     check.aks_apiserver_subnet_size,
@@ -960,8 +968,13 @@ run "decommissioning_aks_while_access_is_present_is_rejected" {
 
   # Same shape, the OTHER untraversed edge: re-pointing `access` at `network`
   # instead of `aks` also left the suite green. This run and the one above are
-  # distinct on the axis under test -- different edges, different levels --
-  # rather than two spellings of the same case.
+  # distinct CONFIGURATIONS -- different edges, different levels. But "distinct
+  # on the axis under test", which this comment used to claim, OVERSTATED what
+  # they prove and is corrected rather than repeated: neither run pins its own
+  # edge, because each fixture also violates the absent-requirements gate while
+  # `expect_failures` names the RESOURCE. Deleting access -> aks from the orphan
+  # consumer leaves this run GREEN (~/.claude-bg/r42_orphan1.log). The pin is
+  # `decommissioning_aks_under_a_retained_access_alone_is_rejected` (R-55).
   expect_failures = [terraform_data.validation]
 }
 
@@ -1011,13 +1024,18 @@ run "decommissioning_a_level_under_a_RETAINED_dependent_is_rejected" {
 }
 
 # -----------------------------------------------------------------------------
-# EDGE-ISOLATING RUNS (O-02 review finding 1). Three of the map's edges were
+# PER-EDGE NEGATIVE RUNS (O-02 review finding 1). Three of the map's edges were
 # measured DEAD -- deleting `bastion -> network`, `egress -> network` or
 # `remote_dns -> network`, individually AND all three together, left the whole
 # suite at 147 passed, 0 failed. A fourth, `identity -> network`, was missing
 # from the map altogether. By this item's own standard -- "an edge nothing
 # traverses is decoration" -- the defect class it claimed to close was open for
-# most of the map. One isolating negative fixture per edge.
+# most of the map. One negative fixture per edge was added here -- but NOT an
+# isolating one, which this header claimed until R-55 measured it: three of the
+# runs below (live_identity, live_bastion, UDR_cluster) leave the suite GREEN
+# when their own edge is deleted from the orphan consumer, because each fixture
+# also violates the absent-requirements gate. The isolating runs are in the
+# R-55 block further down. Before/after: ~/.claude-bg/r42_orphan1.log.
 # -----------------------------------------------------------------------------
 
 run "decommissioning_network_under_a_live_identity_is_rejected" {
@@ -1153,6 +1171,85 @@ run "decommissioning_network_under_a_retained_aks_alone_is_rejected" {
   # NARROWING of AC-8. The check now fires on the UNION of explicit and
   # deployed retains, so this explicit retain is warned about again.
   expect_failures = [terraform_data.validation, check.retained_resources_unmanaged]
+}
+
+# -----------------------------------------------------------------------------
+# R-55: ONE ISOLATING RUN PER ORPHAN EDGE.
+#
+# The orphan runs ABOVE reject the same class of configuration, but most do not
+# PIN their own edge. Each of their fixtures ALSO violates the absent-
+# requirements gate, and `expect_failures` names `terraform_data.validation` --
+# the RESOURCE, not a precondition -- so ANY surviving precondition on it
+# satisfies the expectation. Remove an edge from the orphan consumer's view of
+# `_lifecycle_requires` and those runs stay green. Measured both before and
+# after: ~/.claude-bg/r42_orphan1.log and ~/.claude-bg/r55_green1.log.
+#
+# WHY EVERY FIXTURE BELOW RETAINS ITS DEPENDENT, as a property of the gates and
+# not a preference: the absent gate reads `dependent.create`, the orphan gate
+# needs `required.delete`, and create+delete together on the required level is a
+# CONFLICT that its own precondition rejects. The only configuration that
+# orphans an edge while the absent gate stays silent is therefore one whose
+# dependent is RETAINED. That is also why these are NEW runs rather than edits
+# to the ones above: two of those are named for a PRESENT dependent, and
+# retaining it would have made their own names false.
+#
+# `aks -> network` deliberately has no run here and can never have one: no
+# configuration orphans it alone -- enumerated exhaustively under R-42, and
+# re-derived independently by this change's review.
+#
+# WHAT THE MEASUREMENT SHOWS, STATED NO STRONGER: deleting an edge turns ITS
+# OWN run RED. It does NOT establish that no OTHER run would also have gone
+# red -- `terraform test` skips every later run in a file once one fails
+# (R-26), so the runs after the failure never execute.
+# -----------------------------------------------------------------------------
+
+run "decommissioning_network_under_a_retained_identity_alone_is_rejected" {
+  command = plan
+  variables {
+    input_file = "tests/data/bad-lifecycle-orphan-retained-identity-on-network.yaml"
+  }
+  # PINS identity -> network. Every other level is being destroyed, so identity is
+  # the only live dependent and this edge is the only orphan.
+  expect_failures = [terraform_data.validation]
+}
+
+run "decommissioning_network_under_a_retained_bastion_alone_is_rejected" {
+  command = plan
+  variables {
+    input_file = "tests/data/bad-lifecycle-orphan-retained-bastion-on-network.yaml"
+  }
+  # PINS bastion -> network, the same shape with the retained level moved.
+  expect_failures = [terraform_data.validation]
+}
+
+run "decommissioning_identity_under_a_retained_aks_alone_is_rejected" {
+  command = plan
+  variables {
+    input_file = "tests/data/bad-lifecycle-orphan-retained-aks-on-identity.yaml"
+  }
+  # PINS aks -> identity (DL-4/DL-5): the cluster outlives the identities it runs
+  # on. Every level but identity is RETAINED, so no other edge has a destroyed
+  # requirement.
+  expect_failures = [terraform_data.validation]
+}
+
+run "decommissioning_egress_under_a_retained_aks_alone_is_rejected" {
+  command = plan
+  variables {
+    input_file = "tests/data/bad-lifecycle-orphan-retained-aks-on-egress.yaml"
+  }
+  # PINS aks -> egress, the CONDITIONAL edge (DL-6). It exists here because egress
+  # is being destroyed, which is one of the two states that create it.
+  expect_failures = [terraform_data.validation]
+}
+
+run "decommissioning_aks_under_a_retained_access_alone_is_rejected" {
+  command = plan
+  variables {
+    input_file = "tests/data/bad-lifecycle-orphan-retained-access-on-aks.yaml"
+  }
+  # PINS access -> aks: role assignments outliving the cluster they are scoped to.
+  expect_failures = [terraform_data.validation]
 }
 
 run "a_conflict_on_a_level_nothing_depends_on_is_rejected" {
