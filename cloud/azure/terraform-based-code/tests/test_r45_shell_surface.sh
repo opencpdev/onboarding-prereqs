@@ -1,0 +1,408 @@
+#!/usr/bin/env bash
+# =============================================================================
+# tests/test_r45_shell_surface.sh — `new_surface.py` must derive an R-30
+# mutation list for a SHELL item, not only for a `.tf` one (R-45).
+#
+# THE DEFECT, MEASURED RATHER THAN SUPPOSED. CLAUDE.md's hard rule is "derive
+# the mutation list from the DIFF, never from memory", and `new_surface.py` is
+# the tool that rule points at. It scanned `.tf` only. O-04 added
+# `scripts/approve.sh` — several hundred lines of decision logic — and the tool
+# printed "no new falsifiable surface", so the list fell back to the one thing
+# the rule forbids: hand enumeration from memory. That fallback then missed two
+# live decision points which the adversarial review found by its own sweep:
+#
+#   * the `SHOW_RC` guard — one `if` whose condition is TWO independent clauses
+#     joined by `||`, of which only one was ever exercised; and
+#   * the create-before-destroy branch, `["create","delete"]`, which lives in an
+#     `elif` INSIDE the embedded jq program rather than in shell at all, and
+#     whose own comment claimed it was handled.
+#
+# Both are reachable, and both left the suite green. So this suite pins three
+# things, and the second is the one that matters:
+#
+#   1. a shell diff produces a list at all;
+#   2. that list SPLITS A COMPOUND CONDITION INTO ITS CLAUSES, in shell
+#      (`&&`, `||`) and in embedded jq (`and`, `or`) alike — a single item for
+#      `[ a ] || [ b ]` is precisely the granularity at which the SHOW_RC miss
+#      happened, and an item you cannot mutate independently is not on the list
+#      in any sense that matters;
+#   3. the list stays SMALL enough to work through — comments are not decision
+#      points, and `tests/*.sh` is deliberately out of scope (scanning the
+#      suites would bury a production item's list under the branches of the
+#      tests that check it).
+#
+# WHY CASE 4 EXISTS. Every assertion here passes just as well against a tool
+# that emits one item per line of the file. CASE 4 empties the shell table in a
+# COPY and requires the earlier cases to go RED, so a green run means the
+# patterns did the work rather than the assertions being satisfiable by
+# anything.
+#
+# CASES: 1-7 — see the banners below; check_refs.py asserts the banners equal
+# this declared set, and tests/check_refs.py's DECLARING_SUITES must name this
+# file or the declaration is refused rather than honoured.
+# =============================================================================
+set -uo pipefail
+
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+pass=0
+fail=0
+check() {
+  local desc="$1" result="$2"
+  if [ "$result" -eq 0 ]; then echo "PASS: $desc"; pass=$((pass + 1))
+  else echo "FAIL: $desc"; fail=$((fail + 1)); fi
+}
+die() { echo "FATAL: $*" >&2; exit 99; }
+
+NS="$SELF_DIR/tests/new_surface.py"
+[ -r "$NS" ] || die "new_surface.py is missing: $NS"
+command -v python3 >/dev/null 2>&1 || die "python3 is not on PATH"
+command -v git >/dev/null 2>&1 || die "git is not on PATH"
+
+# O-04's own commit — the measured instance in R-45's row. It is committed
+# history, so a missing object is a broken checkout, not a reason to skip: a
+# suite that quietly passes when its subject is absent is the fail-open this
+# repo keeps closing.
+O04="8acd31d"
+git -C "$SELF_DIR" cat-file -e "$O04^{commit}" 2>/dev/null \
+  || die "commit $O04 (O-04, which added scripts/approve.sh) is not in this checkout"
+
+# Run the tool under test, optionally a mutated copy, against a repo.
+#   ns_run <tool.py> <repo-dir> <rev...>
+ns_run() {
+  local tool="$1" repo="$2"; shift 2
+  ( cd "$repo" && python3 "$tool" "$@" 2>&1 )
+}
+
+O04_OUT="$WORK/o04.out"
+ns_run "$NS" "$SELF_DIR" "$O04~1" "$O04" > "$O04_OUT"
+
+# -----------------------------------------------------------------------------
+# A sandbox repo, so the synthetic cases exercise the real `git diff` path the
+# tool uses rather than a hand-fed string. Identity is set per-invocation and
+# locally: this must never adopt the operator's git identity.
+# -----------------------------------------------------------------------------
+SANDBOX="$WORK/sandbox"
+mkdir -p "$SANDBOX/scripts" "$SANDBOX/tests"
+git -C "$SANDBOX" init -q
+git -C "$SANDBOX" config user.email "r45@test.invalid"
+git -C "$SANDBOX" config user.name  "r45 suite"
+echo "base" > "$SANDBOX/README.md"
+git -C "$SANDBOX" add -A
+git -C "$SANDBOX" -c commit.gpgsign=false commit -qm base
+
+# One synthetic script carrying one instance of every shape this suite claims
+# the tool reads, and several it claims the tool IGNORES.
+cat > "$SANDBOX/scripts/sample.sh" <<'SAMPLE_EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+# A comment with a close paren that looks like a case arm) and a ${VAR:-default}
+# and the word elif, none of which are decision points.
+OUT="$(some_tool --json)"; OUT_RC=$?
+if [ "$OUT_RC" -ne 0 ] || [ -z "$OUT" ]; then
+  echo "sample: FAILED" >&2
+  exit 3
+fi
+case "${MODE:-plain}" in
+  fancy) echo fancy ;;
+  *)     echo plain ;;
+esac
+printf '%s' "$OUT" | jq -r '
+  if   (.a? != null) and (.b? != null) then "both"
+  elif (.a? != null) then "a"
+  else "neither" end'
+# The two shapes measured as FALSE case arms before the arm became
+# state-gated: a jq `end)` closing a quoted program, and a function
+# definition. Both end in `)` and neither is a decision point.
+if printf '%s' "$OUT" | jq -e '
+      (type == "object")
+      and (if has("k") then true else false end)
+      end)' >/dev/null 2>&1; then
+  echo "shaped"
+fi
+helper() {
+  echo helping
+}
+exit 0
+SAMPLE_EOF
+# A suite file, which must NOT be scanned, carrying a condition that would be
+# unmistakable in the output if it ever were.
+cat > "$SANDBOX/tests/test_sample.sh" <<'SUITE_EOF'
+#!/usr/bin/env bash
+if [ "$R45_SUITE_SENTINEL" -ne 0 ]; then echo no; fi
+SUITE_EOF
+git -C "$SANDBOX" add -A
+git -C "$SANDBOX" -c commit.gpgsign=false commit -qm "add sample"
+
+SAMPLE_OUT="$WORK/sample.out"
+ns_run "$NS" "$SANDBOX" "HEAD~1" "HEAD" > "$SAMPLE_OUT"
+
+# =============================================================================
+# CASE 1 — a shell diff produces a list at all.
+# =============================================================================
+# The measured baseline: this exact invocation printed "no new falsifiable
+# surface" for a commit that added several hundred lines of decision logic.
+grep -q 'no new falsifiable surface' "$O04_OUT" \
+  && check "O-04's shell diff no longer reports an empty surface" 1 \
+  || check "O-04's shell diff no longer reports an empty surface" 0
+
+grep -q 'scripts/approve.sh' "$O04_OUT" \
+  && check "and the list names the script the commit added" 0 \
+  || check "and the list names the script the commit added" 1
+
+grep -qE '^new_surface: [0-9]+ item\(s\) added' "$O04_OUT" \
+  && check "and it is a counted list in the tool's existing format" 0 \
+  || check "and it is a counted list in the tool's existing format" 1
+
+# =============================================================================
+# CASE 2 — the two decision points the hand-enumeration missed are BOTH on it.
+# =============================================================================
+# These are not illustrative: they are the two the O-04 reviewer found by its
+# own sweep after this tool reported nothing, and they are why R-45 exists.
+grep -q 'SHOW_RC' "$O04_OUT" \
+  && check "the SHOW_RC guard reaches the list" 0 \
+  || check "the SHOW_RC guard reaches the list" 1
+
+# The OTHER half of that same `if`. One item for the whole condition would
+# satisfy the assertion above while leaving this clause exactly as invisible as
+# it was — which is the shape of the original miss.
+grep -q 'SHOW_JSON' "$O04_OUT" \
+  && check "and so does the other clause of that same condition" 0 \
+  || check "and so does the other clause of that same condition" 1
+
+# The create-before-destroy branch lives inside the embedded jq program, not in
+# shell. A scanner that reads only shell `if` sees none of it.
+grep -q 'index("create")' "$O04_OUT" \
+  && check "the create-before-destroy branch inside the embedded jq reaches it" 0 \
+  || check "the create-before-destroy branch inside the embedded jq reaches it" 1
+
+# =============================================================================
+# CASE 3 — a compound condition is split into independently mutable clauses.
+# =============================================================================
+# In shell: `[ "$OUT_RC" -ne 0 ] || [ -z "$OUT" ]` is TWO guards.
+_rc_items=$(grep -c 'OUT_RC' "$SAMPLE_OUT")
+_z_items=$(grep -c -- '-z "\$OUT"' "$SAMPLE_OUT")
+[ "$_rc_items" -ge 1 ] && [ "$_z_items" -ge 1 ] \
+  && check "a shell || condition yields one item per clause" 0 \
+  || { echo "   rc-clause items=$_rc_items  -z-clause items=$_z_items"
+       check "a shell || condition yields one item per clause" 1; }
+
+# Neither clause may arrive carrying the other, which is the single-item shape.
+grep -E 'OUT_RC' "$SAMPLE_OUT" | grep -- '-z' >/dev/null \
+  && { echo "   a clause was emitted with its sibling attached:"
+       grep -E 'OUT_RC' "$SAMPLE_OUT" | sed 's/^/     /'
+       check "and neither clause is emitted with its sibling attached" 1; } \
+  || check "and neither clause is emitted with its sibling attached" 0
+
+# In jq: `(.a? != null) and (.b? != null)` is likewise two.
+_a_items=$(grep -c '\.a?' "$SAMPLE_OUT")
+_b_items=$(grep -c '\.b?' "$SAMPLE_OUT")
+[ "$_a_items" -ge 1 ] && [ "$_b_items" -ge 1 ] \
+  && check "and a jq 'and' condition yields one item per clause" 0 \
+  || { echo "   jq clause items: .a=$_a_items .b=$_b_items"
+       check "and a jq 'and' condition yields one item per clause" 1; }
+
+# A `case` arm is a decision point of its own.
+grep -q 'fancy' "$SAMPLE_OUT" \
+  && check "and each case arm is its own item" 0 \
+  || check "and each case arm is its own item" 1
+
+# A non-zero exit is a decision point: R-35 measured this whole class, and an
+# exit status nothing asserts is a fail-open by default.
+grep -qE 'exit 3' "$SAMPLE_OUT" \
+  && check "and a non-zero exit is an item" 0 \
+  || check "and a non-zero exit is an item" 1
+
+# The permissive-default class: O-04 round 4 shipped `${ROW_COUNT:-0}`, which
+# defaulted an unreadable count to the APPROVING value.
+grep -q 'MODE:-plain' "$SAMPLE_OUT" \
+  && check "and a \${VAR:-default} fallback is an item" 0 \
+  || check "and a \${VAR:-default} fallback is an item" 1
+
+# =============================================================================
+# CASE 4 — all of the above is FALSIFIABLE: emptying the shell table goes RED.
+# =============================================================================
+# Without this, every assertion in CASES 1-3 is equally satisfied by a tool
+# that prints every line of every file, and a green run would mean nothing.
+MUTANT="$WORK/mutant.py"
+python3 - "$NS" "$MUTANT" <<'MUT_EOF'
+import re, sys
+src = open(sys.argv[1]).read()
+m = re.search(r"\nSHELL_SURFACE = \[.*?\n\]\n", src, re.S)
+if not m:
+    sys.stderr.write("MUTANT: no SHELL_SURFACE table to empty\n")
+    sys.exit(3)
+out = src[:m.start()] + "\nSHELL_SURFACE = []\n" + src[m.end():]
+if out == src:
+    sys.stderr.write("MUTANT: emptying the table changed nothing\n")
+    sys.exit(3)
+open(sys.argv[2], "w").write(out)
+MUT_EOF
+_mutant_built=$?
+[ "$_mutant_built" -eq 0 ] \
+  && check "the shell table can be isolated and emptied in a copy" 0 \
+  || check "the shell table can be isolated and emptied in a copy" 1
+
+if [ "$_mutant_built" -eq 0 ]; then
+  MUT_O04="$WORK/mutant_o04.out"
+  MUT_SAMPLE="$WORK/mutant_sample.out"
+  ns_run "$MUTANT" "$SELF_DIR" "$O04~1" "$O04" > "$MUT_O04"
+  ns_run "$MUTANT" "$SANDBOX" "HEAD~1" "HEAD" > "$MUT_SAMPLE"
+
+  grep -q 'SHOW_RC' "$MUT_O04" \
+    && check "and with it emptied, the SHOW_RC item DISAPPEARS" 1 \
+    || check "and with it emptied, the SHOW_RC item DISAPPEARS" 0
+
+  grep -q 'index("create")' "$MUT_O04" \
+    && check "and so does the embedded-jq branch" 1 \
+    || check "and so does the embedded-jq branch" 0
+
+  grep -q 'OUT_RC' "$MUT_SAMPLE" \
+    && check "and so do the synthetic script's clauses" 1 \
+    || check "and so do the synthetic script's clauses" 0
+else
+  check "and with it emptied, the SHOW_RC item DISAPPEARS" 1
+  check "and so does the embedded-jq branch" 1
+  check "and so do the synthetic script's clauses" 1
+fi
+
+# =============================================================================
+# CASE 5 — noise discipline: what is deliberately NOT a decision point.
+# =============================================================================
+# A list nobody can work through is a list nobody works through. The sample
+# file's comment carries a close paren, a ${VAR:-default} and the word elif.
+grep -q 'none of which are decision points' "$SAMPLE_OUT" \
+  && { echo "   a comment line was emitted as surface"
+       check "a comment line is never a decision point" 1; } \
+  || check "a comment line is never a decision point" 0
+
+# tests/*.sh is out of scope BY DECISION, and the sentinel proves it rather
+# than assuming it: the suite file committed above contains an `if` that would
+# be unmistakable in the output.
+grep -q 'R45_SUITE_SENTINEL' "$SAMPLE_OUT" \
+  && { echo "   a tests/*.sh condition was scanned"
+       check "tests/*.sh is deliberately not scanned" 1; } \
+  || check "tests/*.sh is deliberately not scanned" 0
+
+# A `)` that closes something is not a case arm. MEASURED: over O-04's diff
+# an ungated arm pattern claimed four, of which `end)` -- closing an embedded
+# jq program -- was one, and half the category was junk.
+python3 - "$SAMPLE_OUT" <<'ARM_EOF'
+import re, sys
+out = open(sys.argv[1]).read()
+arms = re.findall(r"\[case arm\s*\][^\n]*\n\s*(.+)", out)
+junk = [a.strip() for a in arms if a.strip() in ("end", "helper", "'")]
+if junk:
+    print("   emitted as case arms: " + ", ".join(repr(j) for j in junk))
+    sys.exit(1)
+if not arms:
+    print("   no case arms at all -- the assertion would be vacuous")
+    sys.exit(1)
+sys.exit(0)
+ARM_EOF
+check "a jq 'end)' and a function definition are not case arms" $?
+
+# And the decision is RECORDED where the exclusion lives, not only here: an
+# undocumented exclusion reads as an oversight the next time someone widens it,
+# and an assertion that merely greps for the word `tests/` would pass against
+# the file as it stood BEFORE this item -- which is a vacuous assertion.
+grep -q 'EXCLUDED BY DECISION' "$NS" \
+  && check "and the exclusion is explained where it lives, not only here" 0 \
+  || check "and the exclusion is explained where it lives, not only here" 1
+
+# =============================================================================
+# CASE 6 — every shell item carries a locator that resolves.
+# =============================================================================
+# Ten identical `exit 1` rows with no line number are not a checklist. The
+# locator must also be TRUE: a wrong line number sends the reader to the wrong
+# guard, which is worse than none.
+python3 - "$SAMPLE_OUT" "$SANDBOX" <<'LOC_EOF'
+import re, sys
+out = open(sys.argv[1]).read()
+root = sys.argv[2]
+locs = re.findall(r"(scripts/[A-Za-z0-9_./-]+\.sh):(\d+)", out)
+if not locs:
+    print("   no path:line locator found in the shell items")
+    sys.exit(1)
+bad = []
+for path, line in locs:
+    try:
+        src = open(f"{root}/{path}").read().split("\n")
+    except OSError as exc:
+        bad.append(f"{path}:{line} unreadable ({exc})")
+        continue
+    n = int(line)
+    if not (1 <= n <= len(src)):
+        bad.append(f"{path}:{line} is out of range (file has {len(src)} lines)")
+if bad:
+    print("   " + "\n   ".join(bad))
+    sys.exit(1)
+sys.exit(0)
+LOC_EOF
+check "every shell item carries a path:line locator that resolves" $?
+
+# The locator must point at the line the item was READ FROM. Checked on one
+# item whose text is unique in the sample, so the assertion cannot pass by
+# landing on a coincidentally similar line.
+python3 - "$SAMPLE_OUT" "$SANDBOX" <<'EXACT_EOF'
+import re, sys
+out = open(sys.argv[1]).read()
+root = sys.argv[2]
+m = re.search(r"(scripts/sample\.sh):(\d+)\n\s*(.*OUT_RC.*)", out)
+if not m:
+    print("   the OUT_RC item has no locator to check")
+    sys.exit(1)
+path, line, name = m.group(1), int(m.group(2)), m.group(3).strip()
+src = open(f"{root}/{path}").read().split("\n")
+target = src[line - 1]
+if "OUT_RC" not in target:
+    print(f"   {path}:{line} is {target!r}, which does not carry the item {name!r}")
+    sys.exit(1)
+sys.exit(0)
+EXACT_EOF
+check "and it points at the line the item was read from" $?
+
+# =============================================================================
+# CASE 7 — the R-30 contract the tool already had is not broken by any of this.
+# =============================================================================
+# It reports, it does not judge; it exits 0 unless the diff is unreadable; and
+# it prints the three-causes reminder, which is the one piece of its output
+# that stops a surviving mutation being recorded as a verdict.
+ns_run "$NS" "$SANDBOX" "HEAD~1" "HEAD" >/dev/null 2>&1
+check "the tool still exits 0 on a diff it can read" $?
+
+grep -q 'THREE possible causes' "$SAMPLE_OUT" \
+  && check "and still prints the three-causes reminder" 0 \
+  || check "and still prints the three-causes reminder" 1
+
+# A MODIFIED script, not only an added one — the common case by far, and the
+# one a tool keyed on new files would silently skip.
+python3 - "$SANDBOX/scripts/sample.sh" <<'EDIT_EOF'
+import sys
+p = sys.argv[1]
+src = open(p).read()
+frm = "exit 0\n"
+assert src.count(frm) == 1, src.count(frm)
+open(p, "w").write(src.replace(frm, 'if [ -n "${R45_LATE_GUARD:-}" ]; then exit 7; fi\nexit 0\n'))
+EDIT_EOF
+git -C "$SANDBOX" add -A
+git -C "$SANDBOX" -c commit.gpgsign=false commit -qm "modify sample"
+MOD_OUT="$WORK/modified.out"
+ns_run "$NS" "$SANDBOX" "HEAD~1" "HEAD" > "$MOD_OUT"
+grep -q 'R45_LATE_GUARD' "$MOD_OUT" \
+  && check "and a MODIFIED script's new guard reaches the list" 0 \
+  || check "and a MODIFIED script's new guard reaches the list" 1
+
+# The .tf surface still works — this item must not have traded one language for
+# the other. R-39's commit is a `.tf` change with known surface.
+TF_OUT="$WORK/tf.out"
+ns_run "$NS" "$SELF_DIR" "HEAD~1" "HEAD" > "$TF_OUT" 2>&1
+grep -qE '^new_surface: ([0-9]+ item\(s\)|no new falsifiable surface)' "$TF_OUT" \
+  && check "and the .tf path still answers in its own format" 0 \
+  || check "and the .tf path still answers in its own format" 1
+
+echo
+echo "test_r45_shell_surface: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]

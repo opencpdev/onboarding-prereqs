@@ -10,6 +10,11 @@ MEMORY of what had been added. Memory omits things; a diff does not.
 This prints the checklist instead of remembering it. Every line it emits is
 something that must be mutated and proven caught before the item is called done.
 
+It reads `.tf` and, since R-45, production `.sh` as well -- a shell item's
+decision points are listed the same way a `.tf` item's declarations are, one
+line per independently mutable CLAUSE. See SHELL_SURFACE for why the clause,
+rather than the condition, is the unit.
+
 It reports, it does not judge: it cannot know whether you mutated each item, so
 it deliberately makes no pass/fail claim about coverage. Exit code is 0 unless
 the diff itself could not be read.
@@ -119,6 +124,150 @@ SURFACE = [
 ]
 
 
+# =============================================================================
+# SHELL SURFACE (R-45). A SEPARATE TABLE, AND THE SEPARATION IS THE POINT.
+# =============================================================================
+# The table above reads HCL, where a falsifiable thing is a named declaration
+# and the name is the item. Shell has no such shape: its decision points are
+# CONDITIONS, they nest, and in this repo a large share of them are not shell at
+# all but jq embedded in a quoted string. Running the HCL patterns over a `.sh`
+# would match assignments and report them as passthroughs, which is the
+# imprecision `_matches` exists to prevent -- so shell gets its own table and
+# its own splitter.
+#
+# WHY THIS EXISTS AT ALL, measured rather than supposed: O-04 added
+# `scripts/approve.sh`, several hundred lines of decision logic, and this tool
+# printed "no new falsifiable surface". The mutation list was then hand-written
+# from memory -- the one thing CLAUDE.md's hard rule forbids -- and it missed
+# the `SHOW_RC` guard and the create-before-destroy `["create","delete"]`
+# branch. Both reachable, both left the suite green, both found later by the
+# reviewer's own sweep.
+#
+# THE UNIT IS THE CLAUSE, NOT THE CONDITION. `[ "$SHOW_RC" -ne 0 ] || [ -z
+# "$SHOW_JSON" ]` is ONE `if` and TWO guards, and only one of them was ever
+# exercised. Emitting it as a single item would have put it "on the list" while
+# leaving the missed half exactly as invisible as it was, so compound
+# conditions are split on `&&`, `||` and jq's `and`/`or`, and each clause is
+# listed on its own. That is the granularity at which the original miss
+# happened, so it is the granularity this emits.
+SHELL_SURFACE = [
+    (
+        "branch clause",
+        "neuter this CLAUSE alone -- force it true, then false. A compound "
+        "condition needs a fixture per clause: the SHOW_RC guard was half "
+        "unexercised while reading as covered",
+    ),
+    (
+        "case arm",
+        "feed input that selects this arm, then DELETE the arm and prove a "
+        "fixture turns red; an arm no fixture selects is dead or untested",
+    ),
+    (
+        "non-zero exit",
+        "prove a fixture reaches it AND asserts the status -- an exit nothing "
+        "asserts is a fail-open, which R-35 measured across this tree",
+    ),
+    (
+        "default fallback",
+        "mutate the default, and ask which way it fails: O-04 shipped "
+        "`${ROW_COUNT:-0}`, defaulting an UNREADABLE count to the APPROVING "
+        "value",
+    ),
+]
+_SHELL_HOW = dict(SHELL_SURFACE)
+
+# `if`/`elif`, in shell (`if cmd; then`) and in embedded jq (`if x then y`)
+# alike. The condition is whatever precedes `then`.
+_BRANCH = re.compile(r"^\|?\s*(?:el)?if\s+(?P<cond>.+)$")
+_THEN = re.compile(r";\s*then\b|\bthen\b")
+# `&&`, `||`, and jq's word-operators. Splitting on these is what turns one
+# condition into one item per independently mutable guard.
+_CLAUSE = re.compile(r"\s*(?:\|\||&&|\band\b|\bor\b)\s*")
+# A `case` arm: a glob, then `)`. The lookahead rejects `name() {`, a function
+# definition, which is not a decision point.
+#
+# MEASURED FALSE POSITIVES, and why the arm is state-gated below. Run over
+# O-04's diff, this pattern alone claimed FOUR arms that are nothing of the
+# kind: `end)` closing an embedded jq `if`, a lone `'` closing a quoted
+# program, `' 2>/dev/null)` and a fragment of an `echo`. Half the category was
+# junk, and a category that is half junk teaches the reader to skim the list --
+# the failure `scripts/approve.sh` itself exists to prevent. So an arm counts
+# only INSIDE an open `case ... in`, and only when it looks like a glob.
+_CASE_ARM = re.compile(r"^(?P<pat>[^\s()][^()]*?)\)(?!\s*\{)")
+_CASE_OPEN = re.compile(r"\bcase\b.*\bin\s*$")
+_CASE_CLOSE = re.compile(r"^\s*esac\b")
+# Keywords that END a block and are followed by `)` in embedded jq or a
+# subshell. None of them is a pattern.
+_NOT_A_PATTERN = {"end", "fi", "done", "esac", "then", "else", "elif", "do"}
+_EXIT = re.compile(r"\b(?:exit|return)\s+(?P<rc>[1-9][0-9]*)\b")
+_DEFAULT = re.compile(r"(?P<whole>\$\{[A-Za-z_][A-Za-z0-9_]*(?::?[-=])[^{}]*\})")
+
+
+def _shell_items(text, in_case=False):
+    """Decision points on one ADDED shell line -> [(label, name)].
+
+    `text` is the line with its leading `+` already removed. `in_case` says
+    whether an open `case ... in` is in effect, which is what separates a real
+    arm from a `)` that merely ends something.
+
+    STATED LIMIT: that state is tracked across the diff's own lines, so a hunk
+    that begins INSIDE a `case` block -- its opening line unchanged and
+    therefore out of the hunk -- contributes no arms. The missed arms are still
+    branch-adjacent lines a reader walking the file will meet; the alternative,
+    emitting on a bare `)`, was measured and produced a category that was half
+    noise.
+    """
+    stripped = text.strip()
+    # A comment is prose. This is not fastidiousness: the comments in this repo
+    # routinely contain `)` , `${VAR:-x}` and the word `elif` while discussing
+    # the very guards below, and a list padded with them is a list nobody works
+    # through.
+    if not stripped or stripped.startswith("#"):
+        return []
+
+    items = []
+
+    m = _BRANCH.match(stripped)
+    if m:
+        cond = _THEN.split(m.group("cond"))[0].strip().rstrip(";").strip()
+        for clause in _CLAUSE.split(cond):
+            clause = clause.strip().rstrip(";").strip()
+            if clause and clause not in ("!", "[", "]"):
+                items.append(("branch clause", clause))
+
+    if in_case:
+        m = _CASE_ARM.match(stripped)
+        if m:
+            pat = m.group("pat").strip()
+            if (
+                not re.search(r"\s", pat)
+                and pat not in _NOT_A_PATTERN
+                and re.search(r"[A-Za-z0-9_*?]", pat)
+            ):
+                items.append(("case arm", pat))
+
+    m = _EXIT.search(stripped)
+    if m:
+        items.append(("non-zero exit", stripped))
+
+    for m in _DEFAULT.finditer(stripped):
+        items.append(("default fallback", m.group("whole")))
+
+    return items
+
+
+def _is_shell(path):
+    """Which files the shell table reads.
+
+    `tests/*.sh` is EXCLUDED BY DECISION, not by accident. The suites are
+    themselves branch-dense, and scanning them would bury a production script's
+    list under the conditions of the tests that check it -- the list has to be
+    short enough to work through or it is decoration. Production shell is what
+    ships; a suite's own branches are proven by the suite failing.
+    """
+    return path.endswith(".sh") and "tests/" not in path
+
+
 def _matches(hint, path):
     """Precise file matching. `main.tf` alone would match modules/*/main.tf too,
     mislabelling a module's own resource attributes as root passthroughs — the
@@ -151,15 +300,43 @@ def main():
     base = base_label
 
     current = None
+    lineno = 0
+    in_case = False
     found = []
     for line in diff.split("\n"):
         m = re.match(r"^\+\+\+ b/(.+)$", line)
         if m:
             current = m.group(1)
+            lineno = 0
+            in_case = False
             continue
-        if not line.startswith("+") or line.startswith("+++"):
+        # The hunk header carries the NEW file's starting line. Without it every
+        # item is "somewhere in this file", which is no locator at all once a
+        # script contributes ten `exit 1` sites that read identically (R-45).
+        m = re.match(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@", line)
+        if m:
+            lineno = int(m.group(1))
             continue
+        if line and line[0] in " +" and not line.startswith("+++"):
+            _body = line[1:]
+            if _CASE_OPEN.search(_body):
+                in_case = True
+            elif _CASE_CLOSE.match(_body):
+                in_case = False
+        if line.startswith("-"):
+            continue
+        if not line.startswith("+"):
+            lineno += 1          # context line: advances the new file too
+            continue
+        if line.startswith("+++"):
+            continue
+        here = lineno
+        lineno += 1
         if current is None:
+            continue
+        if _is_shell(current):
+            for label, name in _shell_items(line[1:], in_case):
+                found.append((label, f"{current}:{here}", name, _SHELL_HOW[label]))
             continue
         for label, pat, hint, how in SURFACE:
             m2 = pat.match(line)
@@ -168,7 +345,7 @@ def main():
             if not _matches(hint, current):
                 continue
             name = " ".join(g for g in m2.groups() if g) or line.strip()[1:].strip()
-            found.append((label, current, name.strip(), how))
+            found.append((label, f"{current}:{here}", name.strip(), how))
 
     if not found:
         print(f"new_surface: no new falsifiable surface vs {base}.")
