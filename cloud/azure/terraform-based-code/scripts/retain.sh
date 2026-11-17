@@ -32,25 +32,33 @@
 # IDEMPOTENT. An address already absent from state is skipped, not an error, so
 # a re-run after a partial failure is safe.
 #
-# NO CONFIRMATION PROMPT YET, and this header used to overclaim by saying it
-# "refuses to guess" -- it prints what it will forget and then mutates state
-# without asking. CLAUDE.md's per-item human-in-loop rule (execution.humanInteraction)
-# should gate this the way `up` is gated. That was deferred to O-06, which
-# has NOW SHIPPED and did NOT add a prompt here -- so this is no longer a
-# pending deferral but an open question nobody owns. (Left as a pointer
-# rather than silently deleted: a deferral to a CLOSED item is a dangling
-# claim, which is the class O-06 round 5 found in four places.)
-# I REWROTE THE FIRST HALF OF THIS PARAGRAPH AND LEFT THE SECOND HALF SAYING
-# THE OPPOSITE (round-6 F9): it still read "It is recorded there rather than
-# half-built here. Until then ..." -- but it is NOT recorded in O-06 (grep the
-# row: no retain-prompt question appears anywhere in it), and "until then" had
-# lost its antecedent the moment the deferral stopped existing. That is the
+# IT ASKS BEFORE IT FORGETS (R-47, operator ruling 2026-11-15). The question
+# this header carried for four epics -- should `state rm` be gated the way
+# `up` is? -- is ANSWERED, and the answer is yes. It prints every address it
+# is about to forget, states that a later `up` will try to CREATE those
+# resources again, and then asks once. The prompt routes on
+# `execution.humanInteraction` exactly as `up` routes its own, so
+# humanInteraction:false stays unattended for CI, and a run that needs the
+# answer with no terminal to ask FAILS CLOSED rather than treating an
+# unanswerable question as a yes. `--dry-run` asks nothing, because a preview
+# that demands a confirmation teaches the operator to confirm reflexively.
+#
+# WHY GATE SOMETHING THAT DESTROYS NOTHING. Nothing in Azure is touched. The
+# footgun is the INVERSE of destroy: Terraform forgets resources that still
+# exist, so the next `up` tries to CREATE them and collides with what is
+# already there. CLAUDE.md's per-item human-in-loop rule governs state
+# mutation, not only destruction. Recording the un-prompted behaviour as
+# INTENDED was the live alternative and was NOT chosen.
+#
+# THE HISTORY IS KEPT, because it is the reason this took four epics. The
+# question was deferred to O-06; O-06 shipped without it, and the deferral
+# became a pointer to a CLOSED item -- a dangling claim of the class O-06
+# round 5 found in four places. Then the first half of this paragraph was
+# rewritten and the second half left asserting the opposite (round-6 F9), the
 # same half-sweep R-30 warns about, committed while fixing an instance of it.
-# FILED AT LAST, as R-47 in `reviewer-agent-first-synthesis-items-tracker.md`
-# (O-06 round 10). It stayed un-owned for four epics BECAUSE it lived only
-# here: a question in a code comment is invisible to every tracker scan, so
-# nothing could ever surface it for a decision. `--dry-run` remains the
-# preview and the honest description of what this script does.
+# It survived all of that BECAUSE IT LIVED ONLY HERE: a question in a code
+# comment is invisible to every tracker scan, so nothing could surface it for
+# a decision until O-06 round 10 filed it as R-47.
 #
 # Usage: bash scripts/retain.sh [--dry-run]
 # =============================================================================
@@ -96,6 +104,21 @@ if [ ! -f "$INPUT" ]; then
   echo "  pass another with: INPUT=inputs/your.yaml task retain" >&2
   exit 1
 fi
+
+# THE SAME READER up.sh USES, deliberately: one spelling of
+# `execution.humanInteraction`, one default, one treatment of a malformed
+# value. A second reader here would be a second thing to keep in step.
+read_flag() {  # read_flag <yq-path> <default>
+  local v
+  v="$(yq -r "$1" "$INPUT" 2>/dev/null)" || v=""
+  case "$v" in
+    true|false) printf '%s' "$v" ;;
+    *) printf '%s' "$2" ;;
+  esac
+}
+# DEFAULTS TO TRUE, matching up.sh: a missing key must never be the one that
+# lets state be rewritten unasked.
+HUMAN="$(read_flag '.execution.humanInteraction' true)"
 
 # THE INTENTS COME FROM CONFIG, NOT FROM STATE, and that distinction is the
 # whole correctness of this script. An earlier version read
@@ -350,15 +373,12 @@ fi
 echo "retain: levels resolving to RETAIN (create:false, delete:false):"
 for lvl in $LEVELS; do echo "  - $lvl"; done
 
-RC=0
-for lvl in $LEVELS; do
-  # DERIVED FROM STATE, not assumed. The grep accepts both `module.<lvl>[0].…`
-  # and an unindexed `module.<lvl>.…`, so hardcoding `[0]` could name an address
-  # that does not exist -- measured: Terraform answers
-  # `Error: Invalid target address / No matching objects found`, rc 1. Loud
-  # rather than silent, and unreachable while all 7 modules use `count`, but the
-  # mismatch was gratuitous.
-  ADDR="$(printf '%s\n' "$STATE" | grep -oE "^module\\.${lvl}(\\[[^]]*\\])?" | sed -n '1p')"
+# ONE IMPLEMENTATION, TWO CALLERS (the confirmation below, and this loop).
+# The test that decides whether a level is in state used to exist once; R-47
+# needs the answer twice, and two copies of a rule is how two copies drift --
+# the lesson up.sh records where it extracted destroy_gate.
+addr_in_state() {   # addr_in_state <level> -> prints the address, or returns 1
+  local lvl="$1" ADDR
   # ANCHORED, AND INDEX-AWARE. A count-driven module prints
   # `module.bastion[0].<type>.<name>` -- MEASURED against real Terraform. The
   # previous fixed-string `grep -qF "module.bastion."` could therefore NEVER
@@ -367,7 +387,67 @@ for lvl in $LEVELS; do
   # level: the exact inverse of retain. The suite missed it because the stub
   # emitted UNINDEXED addresses that real Terraform never produces for a
   # `count` module -- a fixture that was not distinct on the axis under test.
-  if ! grep -qE "^module\.${lvl}(\[|\.)" <<< "$STATE"; then
+  grep -qE "^module\.${lvl}(\[|\.)" <<< "$STATE" || return 1
+  # DERIVED FROM STATE, not assumed: hardcoding `[0]` could name an address
+  # that does not exist -- measured: Terraform answers
+  # `Error: Invalid target address / No matching objects found`, rc 1.
+  ADDR="$(printf '%s\n' "$STATE" | grep -oE "^module\\.${lvl}(\\[[^]]*\\])?" | sed -n '1p')"
+  [ -n "$ADDR" ] || return 1
+  printf '%s' "$ADDR"
+}
+
+# ---- R-47: ASK BEFORE FORGETTING -----------------------------------------
+# Built from the SAME resolver the loop uses, so the list shown is the list
+# acted on. A confirmation that describes a different set from the one that
+# runs is worse than none: it buys consent for something that did not happen.
+PENDING=""
+for lvl in $LEVELS; do
+  if _a="$(addr_in_state "$lvl")"; then PENDING="${PENDING}${_a}
+"; fi
+done
+PENDING="${PENDING%
+}"
+
+# NOT IN DRY-RUN, AND NOT WHEN THERE IS NOTHING TO FORGET. Either way nothing
+# is about to change, and a prompt with no consequence is training.
+if [ "$DRY_RUN" -eq 0 ] && [ -n "$PENDING" ] && [ "$HUMAN" = "true" ]; then
+  echo "retain: these addresses will be FORGOTTEN (state only; nothing in"
+  echo "  Azure is touched, and nothing is deleted):"
+  while IFS= read -r _l; do [ -n "$_l" ] && echo "    $_l"; done <<< "$PENDING"
+  echo "retain: afterwards Terraform no longer manages them. A later"
+  echo "  'task up' with create:true will try to CREATE these again and"
+  echo "  collide with what is already there -- import them first."
+  if [ ! -t 0 ]; then
+    # FAIL CLOSED. humanInteraction:true says an operator is expected; with no
+    # terminal there is nobody to ask, and treating an unanswerable question
+    # as a yes is the exact shape U8 refuses in up.sh.
+    echo "retain: FAILED — this needs a confirmation and stdin is not a" >&2
+    echo "  terminal, so there is nobody to ask. Nothing was forgotten." >&2
+    echo "  set execution.humanInteraction: false for unattended runs," >&2
+    echo "  or preview with: task retain -- --dry-run" >&2
+    exit 1
+  fi
+  printf 'retain: proceed? [y/N] '
+  IFS= read -r RETAIN_ANSWER || RETAIN_ANSWER=""
+  case "$RETAIN_ANSWER" in
+    y|Y|yes|YES|Yes) : ;;
+    *)
+      echo "retain: STOPPED — nothing was forgotten and state is unchanged." >&2
+      exit 1 ;;
+  esac
+fi
+
+RC=0
+for lvl in $LEVELS; do
+  # DERIVED FROM STATE, not assumed. The grep accepts both `module.<lvl>[0].…`
+  # and an unindexed `module.<lvl>.…`, so hardcoding `[0]` could name an address
+  # that does not exist -- measured: Terraform answers
+  # `Error: Invalid target address / No matching objects found`, rc 1. Loud
+  # rather than silent, and unreachable while all 7 modules use `count`, but the
+  # mismatch was gratuitous.
+  # The resolver above; its reasoning, and the defect that produced it, are
+  # recorded there rather than repeated here.
+  if ! ADDR="$(addr_in_state "$lvl")"; then
     echo "retain: $lvl — not in state, skipping (already forgotten)."
     continue
   fi

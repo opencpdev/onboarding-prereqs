@@ -16,7 +16,7 @@
 # having selected the WRONG level passes an rc-only check, which is the failure
 # mode these cases exist to catch.
 #
-# CASES: 1-19
+# CASES: 1-24
 #
 # COUNTS, DERIVED: 19 numbered cases, 34 assertions. They differ because
 # several cases carry sub-assertions (3b, 4b, 5b, 7b/7c/7d, 12b, 13b, 14b,
@@ -189,10 +189,53 @@ export CALL_LOG="$WORK/calls.log"
 # mutated. The script is invoked by absolute path from a throwaway directory
 # that contains just enough for it to run: a dummy INPUT file.
 mkdir -p "$WORK/cwd/inputs"
-: > "$WORK/cwd/inputs/input.example.yaml"
+# R-47 MADE THIS FILE'S CONTENT LOAD-BEARING, where it used to be an empty
+# placeholder. `retain` now routes a confirmation on
+# `execution.humanInteraction`, whose DEFAULT is true -- so every case below,
+# which exists to test WHICH LEVELS are selected rather than whether the
+# operator was asked, would otherwise stop at a prompt with no terminal to
+# answer it and fail closed. They run unattended, which is what
+# humanInteraction:false means. The gate itself is CASES 20-24, which set it
+# true deliberately and drive a pty.
+printf 'execution:\n  humanInteraction: false\n' > "$WORK/cwd/inputs/input.example.yaml"
+mkdir -p "$WORK/cwd_h/inputs"
+printf 'execution:\n  humanInteraction: true\n' > "$WORK/cwd_h/inputs/input.example.yaml"
 run_retain() {
   : > "$RM_LOG"; : > "$CALL_LOG"
   ( cd "$WORK/cwd" && env "$@" bash "$ROOT/scripts/retain.sh" ${EXTRA:-} 2>&1 )
+}
+
+# R-47. The confirmation needs a TERMINAL, so these drive one with `script`,
+# the same way tests/test_m07_up.sh drives up.sh's prompts. Two runners,
+# because "asked and answered" and "asked with nobody there" are different
+# questions and the second one must NOT be given a tty.
+SCRIPT_BIN="$(command -v script 2>/dev/null)"
+RC_FILE="$WORK/retain.rc"
+: > "$RC_FILE"
+# A FUNCTION, NOT A VARIABLE. These runners are called inside `$( )`, which is
+# a SUBSHELL: anything they assign dies with it, so an `rc` variable read back
+# in the parent is always the stale value from before the call. That is not a
+# hypothetical -- it is how the first version of CASE 21b and CASE 22b read 0
+# from a script that had exited 1.
+retain_rc() { cat "$RC_FILE" 2>/dev/null || echo "NO-RC"; }
+run_retain_tty() {   # run_retain_tty <keystrokes> <env...>
+  local keys="$1"; shift
+  : > "$RM_LOG"; : > "$CALL_LOG"
+  printf '%b' "$keys" > "$WORK/retain_tty.$$"
+  local out
+  out="$( cd "$WORK/cwd_h" && env "$@" "$SCRIPT_BIN" -qec \
+          "bash $ROOT/scripts/retain.sh ${EXTRA:-}" /dev/null \
+          < "$WORK/retain_tty.$$" 2>&1 )"
+  printf '%s' "$?" > "$RC_FILE"
+  rm -f "$WORK/retain_tty.$$"
+  printf '%s' "$out" | tr -d '\r'
+}
+run_retain_notty() {  # run_retain_notty <env...> -- stdin is CLOSED
+  : > "$RM_LOG"; : > "$CALL_LOG"
+  local out
+  out="$( cd "$WORK/cwd_h" && env "$@" bash "$ROOT/scripts/retain.sh" ${EXTRA:-} </dev/null 2>&1 )"
+  printf '%s' "$?" > "$RC_FILE"
+  printf '%s' "$out"
 }
 
 # CASE 1 — selects exactly the levels whose intent is retain
@@ -350,6 +393,96 @@ EXTRA="" OUT="$( ( cd "$WORK/cwd" && env TMPDIR=/nonexistent STATE_LIST="module.
 case "$OUT" in *"could not create a temporary file"*) ok "CASE 19: an unusable TMPDIR names the temp file, not the state";; *) bad "CASE 19: wrong cause reported (got: $(printf '%s' "$OUT" | tr '\n' '|' | cut -c1-160))";; esac
 case "$OUT" in *rc=1*) ok "CASE 19b: and it exits 1";; *) bad "CASE 19b: expected rc 1 (got: $(printf '%s' "$OUT" | tr '\n' '|' | cut -c1-80))";; esac
 check "CASE 19c: and nothing was removed from state" "$(wc -l < "$RM_LOG" | tr -d ' ')" "0"
+
+# =============================================================================
+# CASE 20 — R-47: with humanInteraction:true, retain ASKS before it forgets.
+# =============================================================================
+# THE OPERATOR RULING (2026-11-15) that opened this: `state rm` touches nothing
+# in Azure, but the footgun is the INVERSE of destroy -- Terraform forgets
+# resources that still exist, so the next `up` tries to CREATE them and
+# collides with what is already there. CLAUDE.md's per-item human-in-loop rule
+# governs state mutation, not only destruction. Recording the un-prompted
+# behaviour as intended was the live alternative and was not chosen.
+if [ -n "$SCRIPT_BIN" ]; then
+  EXTRA="" OUT="$(run_retain_tty 'y\n' STATE_LIST="module.bastion[0].azurerm_bastion_host.this" RESOLVED="$R_RETAIN_BASTION")"
+  case "$OUT" in
+    *"FORGOTTEN"*) ok "CASE 20: it names what it is about to forget" ;;
+    *) bad "CASE 20: no FORGOTTEN listing in [$OUT]" ;;
+  esac
+  # PINNED TO THE GATE'S OWN WORDING, not to the word CREATE. The epilogue
+  # printed AFTER a successful run already says "will try to CREATE them
+  # again", so a bare *CREATE* match passed against a script with no gate at
+  # all -- measured, before this was tightened.
+  case "$OUT" in
+    *"CREATE these again"*) ok "CASE 20b: and states the consequence BEFORE asking" ;;
+    *) bad "CASE 20b: the re-create consequence is not stated before the prompt" ;;
+  esac
+  check "CASE 20c: and on 'y' it forgets exactly the retained level" \
+    "$(tr '\n' ' ' < "$RM_LOG" | tr -s ' ' | sed 's/ $//')" "module.bastion[0]"
+else
+  ok "CASE 20: SKIPPED — no 'script' binary to drive a pty (NOT evidence)"
+fi
+
+# =============================================================================
+# CASE 21 — and on anything but yes, it forgets NOTHING.
+# =============================================================================
+# The half that matters: a gate that cannot say no is not a gate.
+if [ -n "$SCRIPT_BIN" ]; then
+  EXTRA="" OUT="$(run_retain_tty 'n\n' STATE_LIST="module.bastion[0].azurerm_bastion_host.this" RESOLVED="$R_RETAIN_BASTION")"
+  check "CASE 21: answering no performs NO state rm" "$(wc -l < "$RM_LOG" | tr -d ' ')" "0"
+  [ "$(retain_rc)" != "0" ] \
+    && ok "CASE 21b: and the run reports that it stopped" \
+    || bad "CASE 21b: answering no exited 0, which reads as success (rc=$(retain_rc))"
+  case "$OUT" in
+    *"nothing was forgotten"*) ok "CASE 21c: and says so in words" ;;
+    *) bad "CASE 21c: no 'nothing was forgotten' message in [$OUT]" ;;
+  esac
+fi
+
+# =============================================================================
+# CASE 22 — asked with nobody there: FAIL CLOSED.
+# =============================================================================
+# humanInteraction:true says an operator is expected. With stdin closed there
+# is nobody to ask, and the one thing this must never do is treat an
+# unanswerable question as a yes -- the shape up.sh's U8 gate refuses for the
+# same reason.
+EXTRA="" OUT="$(run_retain_notty STATE_LIST="module.bastion[0].azurerm_bastion_host.this" RESOLVED="$R_RETAIN_BASTION")"
+check "CASE 22: no terminal => NO state rm" "$(wc -l < "$RM_LOG" | tr -d ' ')" "0"
+[ "$(retain_rc)" != "0" ] \
+  && ok "CASE 22b: and it fails rather than proceeding" \
+  || bad "CASE 22b: an unanswerable confirmation exited 0 (rc=$(retain_rc))"
+
+# =============================================================================
+# CASE 23 — humanInteraction:false is unattended, and still forgets.
+# =============================================================================
+# The CI direction. Without this the gate could be implemented as "always
+# refuse", which passes every case above and ships a task nobody can run.
+EXTRA="" OUT="$(run_retain STATE_LIST="module.bastion[0].azurerm_bastion_host.this" RESOLVED="$R_RETAIN_BASTION")"
+check "CASE 23: humanInteraction:false forgets without asking" \
+  "$(tr '\n' ' ' < "$RM_LOG" | tr -s ' ' | sed 's/ $//')" "module.bastion[0]"
+case "$OUT" in
+  *"proceed?"*) bad "CASE 23b: it prompted anyway under humanInteraction:false" ;;
+  *) ok "CASE 23b: and does not prompt" ;;
+esac
+
+# =============================================================================
+# CASE 24 — --dry-run asks NOTHING, because it changes nothing.
+# =============================================================================
+# A preview that demands a confirmation teaches the operator to confirm
+# reflexively, which is the habit every gate in this repo exists to avoid.
+if [ -n "$SCRIPT_BIN" ]; then
+  EXTRA="--dry-run" OUT="$(run_retain_tty '' STATE_LIST="module.bastion[0].azurerm_bastion_host.this" RESOLVED="$R_RETAIN_BASTION")"
+  check "CASE 24: --dry-run performs no state rm even with the gate on" "$(wc -l < "$RM_LOG" | tr -d ' ')" "0"
+  case "$OUT" in
+    *"proceed?"*) bad "CASE 24b: --dry-run asked for a confirmation it does not need" ;;
+    *) ok "CASE 24b: and asks nothing" ;;
+  esac
+  [ "$(retain_rc)" = "0" ] \
+    && ok "CASE 24c: and succeeds" \
+    || bad "CASE 24c: --dry-run failed (rc=$(retain_rc))"
+fi
+EXTRA=""
+
 
 echo "test_o03_retain: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

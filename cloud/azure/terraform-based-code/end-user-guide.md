@@ -199,7 +199,7 @@ preflight → install → lint → backend:bootstrap → init → validate → t
 | `task output` | the JSON + table report | yes |
 | `task refresh` | reconciles state with reality (drift) | yes |
 | `task decommission` | tears down the levels resolved to **decommission** (`lifecycle.delete: true`). Names the set first, refuses when nothing is marked, and routes through `plan`/`up` so the U8 destroy guard runs there. `task decommission -- --dry-run` previews | **yes** |
-| `task retain` | stops MANAGING levels resolved to RETAIN (`terraform state rm`); destroys nothing in Azure. `task retain -- --dry-run` previews. Reads the intent from your **config**, so edit `input.yaml` first | **yes** — it reads and writes STATE, which lives in the azurerm backend |
+| `task retain` | stops MANAGING levels resolved to RETAIN (`terraform state rm`); destroys nothing in Azure. Lists what it will forget and **asks before doing it** unless `execution.humanInteraction: false`. `task retain -- --dry-run` previews and never asks. Reads the intent from your **config**, so edit `input.yaml` first | **yes** — it reads and writes STATE, which lives in the azurerm backend |
 | `task destroy` | tears down the whole state | yes |
 
 Every task delegates to a script you can read: `scripts/preflight.sh`,
@@ -770,7 +770,10 @@ state *first*, so there is nothing left for the plan to destroy.
 # 2. SEE what would be forgotten -- changes nothing
 INPUT=inputs/your.yaml task retain -- --dry-run
 
-# 3. actually forget it -- removes it from STATE, destroys nothing in Azure
+# 3. actually forget it -- removes it from STATE, destroys nothing in Azure.
+#    It lists the addresses and asks you to confirm first (R-47). In CI, set
+#    execution.humanInteraction: false; with that true and no terminal to ask,
+#    it refuses rather than guessing.
 INPUT=inputs/your.yaml task retain
 
 # 4. now plan: the level is gone from state, so nothing is destroyed
