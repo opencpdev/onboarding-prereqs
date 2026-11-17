@@ -855,3 +855,38 @@ tasks:
       Delegates to scripts/bootstrap_backend.sh.
     cmds:
       - bash scripts/bootstrap_backend.sh "{{.INPUT}}"
+
+  enum:egress:
+    desc: >
+      Enumerate every egress lifecycle spelling and score what the code
+      derives (R-44). Runs tests/enumerate_egress_spellings.py.
+
+      WHY THIS IS A TASK AND NOT PART OF `task test` — THE RECORDED DECISION
+      (R-44, operator-approved 2026-11-11: confirm the script AND automate it).
+      The enumeration builds its own scratch workspace with a LOCAL backend,
+      downloads providers into it, and spawns one `terraform console` PER ROW.
+      On this machine that is measured in HOURS, and in a bare clone or a
+      credential-free CI runner the provider download is the first thing to
+      fail. Wiring it into `task test` would therefore trade a gate that runs
+      on every commit for one that times out or fails closed on every commit,
+      which is how a gate gets disabled and then quietly stays disabled.
+
+      WHAT IS GATED INSTEAD, so this decision is not simply "untested": the
+      script's ORACLE — the functions that decide what each row SAYS — runs
+      offline in under a second as `--selftest`, and tests/test_r44_enumerator.sh
+      runs it under `task test` on every commit, together with a check that
+      nothing in the tree has hardcoded a figure from this task's output again.
+      The ROW and WRONG counts come from a run of this task, cited by its log
+      path, and are deliberately written down nowhere.
+
+      FALSIFYING THE CLEAN RUN'S ZERO — a zero that cannot go non-zero is not
+      evidence. Each hook reverts one property in the scratch copy only and
+      must report a NON-ZERO wrong count:
+        ENUM_MUTATE=egress_present    task enum:egress   # E-2's derivation
+        ENUM_MUTATE=deployed_tier     task enum:egress   # the level tier
+        ENUM_MUTATE=authored_ignored  task enum:egress   # E-1's cross-check
+      Pass ROWS=1 to print every row rather than the summary.
+    cmds:
+      - |
+        set -euo pipefail
+        python3 tests/enumerate_egress_spellings.py {{if .ROWS}}--rows{{end}}

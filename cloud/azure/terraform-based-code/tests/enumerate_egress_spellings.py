@@ -52,7 +52,7 @@ It is NOT wired into `task test` on purpose: it needs an initialised workspace
     python3 tests/enumerate_egress_spellings.py            # summary
     python3 tests/enumerate_egress_spellings.py --rows     # every row
 """
-import itertools, json, os, shutil, subprocess, sys, tempfile
+import atexit, itertools, json, os, shutil, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -147,9 +147,9 @@ def stated_deployed(l_key, p_key):
     falsifiable ONLY against mutations of `egress_present`. MEASURED by the
     reviewer: deleting the LEVEL tier of the resolution in `lifecycle.tf`
     (so `egress.lifecycle.deployed: true` is ignored outright) still scored
-    720 evaluated, 0 ABORTED, 0 WRONG -- while `tests/deployed.tftest.hcl`
-    went 6/3 on the same mutant. The CODE was fine; the published claim was
-    not, and the Acceptance clause says STATED.
+    a CLEAN sweep -- every row evaluated, none aborted, none wrong -- while
+    `tests/deployed.tftest.hcl` went 6/3 on the same mutant. The CODE was
+    fine; the published claim was not, and the Acceptance clause says STATED.
 
     So the expectation now comes from the TABLES THIS SCRIPT WROTE THE FIXTURE
     FROM, never from Terraform's answer. `deployed` can only be spelled inside
@@ -181,7 +181,8 @@ EXPR = ('jsonencode({i = local.lifecycle_resolved["egress"].intent, '
 # bug. `terraform console` REFUSES TO RUN in this repo's root -- `backend.tf`
 # declares the `azurerm` backend and console answers "Backend initialization
 # required, please run terraform init" for every single invocation. `evaluate()`
-# then returned None for all 720 rows and the script printed `WRONG: 0`.
+# then returned None for every row and the script printed a WRONG count of
+# zero.
 # `terraform init -backend=false` does NOT fix it (measured: console still
 # refuses). What works is a copy of the tree whose backend block is `local`.
 def build_workspace(dst):
@@ -275,11 +276,158 @@ def evaluate(path, root):
         return None
     return json.loads(json.loads(out))
 
+# ---------------------------------------------------------------------------
+# OFFLINE SELFTEST (R-44) -- `python3 tests/enumerate_egress_spellings.py --selftest`
+#
+# THE ENUMERATION IS NOT GATED AND THAT IS A RECORDED DECISION, not an
+# omission: it needs a provider download and a `terraform console` per row, and
+# it is measured in HOURS on this machine. `task enum:egress` runs it; the
+# Taskfile target carries the reason it is not in `task test`.
+#
+# WHAT IS GATED IS THE ORACLE -- the two functions that decide what a row SAYS,
+# independently of what Terraform answers. Both have already been wrong in a
+# way no gate could see. `stated_deployed()` was an algebraic restatement of
+# the code it was scoring (round-2 finding 4), and the AUTHORED-absent arm has
+# to DELETE a line `valid.yaml` ships rather than decline to add one -- get
+# that backwards and the `A` arm silently measures the `L` arm. Neither
+# failure surfaces as an error. Both surface as a confident zero, which is the
+# one result this script exists to make trustworthy.
+#
+# These cases run offline in well under a second, which is why they can be a
+# gate at all. They do NOT enumerate anything and must never be quoted as
+# evidence about `outbound_type`.
+def selftest():
+    base = open(BASE).read().split("\n")
+    fails = []
+
+    def ck(name, cond):
+        if not cond:
+            fails.append(name)
+
+    def egress_of(doc):
+        lines = doc.split("\n")
+        s, e = section_bounds(lines, "egress")
+        return lines[s:e]
+
+    def aks_of(doc):
+        lines = doc.split("\n")
+        s, e = section_bounds(lines, "aks")
+        return lines[s:e]
+
+    def defaults_of(doc):
+        lines = doc.split("\n")
+        s, e = section_bounds(lines, "defaults")
+        return lines[s:e]
+
+    B = lambda e, l, d, p, a: build(base, e, l, d, p, a)
+
+    # -- the AUTHORED axis. Case 1 is the PRECONDITION of the other three: if
+    #    the base fixture ever stops shipping the key, "absent" stops being a
+    #    deletion and this axis quietly collapses onto two arms.
+    ck("valid.yaml ships an aks.outboundType the A arm has to DELETE",
+       any(x.startswith("  outboundType") for x in aks_of("\n".join(base))))
+    ck("AUTHORED=A removes outboundType from aks",
+       not any(x.startswith("  outboundType") for x in aks_of(B("T", "TF", "TF", "A", "A"))))
+    ck("AUTHORED=L writes exactly one loadBalancer",
+       [x.strip() for x in aks_of(B("T", "TF", "TF", "A", "L"))].count(
+           "outboundType: loadBalancer") == 1)
+    ck("AUTHORED=U writes exactly one userDefinedRouting",
+       [x.strip() for x in aks_of(B("T", "TF", "TF", "A", "U"))].count(
+           "outboundType: userDefinedRouting") == 1)
+
+    # -- the ENABLED axis. `N` (present but null-valued) and `A` (absent) are
+    #    different configs and resolve differently; a writer that collapsed
+    #    them would halve the axis without changing any count.
+    ck("ENABLED=T writes enabled: true",
+       "  enabled: true" in egress_of(B("T", "A", "TF", "A", "A")))
+    ck("ENABLED=F writes enabled: false",
+       "  enabled: false" in egress_of(B("F", "A", "TF", "A", "A")))
+    ck("ENABLED=N writes a null-valued enabled key",
+       "  enabled:" in egress_of(B("N", "A", "TF", "A", "A")))
+    ck("ENABLED=A omits the key entirely",
+       not any(x.startswith("  enabled") for x in egress_of(B("A", "A", "TF", "A", "A"))))
+
+    # -- the LIFECYCLE axis.
+    ck("LIFECYCLE=A writes no lifecycle block",
+       not any(x.strip() == "lifecycle:" for x in egress_of(B("T", "A", "TF", "A", "A"))))
+    ck("LIFECYCLE=TF writes create: true and delete: false",
+       all(x in egress_of(B("T", "TF", "TF", "A", "A"))
+           for x in ("  lifecycle:", "    create: true", "    delete: false")))
+    ck("LIFECYCLE=cT writes create and no delete",
+       "    create: true" in egress_of(B("T", "cT", "TF", "A", "A"))
+       and not any(x.startswith("    delete") for x in egress_of(B("T", "cT", "TF", "A", "A"))))
+    ck("LIFECYCLE=NN writes both keys null-valued",
+       all(x in egress_of(B("T", "NN", "TF", "A", "A"))
+           for x in ("    create:", "    delete:")))
+
+    # -- the DEPLOYED axis. It can only be spelled INSIDE a lifecycle block,
+    #    so the no-block rows state nothing -- which is the distinction
+    #    stated_deployed() exists to carry, and the reason a block of rows are
+    #    exact duplicates of each other.
+    ck("DEPLOYED=T lands inside the lifecycle block",
+       "    deployed: true" in egress_of(B("T", "TF", "TF", "T", "A")))
+    ck("DEPLOYED=F lands inside the lifecycle block",
+       "    deployed: false" in egress_of(B("T", "TF", "TF", "F", "A")))
+    ck("DEPLOYED=A writes nothing",
+       not any("deployed" in x for x in egress_of(B("T", "TF", "TF", "A", "A"))))
+    ck("DEPLOYED cannot be written without a lifecycle block",
+       not any("deployed" in x for x in egress_of(B("T", "A", "TF", "T", "A"))))
+
+    # -- the DEFAULTS axis, which carries no `deployed` variants at all; the
+    #    defaults-tier inheritance path is covered by tests/deployed.tftest.hcl.
+    ck("DEFAULTS=A leaves the defaults section with no lifecycle",
+       not any("lifecycle" in x for x in defaults_of(B("T", "TF", "A", "A", "A"))))
+    ck("DEFAULTS=TT writes create: true and delete: true at the defaults tier",
+       all(x in defaults_of(B("T", "TF", "TT", "A", "A"))
+           for x in ("    create: true", "    delete: true")))
+
+    # -- the rest of the level must SURVIVE the rebuild. The writer rebuilds
+    #    the egress block from scratch; dropping the body would leave a config
+    #    that still parses and no longer describes a firewall.
+    ck("the egress body survives the rebuild",
+       all(any(x.strip() == k for x in egress_of(B("T", "TF", "TF", "A", "A")))
+           for k in ("firewallName: opencp-dev-fw",
+                     "routeTable: opencp-dev-rt-egress",
+                     "- opencp-dev-aks-nodepool1")))
+
+    # -- stated_deployed(): the full table, written out rather than computed,
+    #    because computing it from the same rule it is checking is exactly the
+    #    round-2 finding-4 mistake in miniature. UNSTATED IS NOT FALSE.
+    for l_key in LIFECYCLE:
+        for p_key in DEPLOYED:
+            want = None if (LIFECYCLE[l_key] is None or DEPLOYED[p_key] is None) \
+                else (p_key == "T")
+            ck("stated_deployed(L=%s,P=%s) is %r" % (l_key, p_key, want),
+               stated_deployed(l_key, p_key) is want)
+
+    total = 18 + len(LIFECYCLE) * len(DEPLOYED)
+    for f in fails:
+        print("FAIL: " + f)
+    print("enumerate_egress_spellings --selftest: %d/%d cases passed"
+          % (total - len(fails), total))
+    return 1 if fails else 0
+
+
 def main():
     base_lines = open(BASE).read().split("\n")
     rows, wrong = [], []
     combos = list(itertools.product(ENABLED, LIFECYCLE, DEFAULTS, DEPLOYED, AUTHORED))
     ws = tempfile.mkdtemp(prefix="enumws.", dir="/home/ubuntu/tf_tmp")
+    # THE WORKSPACE WAS LEAKED, AND IT IS NOT A TIDINESS POINT (R-44).
+    # Each one is a copy of the tree plus a provider download -- measured at
+    # about 630 MB -- and nothing ever removed them: fifteen abandoned
+    # workspaces from the E-1 and E-2 runs were holding 9.4 GB of a disk with
+    # 11 GB free when R-44 came to re-run this. A tool that cannot be run
+    # twenty times without filling the disk cannot be the artefact a figure is
+    # re-derived from, which is what this script exists to be. The cleanup is
+    # an atexit handler rather than a `finally`, so it also fires on the
+    # fail-closed `sys.exit(2)` below -- the exit an ABORTED row takes, and
+    # therefore the one that used to leak most reliably.
+    if os.environ.get("KEEP_WS") == "1":
+        print("KEEP_WS=1 -- the scratch workspace will be LEFT BEHIND; "
+              "remove it yourself when you are done with it")
+    else:
+        atexit.register(shutil.rmtree, ws, True)
     print("building a scratch workspace with a LOCAL backend in %s ..." % ws)
     build_workspace(ws)
     with tempfile.TemporaryDirectory(dir=os.path.join(ws, "tests", "data")) as td:
@@ -342,13 +490,14 @@ def main():
             print("  E=%-1s L=%-2s D=%-2s P=%-1s A=%-1s  intent=%-12s source=%-8s "
                   "deployed=%-5s dsrc=%-8s present=%-5s out=%-20s want=%s" % r)
     # ---------------------------------------------------------------------
-    # FAIL CLOSED. THIS SCRIPT PRINTED "WRONG: 0" WHILE MEASURING NOTHING.
+    # FAIL CLOSED. THIS SCRIPT PRINTED A WRONG COUNT OF ZERO WHILE MEASURING
+    # NOTHING.
     # `evaluate()` returns None for ANY unusable `terraform console` output,
     # the loop recorded an ABORT row and moved on, and ABORT rows are not
     # counted as wrong -- so a TOTAL failure was byte-identical to a perfect
-    # score. Measured on 2026-11-08: 720 of 720 rows ABORTed because the root
+    # score. Measured on 2026-11-08: EVERY row ABORTed because the root
     # backend is `azurerm` and uninitialised ("Backend initialization
-    # required"), and the script still reported `WRONG: 0`, which was then
+    # required"), and the script still reported zero wrong, which was then
     # quoted as an E-2 acceptance figure. CLAUDE.md's rule is explicit and was
     # violated by this file: a result that cannot be read means "I cannot
     # tell", never "it succeeded".
@@ -378,8 +527,11 @@ def main():
           " E-1: the authored/derived conflict verdict is wrong): %d" % len(wrong))
     for w in wrong:
         print("    E=%s;L=%s;D=%s;P=%s;A=%s  out=%s want=%s  conflict=%s want=%s" % w)
-    print("\nRe-derive the figure quoted in tracker-status.md, end-user-guide.md,")
-    print("the E-1 backlog row and ~99 fixtures from THIS output, not from prose.")
+    print("\nTHIS LOG IS THE RECORD OF THIS MEASUREMENT. Do not copy the counts")
+    print("above into a comment, a fixture or a tracker row -- that is how they")
+    print("went stale in every tracked file carrying them at once, twice, once")
+    print("per added axis, inside the very commit that added it (R-44).")
+    print("Cite the log path instead, and re-run this to get a current figure.")
 
 if __name__ == "__main__":
-    main()
+    sys.exit(selftest()) if "--selftest" in sys.argv else main()

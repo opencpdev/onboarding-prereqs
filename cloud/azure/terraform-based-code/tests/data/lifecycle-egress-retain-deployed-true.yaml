@@ -173,19 +173,21 @@ aks:
   # some retain spellings (measured: 22 of 240 configurations)". `input.yaml` now
   # records it -- `lifecycle.deployed: true|false` -- so "still standing" is a
   # LOOKUP, not an inference. RE-MEASURED after E-2 with the `deployed` axis added
-  # and WRONG redefined as "derived existence disagrees with the STATED fact":
-  # 720 enumerated, 720 EVALUATED, 0 ABORTED, 0 wrong.
+  # and WRONG redefined as "derived existence disagrees with the STATED fact".
+  # THE COUNTS ARE NOT REPEATED HERE. They were, and they went stale in this
+  # comment in every fixture carrying it at once, twice, each time inside the
+  # commit that added an axis. Read them from a run: `task enum:egress`.
   #
   # THE ABORT COUNT IS PART OF THE CLAIM, NOT DECORATION. This figure was first
   # published as a bare "0 wrong" that was MEASURED ON NOTHING: `terraform
   # console` cannot run in this tree (the backend is azurerm and uninitialised),
-  # every one of the 720 rows ABORTed, and the script reported 0 anyway. It now
+  # every row ABORTed, and the script reported a clean zero anyway. It now
   # builds its own local-backend workspace, counts aborts, and exits non-zero if
   # any row could not be evaluated.
-  # AND THE 0 IS FALSIFIABLE, which a bare 0 never is:
-  #   ENUM_MUTATE=egress_present python3 tests/enumerate_egress_spellings.py
-  # reverts the derivation to the pre-E-2 block-presence rule and reports 96.
-  # Re-derive both from the script, never from this comment.
+  # AND THE CLEAN RUN'S ZERO IS FALSIFIABLE, which a bare zero never is:
+  #   ENUM_MUTATE=egress_present task enum:egress
+  # reverts the derivation to the pre-E-2 block-presence rule, and must report
+  # a NON-ZERO wrong count. Read both from the run, never from this comment.
   # outboundType is still CREATE-TIME, so a wrong value would still propose
   # REPLACING the cluster -- `task up` refuses without execution.confirmDestroy.
   # Greenfield with no firewall is unaffected.

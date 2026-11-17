@@ -121,6 +121,13 @@ task up                 # approve → apply the saved plan (M-07)
 task up:<level>         # targeted apply, one level (M-10)
 task up:incremental     # every level in dependency order, one at a time (M-10)
 task test:integration   # Terratest (T3) — needs REAL credentials, not in the gate
+task enum:egress        # enumerate every egress lifecycle spelling and score what the
+                        #   code derives (R-44). OPT-IN, not in the gate: it downloads
+                        #   providers and runs one `terraform console` per row, measured
+                        #   in HOURS. What `task test` gates instead is the script's own
+                        #   oracle (`--selftest`) plus tests/test_r44_enumerator.sh.
+                        #   `ENUM_MUTATE=<hook> task enum:egress` must report a NON-ZERO
+                        #   wrong count; `ROWS=1` prints every row.
 task output             # terraform output -json -> report (M-08)
 task refresh            # refresh-only plan (M-09)
 task retain             # stop managing levels resolved to RETAIN -- `terraform state rm`,
