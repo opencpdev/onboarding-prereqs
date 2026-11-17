@@ -193,13 +193,25 @@ fi
 # terraform made the JSON unparsable, and the failure was silent. A temp file
 # would work too, but it needs `mktemp`, and every external binary this script
 # requires is one more thing that can be absent on the machine that matters.
-SHOW_JSON="$("$IAC" show -json "$PLAN_OUT")"
-SHOW_RC=$?
-if [ "$SHOW_RC" -ne 0 ]; then
-  echo "up: FAILED — '$IAC show -json $PLAN_OUT' exited $SHOW_RC (see above)." >&2
-  echo "  the plan may be from a different version; re-run: task plan" >&2
-  exit 1
-fi
+# ---- READING A PLAN, AS A FUNCTION so it can run TWICE (R-46) --------------
+# Extracted for exactly the reason destroy_gate was extracted at O-05, and the
+# reason is worth stating because the alternative is what keeps happening: a
+# second copy of a rule is how two copies drift. `--partial` now writes its own
+# plan FILE and must read it back under the SAME rules as the reviewed one --
+# the rc check, the single-document requirement, the shape guard, the known-
+# action enum. Any of those applied to one plan and not the other is a hole
+# with a comment claiming otherwise.
+# Writes the validated document to STDOUT; returns non-zero having explained
+# itself on stderr.
+read_plan_json() {   # read_plan_json <plan-file>
+  local _file="$1" _json _rc
+  _json="$("$IAC" show -json "$_file")"
+  _rc=$?
+  if [ "$_rc" -ne 0 ]; then
+    echo "up: FAILED — '$IAC show -json $_file' exited $_rc (see above)." >&2
+    echo "  the plan may be from a different version; re-run: task plan" >&2
+    return 1
+  fi
 # The document must actually BE a plan. Junk stdout, or a resource_changes of
 # the wrong type, previously produced an empty list and a silent pass. A plan
 # that legitimately has NO resource changes is a different thing and is
@@ -263,7 +275,7 @@ if ! jq -e -s 'length == 1
                                             or . == "read"  or . == "update"
                                             or . == "delete" or . == "forget"))
                    end)' \
-     <<<"$SHOW_JSON" >/dev/null; then
+     <<<"$_json" >/dev/null; then
   echo "up: FAILED — this does not read as a terraform plan document, or its" >&2
   echo "  resource_changes is not an array of changes each with an actions" >&2
   echo "  array of KNOWN actions (no-op/create/read/update/delete/forget)." >&2
@@ -272,8 +284,13 @@ if ! jq -e -s 'length == 1
   echo "  if a newer terraform has added an action, this task must be taught" >&2
   echo "  it — whether it destroys — before it can apply such a plan." >&2
   echo "  re-run: task plan" >&2
-  exit 1
+  return 1
 fi
+  printf '%s' "$_json"
+  return 0
+}
+
+SHOW_JSON="$(read_plan_json "$PLAN_OUT")" || exit 1
 # No `// []` fallback here any more: the guard above has already established
 # that every element has an ARRAY `actions` whose every member is one of the
 # six actions this script knows, so a fallback could only mask a case that is
@@ -640,9 +657,21 @@ consume_plan() {
 # operator JUST SKIPPED, while printing that only the approved ones were
 # applied. That is worse than having no --partial at all, so this branch
 # re-plans from configuration and the saved plan is discarded.
-# NO -auto-approve HERE, deliberately: a targeted run from configuration is
-# NOT the plan that was reviewed, so terraform shows its own plan and asks.
-# That is the safety net for the drift between the two.
+# R-46 CHANGED WHAT THIS BLOCK DOES, AND THE REASON IS NOT TIDINESS.
+# Until R-46 this ran `apply -target=... ` straight from configuration with no
+# -auto-approve, and leaned on terraform's own "Do you want to perform these
+# actions?" as the only gate on whatever the re-plan contained. That is the
+# reflex keystroke U8's address re-type exists to defeat, and F6 (O-05 round 1)
+# named the hole: a destroy introduced by DRIFT -- in nobody's reviewed plan,
+# nobody's approval -- reached apply gated by nothing stronger.
+# OPERATOR RULING (2026-11-11): plan to a FILE, run destroy_gate on THAT file,
+# apply THAT file. Which also removes -target from the apply, so the "-target
+# is silently ignored with a saved plan" trap above cannot be re-entered by a
+# later edit: there is no -target left on the apply to be ignored.
+# WHAT THIS COSTS, STATED RATHER THAN DISCOVERED LATER: applying a plan FILE
+# never prompts, so terraform's own question is gone and up.sh has to ask it.
+# It does, below. Without that, this row would have closed the destroy hole by
+# opening a quieter one -- a drift-introduced UPDATE applying unseen.
 if [ -n "$PARTIAL_TARGETS" ]; then
   # R-51 ROUND-1 F1: THE CROSS-CHECK IS REPEATED HERE, AT THE CONSUMPTION
   # POINT, because the one at the assignment site above guards a DOOR and this
@@ -715,8 +744,13 @@ if [ -n "$PARTIAL_TARGETS" ]; then
   echo "up: the reviewed plan is NOT used — terraform and tofu both IGNORE"
   echo "  -target when given a saved plan, which would apply the skipped items"
   echo "  too. Re-planning from configuration instead; the U5 targeting caveat"
-  echo "  applies, and terraform will show its own plan and ask."
-  consume_plan || true
+  echo "  applies, and the re-plan is gated before anything is applied."
+  # THE TARGETS FILE GOES NOW, THE SAVED PLAN DOES NOT. R-51's guard refuses a
+  # targets file without --partial, so leaving one behind after an abort turns
+  # the operator's next plain `task up` into a confusing refusal. The reviewed
+  # plan is different: if the gate or the confirmation below stops this run,
+  # nothing has been applied and that plan is still exactly what it was, so
+  # consuming it here would destroy something the operator may still want.
   rm -f "$PARTIAL_TARGETS" 2>/dev/null
   # `-var input_file=` IS REQUIRED HERE AND NOWHERE ELSE IN THIS SCRIPT
   # (round-1 F1, HIGH). The normal path applies a SAVED plan, which already has
@@ -728,9 +762,85 @@ if [ -n "$PARTIAL_TARGETS" ]; then
   # plan.sh, destroy.sh, refresh.sh, up_level.sh and retain.sh all pass it;
   # this was the one that did not. Taskfile.yml:331 records the same defect
   # class for a sibling task.
-  echo "up: $IAC apply -input=false -var input_file=$INPUT ${TARGET_ARGS[*]}"
-  "$IAC" apply -input=false -var "input_file=$INPUT" "${TARGET_ARGS[@]}"
+  # ---- 1. PLAN TO A FILE (R-46) --------------------------------------------
+  PARTIAL_PLAN="${PLAN_OUT}.partial"
+  rm -f "$PARTIAL_PLAN" 2>/dev/null
+  echo "up: $IAC plan -input=false -var input_file=$INPUT ${TARGET_ARGS[*]} -out=$PARTIAL_PLAN"
+  "$IAC" plan -input=false -var "input_file=$INPUT" "${TARGET_ARGS[@]}" -out="$PARTIAL_PLAN"
+  PLAN_RC=$?
+  if [ "$PLAN_RC" -ne 0 ]; then
+    echo "up: FAILED — the targeted re-plan exited $PLAN_RC (see above)." >&2
+    echo "  Nothing was applied. The reviewed plan is still here; re-run" >&2
+    echo "  'task up' to apply it whole, or fix the error and try again." >&2
+    rm -f "$PARTIAL_PLAN" 2>/dev/null
+    exit 1
+  fi
+  # FAIL CLOSED ON A PLAN THAT IS NOT THERE. `plan -out=` writes nothing on a
+  # full disk or a read-only directory and can still exit 0, and `show -json`
+  # on a missing file is a DIFFERENT error with a misleading message. This
+  # could not happen before R-46 because this path had no plan file at all,
+  # which is exactly why it has to be proven now.
+  if [ ! -s "$PARTIAL_PLAN" ]; then
+    echo "up: FAILED — the targeted re-plan exited 0 but wrote no plan file" >&2
+    echo "  ($PARTIAL_PLAN). There is nothing to gate or apply, and 'nothing" >&2
+    echo "  to apply' is not the same as 'nothing to do'. Nothing was applied." >&2
+    exit 1
+  fi
+
+  # ---- 2. GATE THE FILE THAT WILL ACTUALLY BE APPLIED ----------------------
+  # The whole point of R-46. Same reader, same rules, same U8 gate as the
+  # reviewed plan got -- run against the document that is about to be applied
+  # rather than against the one that was reviewed and then discarded.
+  if ! PARTIAL_JSON="$(read_plan_json "$PARTIAL_PLAN")"; then
+    rm -f "$PARTIAL_PLAN" 2>/dev/null
+    exit 1
+  fi
+  if ! destroy_gate "$PARTIAL_JSON"; then
+    rm -f "$PARTIAL_PLAN" 2>/dev/null
+    exit 1
+  fi
+
+  # ---- 3. THE QUESTION TERRAFORM USED TO ASK -------------------------------
+  # Applying a saved plan is non-interactive by construction, so without this
+  # the operator's last chance to say no disappears with the switch to a plan
+  # file. U8 covers destroys; this covers everything else the re-plan may have
+  # picked up -- an update to a resource nobody walked, a create from drift.
+  # The HUMAN test is belt beside braces and says so: --partial is already
+  # refused outright under humanInteraction:false, above, so there is no path
+  # that reaches here with it false. Kept because the cost of being wrong
+  # about that is an unattended apply of an unreviewed plan.
+  if [ "$HUMAN" = "true" ]; then
+    if [ ! -t 0 ]; then
+      echo "up: FAILED — the re-planned set needs confirmation and stdin is" >&2
+      echo "  not a terminal, so there is nobody to ask. Nothing was applied." >&2
+      rm -f "$PARTIAL_PLAN" 2>/dev/null
+      exit 1
+    fi
+    printf 'up: apply this re-planned set? [y/N] '
+    IFS= read -r PARTIAL_ANSWER || PARTIAL_ANSWER=""
+    case "$PARTIAL_ANSWER" in
+      y|Y|yes|YES|Yes) : ;;
+      *)
+        echo "up: STOPPED — nothing was applied." >&2
+        echo "  the reviewed plan is still here: re-run 'task up' to apply it" >&2
+        echo "  whole, or 'task plan' to start again." >&2
+        rm -f "$PARTIAL_PLAN" 2>/dev/null
+        exit 1 ;;
+    esac
+  fi
+
+  # ---- 4. APPLY THE GATED FILE --------------------------------------------
+  # NO -target here, and that is the point: the targets shaped the PLAN, and
+  # what is applied is the plan they shaped. The saved plan is consumed only
+  # now, because every exit above left it untouched and still useful.
+  consume_plan || true
+  echo "up: $IAC apply -input=false $PARTIAL_PLAN"
+  "$IAC" apply -input=false "$PARTIAL_PLAN"
   APPLY_RC=$?
+  # Consumed whether the apply succeeded or failed, for the reason
+  # `consume_plan` gives about the reviewed plan: a partial apply has moved
+  # state, so re-applying this file would apply a plan that no longer matches.
+  rm -f "$PARTIAL_PLAN" 2>/dev/null
   if [ "$APPLY_RC" -ne 0 ]; then
     echo "up: FAILED — $IAC apply exited $APPLY_RC (see the output above)." >&2
     exit 1

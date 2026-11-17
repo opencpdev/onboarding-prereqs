@@ -110,7 +110,16 @@ scratch_project() {
 # REAL jq. Faking the detection would leave the one thing U8 depends on untested.
 make_stubs() {
   local d="$1" iac="$2" actions="$3" applyrc="${4:-0}"
-  local showmode="${5:-clean}" withhold="${6:-}"
+  local showmode="${5:-clean}" withhold="${6:-}" planmode="${7:-ok}"
+  # `planmode` exists only because of R-46. Until then `up` never ran `plan`,
+  # so the stub needed no `plan` arm at all and every `plan` fell through to
+  # `*) exit 0` -- which writes no file. R-46's `--partial` plans TO A FILE and
+  # then reads it back, so a stub that silently writes nothing would make the
+  # fail-closed path fire on every case and prove nothing about any of them.
+  #   ok      plan writes the -out file and succeeds
+  #   rc1     plan FAILS (exit 1)
+  #   nofile  plan "succeeds" and writes NOTHING -- the shape a full disk, a
+  #           read-only directory or a killed process leaves behind
   rm -rf "$d"; mkdir -p "$d"
   CALLS="$d/../calls.log"; : > "$CALLS"
   ALL_CALLS="$d/../all_calls.log"; : >> "$ALL_CALLS"
@@ -212,6 +221,16 @@ make_stubs() {
     # narrowed to `.resource_changes[0]?` with the whole suite still green —
     # the one line U8 rests on, unproven for any real plan.
     mixed)   json='{"format_version":"1.2","resource_changes":[{"address":"module.network.azurerm_virtual_network.vnet","change":{"actions":["create"]}},{"address":"module.identity.azurerm_user_assigned_identity.cp","change":{"actions":["update"]}},{"address":"module.bastion.azurerm_bastion_host.this","change":{"actions":["delete"]}},{"address":"module.aks.azurerm_kubernetes_cluster.this","change":{"actions":["delete","create"]}},{"address":"module.egress.azurerm_firewall.this","change":{"actions":["create","delete"]}},{"address":"module.identity.azurerm_user_assigned_identity.kubelet","change":{"actions":["delete"],"deposed":"abc12345"}}]}' ;;
+    # TWO rows, NEITHER destructive (R-46). Every other multi-row fixture
+    # here destroys something, and `create`/`update` hold a single row -- so
+    # there was no way to drive approve.sh's walk (which needs one row
+    # APPROVED and one REJECTED to write a targets file) from a plan that U8
+    # does not already gate. CASE 38 needs exactly that: the operator reviews
+    # a plan with no destroy in it, and the destroy appears only in the
+    # RE-PLAN. Without this fixture the saved plan's own gate fires first and
+    # the case proves nothing about the re-plan -- which is what the first
+    # draft of CASE 38 did.
+    twobenign) json='{"format_version":"1.2","resource_changes":[{"address":"module.network.azurerm_virtual_network.vnet","change":{"actions":["create"]}},{"address":"module.identity.azurerm_user_assigned_identity.cp","change":{"actions":["update"]}}]}' ;;
   esac
   case "$showmode" in
     junk)   json='not json at all' ;;
@@ -301,11 +320,49 @@ make_stubs() {
       printf 'printf "%%s | %%s | %%s\\n" "$PWD" "${0##*/}" "$*" >> %s\n' "$ALL_CALLS"
       # R-50: the set-equality evidence. Written only on `apply`, so no other
       # case's log grows, and the snapshot is taken while the file still exists.
-      printf 'if [ "$1" = "apply" ]; then\n'
-      printf '  { printf "=== apply\\n"; for _a in "$@"; do printf "%%s\\n" "$_a"; done; } >> %s\n' "$ARGV_LOG"
+      # R-46 ADDED `plan` HERE, and the reason is the whole of CASE 35.
+      # R-50's set-equality evidence used to live on the APPLY argv because
+      # that is where `-target` was. R-46 moves the targets onto the PLAN, so
+      # the evidence has to move with them or the case silently measures an
+      # argv that can no longer contain what it is checking for.
+      printf 'if [ "$1" = "apply" ] || [ "$1" = "plan" ]; then\n'
+      printf '  { printf "=== $1\\n"; for _a in "$@"; do printf "%%s\\n" "$_a"; done; } >> %s\n' "$ARGV_LOG"
       printf 'fi\n'
       printf 'case "$1" in\n'
-      if [ "$showmode" = "twodocsilent" ]; then
+      # THE `plan` ARM (R-46). It honours `-out=` because up.sh now reads the
+      # file back: `show -json` on a file that was never written is the
+      # fail-closed path, not the happy one.
+      printf '  plan)\n'
+      if [ "$planmode" = "rc1" ]; then
+        printf '    echo "Error: planning failed" >&2; exit 1 ;;\n'
+      else
+        printf '    _o=""; for _a in "$@"; do case "$_a" in -out=*) _o="${_a#-out=}" ;; esac; done\n'
+        if [ "$planmode" != "nofile" ]; then
+          printf '    [ -n "$_o" ] && echo "PARTIAL PLAN BODY" > "$_o"\n'
+        fi
+        printf '    echo "Plan: 1 to add, 0 to change, 0 to destroy."; exit 0 ;;\n'
+      fi
+      if [ "$showmode" = "partialclean" ] || [ "$showmode" = "driftdestroy" ]; then
+        # R-46: THE RE-PLANNED FILE IS A DIFFERENT DOCUMENT FROM THE SAVED
+        # PLAN, and that difference IS the hazard this row closes. `--partial`
+        # discards the reviewed plan and plans afresh, so what the second plan
+        # contains is not what the operator walked. The stub models it by
+        # answering `show -json` differently for `*.partial`:
+        #   partialclean   the re-plan holds only the approved, benign change
+        #   driftdestroy   the re-plan surfaces a DESTROY nobody reviewed --
+        #                  F6 itself, which before R-46 reached `apply` gated
+        #                  by nothing but terraform's generic prompt
+        local pjson
+        if [ "$showmode" = "driftdestroy" ]; then
+          pjson='{"format_version":"1.2","resource_changes":[{"address":"module.bastion.azurerm_bastion_host.drifted","change":{"actions":["delete"]}}]}'
+        else
+          pjson='{"format_version":"1.2","resource_changes":[{"address":"module.network.azurerm_virtual_network.vnet","change":{"actions":["create"]}}]}'
+        fi
+        printf '  show) case "$3" in\n'
+        printf '    *.partial) cat <<%s\n%s\n%s\n ;;\n' "'JSONEOF'" "$pjson" "JSONEOF"
+        printf '    *) cat <<%s\n%s\n%s\n ;;\n' "'JSONEOF'" "$json" "JSONEOF"
+        printf '  esac ;;\n'
+      elif [ "$showmode" = "twodocsilent" ]; then
         # TWO documents where the SECOND is malformed in a way the extraction
         # silently swallows (`.resource_changes[]?` on a string emits nothing).
         # The shape guard only inspects the FIRST, so without the
@@ -387,7 +444,7 @@ run_up_tty() {  # run_up_tty <projdir> <stubdir> <keystrokes> -> OUT, RC
 }
 
 # =============================================================================
-# CASES: 1-37 — the case set this file declares. check_refs.py asserts that the
+# CASES: 1-40 — the case set this file declares. check_refs.py asserts that the
 # banners it finds EQUAL this set, so a `# CASE n —` the author did not intend
 # is a LOUD mismatch rather than a silently-minted extra definition. Scoped
 # honestly: that holds for files the checker SCANS (tests/*.sh, scripts/*.sh)
@@ -1258,10 +1315,18 @@ if [ -n "$SCRIPT_BIN" ]; then
   OUT="$(cd "$P" && env -i PATH="$WORK/bin32" HOME="$WORK" INPUT=inputs/prod.yaml \
         "$WORK/bin32/script" -qec "/bin/bash scripts/up.sh --partial" /dev/null \
         < "$WORK/tty32.in" 2>&1)"; RC=$?
+  # AMENDED AT R-46: the re-plan is what reads configuration now, so
+  # `-var input_file=` rides on the PLAN. The property is unchanged and is
+  # still the one that matters -- omitting it silently planned the EXAMPLE
+  # config against the operator's real state.
+  PLAN_LINE="$(grep -a 'plan -input' "$CALLS" | tail -1)"
+  has "$PLAN_LINE" "input_file=inputs/prod.yaml" \
+    && check "CASE 32: the partial RE-PLAN reads the INPUT that was set" 0 \
+    || check "CASE 32: the partial RE-PLAN reads the INPUT that was set (got [$PLAN_LINE])" 1
   APPLY_LINE="$(grep -a 'apply -input' "$CALLS" | tail -1)"
-  has "$APPLY_LINE" "input_file=inputs/prod.yaml" \
-    && check "CASE 32: the partial apply reads the INPUT that was set" 0 \
-    || check "CASE 32: the partial apply reads the INPUT that was set (got [$APPLY_LINE])" 1
+  has "$APPLY_LINE" "input_file=" \
+    && check "CASE 32a: and the APPLY needs no -var at all -- the plan file carries it (got [$APPLY_LINE])" 1 \
+    || check "CASE 32a: and the APPLY needs no -var at all -- the plan file carries it" 0
 else
   skip_check "CASE 32: no 'script' binary, cannot drive a pty"
 fi
@@ -1312,9 +1377,31 @@ fi
 EVERY_CALL=''
 [ -r "$WORK/all_calls.log" ] && IFS= read -r -d '' 2>/dev/null EVERY_CALL < "$WORK/all_calls.log"
 [ -n "$EVERY_CALL" ] || die "the accumulated call log is empty — nothing was verified"
-has "$EVERY_CALL" " plan" \
-  && check "up NEVER runs 'plan' itself, in ANY arm (it applies what was shown)" 1 \
-  || check "up NEVER runs 'plan' itself, in ANY arm (it applies what was shown)" 0
+# AMENDED AT R-46, DELIBERATELY AND AS A DESIGN CHANGE, not worked around.
+# This asserted `up` never runs `plan` in ANY arm. That invariant existed to
+# guarantee you apply what you REVIEWED -- and `--partial` had already lost
+# the SUBSTANCE of it, because it discarded the reviewed plan and re-planned
+# from configuration INSIDE `apply`, where nothing gated what the re-plan
+# contained. So the letter of the rule was protecting a path that had already
+# broken its spirit. R-46's ruling: `--partial` plans to a FILE, U8's
+# destroy_gate runs on THAT file, and that file is what gets applied.
+#
+# What replaces the old assertion is the property that still matters: up never
+# runs a plan it does not WRITE DOWN and then gate. A bare `plan` -- one whose
+# output exists only on the terminal -- would be the old hazard back again.
+EVERY_PLAN_IS_SAVED=0
+while IFS= read -r _line; do
+  case "$_line" in
+    *" plan -"*|*" plan"|*" plan "*)
+      case "$_line" in
+        *"-out="*) : ;;
+        *) EVERY_PLAN_IS_SAVED=1 ;;
+      esac ;;
+  esac
+done < "$WORK/all_calls.log"
+[ "$EVERY_PLAN_IS_SAVED" -eq 0 ] \
+  && check "every 'plan' up runs is written to a FILE (it applies what it gated)" 0 \
+  || check "every 'plan' up runs is written to a FILE (it applies what it gated)" 1
 has "$EVERY_CALL" "apply" \
   && check "the accumulated log really holds apply invocations" 0 \
   || check "the accumulated log really holds apply invocations" 1
@@ -1441,8 +1528,8 @@ _target_set_matches() {  # <expected-targets-file> -> "OK" or a diagnosis
   # the first version of this helper shipped without them, went green, and THREE
   # of R-50's four mutants survived because of it. An assertion that cannot fail
   # is worse than none, because it scores.
-  [ -s "$ARGV_LOG" ] || { printf 'VACUOUS: argv log empty -- the apply never ran or never logged'; return; }
-  grep -q '^=== apply$' "$ARGV_LOG" || { printf 'VACUOUS: argv log has no apply record'; return; }
+  [ -s "$ARGV_LOG" ] || { printf 'VACUOUS: argv log empty -- the re-plan never ran or never logged'; return; }
+  grep -q '^=== plan$' "$ARGV_LOG" || { printf 'VACUOUS: argv log has no plan record'; return; }
   [ -s "$want_file" ] || { printf 'VACUOUS: no expected targets to compare against'; return; }
   # COMPARED AGAINST WHAT approve.sh WROTE, not against the file at apply time.
   # MEASURED: up.sh does `rm -f "$PARTIAL_TARGETS"` (scripts/up.sh, just after
@@ -1457,7 +1544,7 @@ _target_set_matches() {  # <expected-targets-file> -> "OK" or a diagnosis
   # these cases stayed green. CASE 30/30b/32 catch that one, so this is
   # hardening rather than a hole, but a set assertion that silently unions two
   # applies is not asserting what it says.
-  got="$(awk '/^=== apply$/ {buf=""; next} {buf=buf $0 "\n"} END {printf "%s", buf}' "$ARGV_LOG" \
+  got="$(awk '/^=== plan$/ {buf=""; next} /^=== apply$/ {next} {buf=buf $0 "\n"} END {printf "%s", buf}' "$ARGV_LOG" \
         | grep '^-target=' | sed 's/^-target=//' | sort)"
   want="$(grep -v '^[[:space:]]*$' "$want_file" | sort)"
   if [ "$got" = "$want" ]; then printf 'OK'; else
@@ -1602,7 +1689,7 @@ grep -q -- '^-target=' "$ARGV_LOG" && check "CASE 37c: ...and NO -target, whatev
 # the saved plan.
 P="$WORK/p30"; scratch_project "$P" yes true true
 cp "$UP" "$P/scripts/up.sh"; cp "${SELF_DIR}/scripts/approve.sh" "$P/scripts/approve.sh"
-make_stubs "$WORK/bin30" terraform mixed 0 clean
+make_stubs "$WORK/bin30" terraform mixed 0 partialclean
 if [ -n "$SCRIPT_BIN" ]; then
   # `mixed` is SIX items: create, update, delete, replace, replace, delete.
   # Approve the two NON-destructive ones and skip the four destructive ones:
@@ -1610,13 +1697,41 @@ if [ -n "$SCRIPT_BIN" ]; then
   # U8's re-type gates the saved plan and a targeted apply does not use it.
   # So the state this case needs is "something approved, something skipped,
   # nothing destructive approved".
-  run_up_partial_tty "$P" "$WORK/bin30" 'y\ny\nn\nn\nn\nn\n'
+  # AMENDED AT R-46. The trailing `y` answers the re-plan confirmation, which
+  # is new: terraform used to ask this question itself, because the targeted
+  # apply ran from CONFIGURATION with no -auto-approve. R-46 applies a plan
+  # FILE instead, and applying a saved plan never prompts, so up.sh asks.
+  run_up_partial_tty "$P" "$WORK/bin30" 'y\ny\nn\nn\nn\nn\ny\n'
+  PLAN_LINE="$(grep -a 'plan -input' "$CALLS" | tail -1)"
   APPLY_LINE="$(grep -a 'apply -input' "$CALLS" | tail -1)"
-  has "$APPLY_LINE" "-target=" && check "CASE 30: the partial apply carries -target" 0 \
-    || check "CASE 30: the partial apply carries -target (got [$APPLY_LINE])" 1
-  has "$APPLY_LINE" "tfplan" \
-    && check "CASE 30b: and is NOT handed the saved plan -- -target is SILENTLY IGNORED with one, so this would apply the SKIPPED items (got [$APPLY_LINE])" 1 \
-    || check "CASE 30b: and is NOT handed the saved plan" 0
+  has "$PLAN_LINE" "-target=" && check "CASE 30: the TARGETS go on the re-PLAN" 0 \
+    || check "CASE 30: the TARGETS go on the re-PLAN (got [$PLAN_LINE])" 1
+  has "$PLAN_LINE" "-out=" && check "CASE 30a: and that plan is written to a FILE" 0 \
+    || check "CASE 30a: and that plan is written to a FILE (got [$PLAN_LINE])" 1
+  # R-46's headline, asserted on the ARGV log so a `-target=` cannot hide in a
+  # joined string: the apply is handed the re-planned FILE and nothing else.
+  python3 - "$ARGV_LOG" <<'ARGV30_EOF'
+import sys
+args, seen = [], False
+for line in open(sys.argv[1]):
+    line = line.rstrip("\n")
+    if line == "=== apply":
+        args, seen = [], True
+        continue
+    if seen:
+        args.append(line)
+if not seen:
+    print("   no apply argv was logged at all"); sys.exit(1)
+bad = [a for a in args if a.startswith("-target=")]
+if bad:
+    print("   the apply still carries targets: " + " ".join(bad)); sys.exit(1)
+if "tfplan.partial" not in args:
+    print("   the apply was not handed the re-planned file: " + " ".join(args)); sys.exit(1)
+if "tfplan" in args:
+    print("   the apply was handed the SAVED plan: " + " ".join(args)); sys.exit(1)
+sys.exit(0)
+ARGV30_EOF
+  check "CASE 30b: and the APPLY carries the re-planned file, with no -target and not the saved plan" $?
   has "$OUT" "R-9" && check "CASE 30c: the exceptional path is logged (R-9)" 0 \
     || check "CASE 30c: the exceptional path is logged (R-9)" 1
   [ -e "$P/tfplan.targets" ] && check "CASE 30d: the targets file is cleaned up" 1 \
@@ -1629,6 +1744,12 @@ if [ -n "$SCRIPT_BIN" ]; then
   # which is precisely the hazard --partial exists to avoid.
   [ -e "$P/tfplan" ] && check "CASE 30e: the saved plan is consumed by a partial apply" 1 \
     || check "CASE 30e: the saved plan is consumed by a partial apply" 0
+  # CASE 30f — and the RE-PLANNED file is consumed too (R-46). It is a plan
+  # that has been applied: leaving it behind invites a second apply of a plan
+  # whose state has already moved, which is the hazard `consume_plan` exists
+  # for on the normal path.
+  [ -e "$P/tfplan.partial" ] && check "CASE 30f: the re-planned file is consumed too" 1 \
+    || check "CASE 30f: the re-planned file is consumed too" 0
 else
   skip_check "CASE 30: no 'script' binary, cannot drive a pty"
 fi
@@ -1648,6 +1769,118 @@ if [ -n "$SCRIPT_BIN" ]; then
     || check "CASE 31b: the saved plan is applied atomically (got [$APPLY_LINE])" 1
 else
   skip_check "CASE 31: no 'script' binary, cannot drive a pty"
+fi
+
+# ---------------------------------------------------------------------------
+# CASE 38 — R-46: U8 GATES THE RE-PLANNED PLAN. THE ROW'S WHOLE POINT.
+# ---------------------------------------------------------------------------
+# F6, raised by O-05's round-1 review: `--partial` discards the reviewed plan
+# and plans afresh, so a destroy introduced by DRIFT -- or by a different input
+# file -- was never seen by U8. O-05 closed the half an operator can reach on
+# purpose (approve.sh refuses to TARGET a destroy); this is the half they
+# cannot: nobody chose it, the re-plan surfaced it.
+# The stub answers `show -json tfplan.partial` with a DESTROY that appears in
+# no row the operator walked.
+# THE SAVED PLAN MUST BE CLEAN, and the first draft of this case got that
+# wrong in the way that matters. With the `mixed` fixture the SAVED plan holds
+# four destroys, so U8's first gate fires before `--partial` is reached at all
+# -- and three of this case's assertions passed against a run that never got
+# near the re-plan. A case whose evidence comes from the wrong gate is worse
+# than no case. So: the operator reviews a plan with NOTHING destructive in
+# it, and the destroy exists only in what the re-plan returns.
+P="$WORK/p38"; scratch_project "$P" yes true false
+cp "$UP" "$P/scripts/up.sh"; cp "${SELF_DIR}/scripts/approve.sh" "$P/scripts/approve.sh"
+make_stubs "$WORK/bin38" terraform twobenign 0 driftdestroy
+if [ -n "$SCRIPT_BIN" ]; then
+  # Approve one row, skip the other, so approve.sh writes a targets file.
+  # Nothing
+  # the operator saw or chose is destructive.
+  run_up_partial_tty "$P" "$WORK/bin38" 'y\nn\n'
+  has "$OUT" "azurerm_bastion_host.drifted" \
+    && check "CASE 38: a destroy that only the RE-PLAN contains is SHOWN to the operator" 0 \
+    || check "CASE 38: a destroy that only the RE-PLAN contains is SHOWN to the operator" 1
+  # COUNTED, so this cannot be satisfied by the saved plan's gate: the saved
+  # plan here destroys NOTHING, and the re-plan destroys exactly one thing.
+  has "$OUT" "destroys or REPLACES (1)" \
+    && check "CASE 38a: and it goes through U8's gate, not terraform's generic prompt" 0 \
+    || check "CASE 38a: and it goes through U8's gate, not terraform's generic prompt" 1
+  grep -a 'apply -input' "$CALLS" >/dev/null \
+    && check "CASE 38b: and with the confirmation unanswered, NOTHING is applied" 1 \
+    || check "CASE 38b: and with the confirmation unanswered, NOTHING is applied" 0
+  [ "$RC" -ne 0 ] && check "CASE 38c: and the run fails rather than succeeding quietly" 0 \
+    || check "CASE 38c: and the run fails rather than succeeding quietly (rc=$RC)" 1
+
+  # THE CONTROL. Without it, every assertion above is satisfied by a script
+  # that refuses --partial outright, and the case would prove nothing about
+  # the gate. Same drift, confirmDestroy:true -> it applies.
+  P="$WORK/p38b"; scratch_project "$P" yes true true
+  cp "$UP" "$P/scripts/up.sh"; cp "${SELF_DIR}/scripts/approve.sh" "$P/scripts/approve.sh"
+  make_stubs "$WORK/bin38b" terraform twobenign 0 driftdestroy
+  run_up_partial_tty "$P" "$WORK/bin38b" 'y\nn\ny\n'
+  grep -a 'apply -input' "$CALLS" >/dev/null \
+    && check "CASE 38d: CONTROL -- with confirmDestroy:true the same drift APPLIES" 0 \
+    || check "CASE 38d: CONTROL -- with confirmDestroy:true the same drift APPLIES" 1
+else
+  skip_check "CASE 38: no 'script' binary, cannot drive a pty"
+fi
+
+# ---------------------------------------------------------------------------
+# CASE 39 — R-46: the re-plan FAILS CLOSED. A plan that did not run, or that
+# wrote nothing, must never fall through to an apply.
+# ---------------------------------------------------------------------------
+# Both shapes are real: `plan` exits non-zero on a provider error or a stale
+# lock, and `plan -out=` writes nothing on a full disk or a read-only
+# directory. Before R-46 neither could happen on this path, because there was
+# no plan file -- which is exactly why they have to be proven now.
+P="$WORK/p39"; scratch_project "$P" yes true true
+cp "$UP" "$P/scripts/up.sh"; cp "${SELF_DIR}/scripts/approve.sh" "$P/scripts/approve.sh"
+make_stubs "$WORK/bin39" terraform mixed 0 partialclean "" rc1
+if [ -n "$SCRIPT_BIN" ]; then
+  run_up_partial_tty "$P" "$WORK/bin39" 'y\ny\nn\nn\nn\nn\ny\n'
+  grep -a 'apply -input' "$CALLS" >/dev/null \
+    && check "CASE 39: a FAILED re-plan applies nothing" 1 \
+    || check "CASE 39: a FAILED re-plan applies nothing" 0
+  [ "$RC" -ne 0 ] && check "CASE 39a: and the run fails" 0 \
+    || check "CASE 39a: and the run fails (rc=$RC)" 1
+
+  P="$WORK/p39b"; scratch_project "$P" yes true true
+  cp "$UP" "$P/scripts/up.sh"; cp "${SELF_DIR}/scripts/approve.sh" "$P/scripts/approve.sh"
+  make_stubs "$WORK/bin39b" terraform mixed 0 partialclean "" nofile
+  run_up_partial_tty "$P" "$WORK/bin39b" 'y\ny\nn\nn\nn\nn\ny\n'
+  grep -a 'apply -input' "$CALLS" >/dev/null \
+    && check "CASE 39b: a re-plan that wrote NO FILE applies nothing" 1 \
+    || check "CASE 39b: a re-plan that wrote NO FILE applies nothing" 0
+  [ "$RC" -ne 0 ] && check "CASE 39c: and that run fails too" 0 \
+    || check "CASE 39c: and that run fails too (rc=$RC)" 1
+else
+  skip_check "CASE 39: no 'script' binary, cannot drive a pty"
+fi
+
+# ---------------------------------------------------------------------------
+# CASE 40 — R-46: the operator can still REFUSE what the re-plan shows.
+# ---------------------------------------------------------------------------
+# THIS IS NOT A NEW CHECKPOINT, IT IS THE ONE R-46 WOULD OTHERWISE HAVE
+# REMOVED. The old targeted apply ran from configuration without
+# -auto-approve, so terraform printed its own plan and asked; the row's own
+# Acceptance lists that as a shipped mitigation. Applying a plan FILE never
+# prompts, so the question has to be asked by up.sh or it is simply gone --
+# and gone would mean a drift-induced UPDATE nobody reviewed applies silently,
+# trading one hole for another in the row that exists to close one.
+P="$WORK/p40"; scratch_project "$P" yes true true
+cp "$UP" "$P/scripts/up.sh"; cp "${SELF_DIR}/scripts/approve.sh" "$P/scripts/approve.sh"
+make_stubs "$WORK/bin40" terraform mixed 0 partialclean
+if [ -n "$SCRIPT_BIN" ]; then
+  run_up_partial_tty "$P" "$WORK/bin40" 'y\ny\nn\nn\nn\nn\nn\n'
+  grep -a 'apply -input' "$CALLS" >/dev/null \
+    && check "CASE 40: answering no to the re-plan applies NOTHING" 1 \
+    || check "CASE 40: answering no to the re-plan applies NOTHING" 0
+  [ "$RC" -ne 0 ] && check "CASE 40a: and the run reports that it stopped" 0 \
+    || check "CASE 40a: and the run reports that it stopped (rc=$RC)" 1
+  has "$OUT" "nothing was applied" \
+    && check "CASE 40b: and says so in words, not just in a status" 0 \
+    || check "CASE 40b: and says so in words, not just in a status" 1
+else
+  skip_check "CASE 40: no 'script' binary, cannot drive a pty"
 fi
 
 echo "test_m07_up: $pass passed, $fail failed, $skipped skipped"

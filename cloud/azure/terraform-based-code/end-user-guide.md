@@ -298,9 +298,10 @@ timidity: a saved plan is a single atomic artefact, so it is all of it or none
 task up -- --partial
 ```
 
-With `--partial`, skipped items are excluded and the approved ones are applied
-with `-target`. Terraform treats targeting as exceptional, so it is logged
-every time, and the U5 targeting caveat applies.
+With `--partial`, skipped items are excluded and the approved ones are
+**re-planned to a file, gated, and then applied**. Terraform treats targeting
+as exceptional, so it is logged every time, and the U5 targeting caveat
+applies.
 
 > **Why `--partial` re-plans instead of using the plan you just reviewed.**
 > `terraform apply -target=… <saved-plan>` **silently ignores `-target`** —
@@ -308,19 +309,27 @@ every time, and the U5 targeting caveat applies.
 > applied with `-target` naming one of them reports `Resources: 2 added`, with
 > no warning and no error. Had `--partial` been built the obvious way, it
 > would have applied the items you just skipped while telling you it had not.
-> So it re-plans from configuration with the approved addresses, discards the
-> saved plan, and does **not** pass `-auto-approve` — Terraform shows its own
-> plan and asks, because a targeted run is not the plan you reviewed.
+> So it plans afresh from configuration with the approved addresses.
+
+> **What happens to that re-plan before anything is applied (R-46).** The
+> targets go on the **plan**, not the apply: `--partial` writes the re-plan to
+> `tfplan.partial`, reads it back under the same rules the reviewed plan gets,
+> runs U8's destroy gate on it, asks you to confirm, and only then applies
+> **that file**. So a destroy that appears only because something **drifted** —
+> one that was in no row you walked — still meets the "re-type the address"
+> confirmation. Before R-46 the targeted apply ran straight from configuration
+> and that case was gated by nothing stronger than Terraform's ordinary
+> `Enter a value:`. If the re-plan fails, or writes no file, nothing is
+> applied and your reviewed plan is left untouched.
 
 `--partial` needs the walk, so combining it with `humanInteraction: false` is
 refused rather than quietly applying everything.
 
 **`--partial` will not target a destroy or a replace.** If you approve a
-destroying item *and* skip something else, it refuses and tells you so. The
-reason is U8: the elevated "re-type the address" confirmation gates the
-**saved** plan, and a targeted apply does not use the saved plan — so on that
-path a destroy would be gated by nothing stronger than Terraform's ordinary
-`Enter a value:`. Your two options are both safe:
+destroying item *and* skip something else, it refuses and tells you so. This
+is now belt beside braces rather than the only protection — since R-46 the
+re-plan is gated by U8 as well — and it is kept because the plan you reviewed
+is the better route for a destroy you meant. Your two options are both safe:
 
 - drop `--partial` and apply the whole plan — U8 will ask you to re-type the
   address; or

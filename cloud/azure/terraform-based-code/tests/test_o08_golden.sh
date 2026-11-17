@@ -1128,7 +1128,7 @@ printf 'zero\nsome row\n'
 JQNAN2
 chmod +x "$WORK/jqnan2/jq"
 # AND A READ-ONLY WORKING DIRECTORY (CASE 52), which is how
-# scripts/approve.sh:624 -- "could not write $TARGETS_FILE" -- becomes
+# scripts/approve.sh:631 -- "could not write $TARGETS_FILE" -- becomes
 # reachable. It is the sibling of the stale-targets refusal already goldened
 # at CASE 32: that one is "the OLD selection could not be cleared", this one
 # is "the NEW selection could not be recorded", and both end with up.sh
@@ -1161,7 +1161,7 @@ replay_ro_targets () { # the --partial walk, in a directory nothing may write
 }
 
 # THE SAME RUN WITH THE STREAMS SPLIT (CASE 79, R40-F5). replay_ro_targets
-# above merges stdout and stderr, so a `>&2` dropped from scripts/approve.sh:624
+# above merges stdout and stderr, so a `>&2` dropped from scripts/approve.sh:631
 # lands in the SAME file and approve_rotargets.expected still matches --
 # measured, and the reason that site survived round 39's sweep. Only fd 2 is
 # diverted, exactly as run_pty_err does it, so :456's tty gate still sees a
@@ -1186,7 +1186,7 @@ replay_ro_targets_err () { # the --partial walk, read-only cwd, STDERR its own f
 # AND A SECOND READ-ONLY DIRECTORY WHOSE PLAN IS NOT CALLED `tfplan`
 # (CASE 56, R30-F3). Same reason as jqnan2 above: rocwd alone pins the
 # refusal's TEXT while leaving `$TARGETS_FILE` free to be a literal, because
-# every fixture reaching scripts/approve.sh:624 names the plan `tfplan` and so
+# every fixture reaching scripts/approve.sh:631 names the plan `tfplan` and so
 # derives the same `tfplan.targets`. Measured before this existed:
 # `s/could not write $TARGETS_FILE; nothing approved\./could not write tfplan.targets; nothing approved./`
 # left the suite 163/3 with approve_rotargets.expected still MATCHING. This is
@@ -2120,7 +2120,7 @@ golden "CASE 18: the U8 refusal over an import+delete matches tests/data/approve
 # hold constant. Round 23 measured both hardcodes surviving
 # 298 assertions across o04 80/0, o05 44/0, o06 58/0 and o08 116/0:
 # `$((COUNT - APPROVED_COUNT))` at scripts/approve.sh:577 pinned to 1, and
-# `$APPROVED_COUNT of $COUNT` at scripts/approve.sh:634 pinned to a literal.
+# `$APPROVED_COUNT of $COUNT` at scripts/approve.sh:641 pinned to a literal.
 # The cause is the per-axis rule yet again -- the only fixture reaching the
 # ABORTED path skipped exactly ONE item, so 1 and the expression agree, and
 # the only `--partial` fixture approved a ratio the literal could match.
@@ -2363,7 +2363,7 @@ else
   bad "CASE 51: approve.sh uses wrapper(s)$C51_MISSING that cmd_words does not treat as position-opening — the command-word layer is blind at those sites; add them to the keyword list in cmd_words"
 fi
 
-# CASE 52 — "COULD NOT WRITE THE TARGETS FILE" (scripts/approve.sh:624).
+# CASE 52 — "COULD NOT WRITE THE TARGETS FILE" (scripts/approve.sh:631).
 # One of the FIVE refusals round 25 enumerated as having no golden anywhere
 # in the repo, and the only one of them that round 26's "two of the five are
 # UNGOLDENABLE" sentence silently disposed of by naming a line that was not
@@ -2508,7 +2508,7 @@ golden "CASE 55: the refusal carries the ACTUAL non-numeric count, matching test
        "$WORK/err" approve_nanrows2.expected
 
 # CASE 56 — `$TARGETS_FILE` IN THE UNWRITABLE-TARGETS REFUSAL
-# (scripts/approve.sh:624). CASE 52 is the only fixture and its plan is always
+# (scripts/approve.sh:631). CASE 52 is the only fixture and its plan is always
 # `tfplan`, so the derived `tfplan.targets` is indistinguishable from a
 # literal. MEASURED: rewording the interpolation to the literal left the suite
 # 163/3 with approve_rotargets.expected STILL MATCHING. Closed the way CASE 48
@@ -2518,7 +2518,7 @@ replay_ro_targets2
 golden "CASE 56: the unwritable-targets refusal names the ACTUAL targets file, matching tests/data/approve_rotargets2.expected" \
        "$WORK/out" approve_rotargets2.expected
 
-# CASE 57 — `$COUNT` IN THE PARTIAL SUMMARY (scripts/approve.sh:634).
+# CASE 57 — `$COUNT` IN THE PARTIAL SUMMARY (scripts/approve.sh:641).
 # Both --partial transcripts in this tree say `of 4`: CASE 12 is `2 of 4` and
 # CASE 41 is `3 of 4`, so the NUMERATOR varies and the DENOMINATOR never does.
 # CASE 42's banner claims it "needs a DIFFERENT approved/total than the
@@ -2715,7 +2715,7 @@ golden "CASE 33: an output entry with no actions key is treated as unchanged, ma
 # load-bearing decisions rest on approve.sh writing a blank line into
 # tfplan.targets: the `[ -n "$_t" ]` filter in scripts/up.sh (without it the
 # apply argv gains a bare `-target=`) and the "unreachable by construction"
-# adjudication of scripts/approve.sh:628. Both were measured ONCE, by hand,
+# adjudication of scripts/approve.sh:635. Both were measured ONCE, by hand,
 # and nothing re-ran that measurement -- round 18 found the up.sh comment
 # describing a shape that does not reproduce at all. A hand measurement
 # nothing re-runs is exactly what this file calls a dead guard everywhere
@@ -3098,7 +3098,7 @@ replay_stale_spaced() {
       bash "${MUT_APPROVE:-$APPROVE}" --partial "my plan.tfplan" >"$WORK/out" 2>&1 )
   dirlist "$WORK/stalesp" "$?"
 }
-# CASE 88's cwd: the U8 destroy/replace refusal (scripts/approve.sh:610-620)
+# CASE 88's cwd: the U8 destroy/replace refusal (scripts/approve.sh:617-627)
 # reached with a SPACED plan name. `n,n,y,n` over approve_plan_walk.json
 # approves exactly the `delete` row and skips the rest, which enters the
 # refusal at :610.
@@ -3222,7 +3222,7 @@ replay_u8_spaced() {
       bash "${MUT_APPROVE:-$APPROVE}" --partial "my plan.tfplan" >"$WORK/out" 2>&1 )
   dirlist "$WORK/u8sp" "$?"
 }
-# CASE 89's cwd: the WRITE-FAILURE cleanup (scripts/approve.sh:623-626). The
+# CASE 89's cwd: the WRITE-FAILURE cleanup (scripts/approve.sh:630-633). The
 # plan sits in a mode-555 SUBDIRECTORY while the cwd stays writable, so the
 # `printf > "$TARGETS_FILE"` at :623 fails while the bystander is creatable --
 # a shape no read-only-cwd fixture can produce, because in those the bystander
@@ -3521,7 +3521,7 @@ mut "the stale-targets refusal's second line goes to STDOUT instead of stderr" \
     replay_stale_err approve_err_stale.expected \
     'up\.sh would read it and apply the PREVIOUS run'
 mut "the unwritable-targets refusal goes to STDOUT instead of stderr" \
-    '624s/ >&2$//' \
+    '631s/ >&2$//' \
     replay_ro_targets_err approve_err_rotargets.expected \
     'could not write \$TARGETS_FILE; nothing approved'
 # AND THE GLOB-METACHARACTER AXIS AT THE ROW RENDERER (CASE 80, R40-F6).
@@ -3537,7 +3537,7 @@ mut "a glob metacharacter is dropped from the rendered rows" \
 # The mutant squeezes the spaces out of $APPROVED on the way to the targets
 # file, which is the write CASE 81's golden reads back.
 mut "the approved addresses lose their spaces on the way to tfplan.targets" \
-    '623s|"\$APPROVED"|"${APPROVED// /}"|' \
+    '630s|"\$APPROVED"|"${APPROVED// /}"|' \
     replay_spacetgt approve_space_targets.expected \
     "printf '%s' \"\\\$APPROVED\" > \"\\\$TARGETS_FILE\""
 # THE PLAN-FILE-NAME SPACE AXIS AT ITS TWO SITES (CASE 82, R44-F3). Both are
@@ -3597,7 +3597,7 @@ mut "the config-readable test loses its quotes, so an INPUT path with a space br
 # AND THE EMPTY-TARGETS GUARD (R46-F1). Caught on STDERR, not on the targets
 # file -- which is exactly why CASE 84 alone could not close it.
 mut "the empty-targets guard loses its quotes and is silently disarmed" \
-    '628s|\[ ! -s "\$TARGETS_FILE" \]|[ ! -s $TARGETS_FILE ]|' \
+    '635s|\[ ! -s "\$TARGETS_FILE" \]|[ ! -s $TARGETS_FILE ]|' \
     replay_spacedpartial_err approve_spaced_partial_err.expected \
     'if \[ ! -s "\$TARGETS_FILE" \]; then'
 # THE FOUR `rm -f "$TARGETS_FILE"` SITES, THREE OF WHICH WERE CARRIED AS
@@ -3617,11 +3617,11 @@ mut "the stale-targets removal loses its quotes, so a spaced plan name makes it 
     replay_stale_spaced approve_spaced_stale_dir.expected \
     '^rm -f "\$TARGETS_FILE" 2>/dev/null$'
 mut "the U8 refusal's cleanup loses its quotes and removes a bystander instead" \
-    '619s|rm -f "\$TARGETS_FILE"|rm -f $TARGETS_FILE|' \
+    '626s|rm -f "\$TARGETS_FILE"|rm -f $TARGETS_FILE|' \
     replay_u8_spaced approve_spaced_u8_dir.expected \
     '^  rm -f "\$TARGETS_FILE" 2>/dev/null$' '' 1
 mut "the write-failure cleanup loses its quotes and removes a bystander instead" \
-    '625s|rm -f "\$TARGETS_FILE"|rm -f $TARGETS_FILE|' \
+    '632s|rm -f "\$TARGETS_FILE"|rm -f $TARGETS_FILE|' \
     replay_wrfail_spaced approve_spaced_wrfail_dir.expected \
     '^  rm -f "\$TARGETS_FILE" 2>/dev/null$' '' 1
 # AND THE REDIRECT TARGET THAT WRITE SITS ON (R50-F2), the second axis that
@@ -3647,7 +3647,7 @@ mut "the write-failure cleanup loses its quotes and removes a bystander instead"
 # dirlist is sufficient here, not uniquely capable. The mutant is still sound
 # and the site still load-bearing; only the claim was false.
 mut "the targets-file redirect loses its quotes, so a spaced plan name makes it ambiguous and nothing is written" \
-    '623s|> "\$TARGETS_FILE"|> $TARGETS_FILE|' \
+    '630s|> "\$TARGETS_FILE"|> $TARGETS_FILE|' \
     replay_stale_spaced approve_spaced_stale_dir.expected \
     '> "\$TARGETS_FILE"; then$'
 # AND THE GUARD THAT MAKES THE STUB'S PLAN-FILE IDENTITY CHECK FALSIFIABLE
@@ -3694,17 +3694,17 @@ mut "the row read loses its -r, so the targets file loses an odd trailing backsl
     replay_ctrltgt approve_ctrl_targets.expected \
     'read -r _act _addr _diff'
 mut "the -target list loses its IFS=, so a trailing space is stripped from what the operator is shown" \
-    '637s/while IFS= read -r _l/while read -r _l/' \
+    '644s/while IFS= read -r _l/while read -r _l/' \
     replay_ctrl approve_ctrl.expected \
     'echo "    -target=\$_l"'
 mut "the U8 destroy list loses its IFS=, so it names a different string from the one approved" \
-    '612s/while IFS= read -r _l/while read -r _l/' \
+    '619s/while IFS= read -r _l/while read -r _l/' \
     replay_ctrldest approve_ctrldestroy.expected \
     'echo "    \$_l" >&2'
 # THE `-r` ON THE DESTROY-REFUSAL LIST (R35-F1) AND THE `IFS=` ON THE ANSWER
 # READ (R35-F3). Both swept all four approve suites clean before their cases.
 mut "the destroy-refusal list loses its -r, so backslashes are eaten" \
-    '612s/read -r _l/read _l/' \
+    '619s/read -r _l/read _l/' \
     replay_bsdest approve_bsdestroy.expected \
     'echo "    \$_l" >&2'
 mut "the answer read loses its IFS=, so a stray space is taken as the answer" \
@@ -4032,7 +4032,7 @@ mut "the ZERO-ROW output scan stops defaulting a missing actions key to no-op" \
 # THE MUTANT DROPS THE BLANK, which is the direction that matters: if
 # approve.sh ever starts filtering blanks itself, up.sh's filter becomes the
 # future-proofing this repo twice mistook it for, and the adjudication at
-# scripts/approve.sh:628 changes with it. Either way the suite must notice.
+# scripts/approve.sh:635 changes with it. Either way the suite must notice.
 # WRITTEN AS AN EQUAL-SEPARATOR EDIT ON PURPOSE. The obvious version of this
 # mutant pipes $APPROVED through `grep -v "^$"`, and the statement-separator
 # budget REFUSES it -- correctly by its own rule and uselessly in fact, which
@@ -5410,7 +5410,7 @@ else
   bad "CASE 63: --partial wrote no tfplan.targets for the backslash plan"
 fi
 
-# CASE 64 — THE SAME BACKSLASH IN THE U8 DESTROY REFUSAL (scripts/approve.sh:612).
+# CASE 64 — THE SAME BACKSLASH IN THE U8 DESTROY REFUSAL (scripts/approve.sh:619).
 # THE WORST PLACE OF THE FIVE FOR AN ADDRESS TO BE WRONG: this is the list that
 # tells the operator WHAT THEY JUST APPROVED WILL DESTROY. MEASURED before this
 # case existed, dropping `-r` at :612 gave o08 186/0, o04 80/0, o05 44/0,
@@ -5612,7 +5612,7 @@ run_pty_err "$DATA/approve_plan_walk.json" 'y,n,n,n' tfplan
 golden "CASE 75: the ABORTED-without---partial refusal is on STDERR, all five lines, matching tests/data/approve_err_aborted.expected" \
        "$WORK/err" approve_err_aborted.expected
 
-# CASE 76 — and for the U8 destroy/replace refusal (scripts/approve.sh:611-618),
+# CASE 76 — and for the U8 destroy/replace refusal (scripts/approve.sh:618-625),
 # the longest of them, which also prints the offending address.
 run_pty_err "$DATA/approve_plan_walk.json" 'n,a' --partial tfplan
 golden "CASE 76: the U8 destroy/replace refusal is on STDERR, with the offending address, matching tests/data/approve_err_u8.expected" \
@@ -5639,7 +5639,7 @@ golden "CASE 78: the stale-targets refusal is on STDERR, both lines, matching te
        "$WORK/err" approve_err_stale.expected
 
 # CASE 79 — AND THE UNWRITABLE-TARGETS REFUSAL'S STREAM
-# (scripts/approve.sh:624), which DOES need the pty: it is reached only from
+# (scripts/approve.sh:631), which DOES need the pty: it is reached only from
 # inside the walk, after the tty gate, with the cwd made unwritable so the
 # `>` fails for real.
 replay_ro_targets_err
@@ -5673,7 +5673,7 @@ golden "CASE 80: glob metacharacters in an address and an output name survive th
        "$WORK/out" approve_glob_render.expected
 
 # CASE 81 — A SPACE-BEARING ADDRESS IN THE FILE up.sh ACTUALLY APPLIES
-# (scripts/approve.sh:623). CASE 63 asks this for a backslash; round 40 asked
+# (scripts/approve.sh:630). CASE 63 asks this for a backslash; round 40 asked
 # why nothing asked it for a space, since tfplan.targets is read back by
 # scripts/up.sh with `read -r` and handed to `terraform apply -target`, where a
 # mangled address is a DIFFERENT RESOURCE and not an error.
@@ -5758,7 +5758,7 @@ golden "CASE 80: glob metacharacters in an address and an output name survive th
 # was counted in the total and named in neither category, which is how an
 # enumeration can be internally wrong while its conclusion is right.
 # WHAT IS STILL OPEN AND IS NAMED RATHER THAN QUIETLY DROPPED: the U8
-# destroy/replace refusal (scripts/approve.sh:611-618) prints addresses too,
+# destroy/replace refusal (scripts/approve.sh:618-625) prints addresses too,
 # and its only space-free evidence is CASE 76's. CASE 64 pins the BACKSLASH
 # there; the space axis at that one site is untested, and the reason it is
 # left open rather than closed is that it shares the `$_addr` expansion this
@@ -5911,7 +5911,7 @@ replay_spacedinput
 golden "CASE 85: an INPUT path with a space still routes U7 to its silent no-op, matching tests/data/approve_spaced_input.expected" \
        "$WORK/out" approve_spaced_input.expected
 
-# CASE 86 — THE STDERR OF THE SPACED --partial RUN (scripts/approve.sh:628).
+# CASE 86 — THE STDERR OF THE SPACED --partial RUN (scripts/approve.sh:635).
 # Added because round 46 falsified a sentence I had written one round earlier:
 # that CASE 84 closed :619 :625 :628 and :631. It closed NONE of them. Three
 # sat on error paths the `y,n,a` replay never enters and were RESIDUE AS OF
@@ -5941,7 +5941,7 @@ replay_stale_spaced
 golden "CASE 87: a spaced plan name's stale targets file is removed without touching a bystander, matching tests/data/approve_spaced_stale_dir.expected" \
        "$WORK/dirlist" approve_spaced_stale_dir.expected
 
-# CASE 88 — THE U8 DESTROY/REPLACE REFUSAL'S CLEANUP (scripts/approve.sh:619),
+# CASE 88 — THE U8 DESTROY/REPLACE REFUSAL'S CLEANUP (scripts/approve.sh:626),
 # REACHED AT LAST. Round 20 filed this as an EQUIVALENT MUTANT -- ":115 has
 # already removed that file and nothing writes it before :623, so on every
 # reachable path it has nothing to remove" -- and round 46 filed it as RESIDUE
@@ -5954,7 +5954,7 @@ replay_u8_spaced
 golden "CASE 88: the U8 --partial refusal cleans up without deleting a bystander, matching tests/data/approve_spaced_u8_dir.expected" \
        "$WORK/dirlist" approve_spaced_u8_dir.expected
 
-# CASE 89 — THE WRITE-FAILURE CLEANUP (scripts/approve.sh:625). Round 20 wrote
+# CASE 89 — THE WRITE-FAILURE CLEANUP (scripts/approve.sh:632). Round 20 wrote
 # that this was "UNREACHABLE in this harness and arguably anywhere: `printf >`
 # fails only when the file cannot be written at all, in which case there is
 # nothing to clean up". The first clause was true of the harness AS IT STOOD

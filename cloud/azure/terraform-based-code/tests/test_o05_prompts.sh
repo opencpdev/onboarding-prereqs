@@ -202,11 +202,15 @@ hasnt "rc=0" "$OUT" "CASE 18: --partial over a pipe is refused"
 # discards that plan and applies -target from CONFIGURATION, so a destroy on
 # that path would be gated by nothing but terraform's generic "Enter a value:"
 # -- the reflex keystroke U8's address re-type exists to defeat.
-# up.sh CANNOT re-gate it: tests/test_m07_up.sh CASE 21 asserts up NEVER runs
-# `plan` in any arm ("it applies what was shown"), so there is no plan document
-# to inspect for the re-plan. The honest fix is therefore to refuse the
-# combination at the point where the action IS known -- here, per row --
-# rather than to ship an ungated destroy path.
+# THAT WAS THE WHOLE REASON, AND HALF OF IT EXPIRED AT R-46. This said up.sh
+# "CANNOT re-gate it", citing CASE 21 in tests/test_m07_up.sh ("up NEVER runs
+# `plan` in any arm"). R-46 relaxed that invariant for this one path: --partial
+# plans to a FILE, destroy_gate runs on THAT file, and that file is applied
+# (CASE 38 in tests/test_m07_up.sh drives a destroy that exists ONLY in the
+# re-plan and proves it is gated). So the targeted path is no longer ungated.
+# The refusal asserted below is KEPT as defence in depth -- approving a destroy
+# and then targeting it is better served by the atomic apply the operator
+# actually reviewed -- and lifting it is filed as R-58 rather than assumed.
 # Skipping a destroy is fine; it is APPROVING one under --partial that is not.
 # THE FIXTURE NEEDS THREE ITEMS AND A SKIP. With everything approved,
 # --partial degrades to the ATOMIC saved-plan apply (nothing to target), and

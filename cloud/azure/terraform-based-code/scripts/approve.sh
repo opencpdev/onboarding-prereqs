@@ -593,20 +593,27 @@ fi
 # up.sh therefore applies FROM CONFIGURATION with these -target flags and
 # discards the plan; see its partial-apply block.
 # --partial MUST NOT TARGET A DESTROY OR A REPLACE (round-1 F6).
-# U8's elevated re-type runs in up.sh against THE SAVED PLAN. --partial
-# discards that plan and applies -target from CONFIGURATION, so a destroy on
-# that path would be gated by nothing stronger than terraform's generic
-# "Enter a value:" -- the reflex keystroke U8's address re-type exists to
-# defeat. up.sh cannot re-gate it either: CASE 21 in tests/test_m07_up.sh
-# asserts `up` NEVER runs `plan` in any arm ("it applies what was shown"), so
-# no plan document for the re-plan exists to inspect. Rather than ship an
-# ungated destroy path, refuse the combination HERE, where the action per row
-# is known. SKIPPING a destroy is fine -- it is approving one that is not --
-# so this is not a blanket ban on --partial for plans that destroy.
-# RESIDUAL, STATED RATHER THAN HIDDEN: the re-plan could still introduce a
-# destroy through DRIFT that was not in the reviewed plan. On that path
-# terraform's own interactive approval is the only gate, and up.sh runs the
-# targeted apply WITHOUT -auto-approve precisely so that it exists.
+# U8's elevated re-type runs in up.sh against THE SAVED PLAN, and --partial
+# discards that plan. SKIPPING a destroy is fine -- it is approving one that
+# is not -- so this is not a blanket ban on --partial for plans that destroy.
+#
+# THE REASON THIS GIVES WAS CORRECTED AT R-46, AND THE CORRECTION MATTERS MORE
+# THAN THE REFUSAL. It said up.sh "cannot re-gate it either", citing
+# CASE 21 in tests/test_m07_up.sh ("up NEVER runs `plan` in any arm"). No longer
+# true: R-46 relaxed exactly that invariant for exactly this path. --partial
+# now plans to a FILE, runs U8's destroy_gate on that file, and applies that
+# file -- so a destroy on the targeted path IS gated, and so is one that only
+# DRIFT introduced, which is the residual this comment used to state.
+#
+# THE REFUSAL IS KEPT ANYWAY, DELIBERATELY, and that is a judgment rather than
+# a necessity. It is now defence in depth rather than the only defence: an
+# operator who APPROVES a destroy and also skips something is asking for a
+# destroy through the exceptional path, and the atomic saved-plan apply --
+# the one they actually reviewed -- is the better route for it. Lifting this
+# would change O-05's shipped behaviour and the cases that pin it --
+# CASE 19 in tests/test_o05_prompts.sh and CASE 20 in tests/test_o05_prompts.sh
+# -- which is a decision for the operator,
+# not a side effect of R-46. Filed as R-58 rather than taken silently.
 if [ -n "$APPROVED_DESTRUCTIVE" ]; then
   echo "approve: REFUSED — --partial cannot target a destroy or a replace (U8)." >&2
   while IFS= read -r _l; do [ -n "$_l" ] && echo "    $_l" >&2; done <<<"$APPROVED_DESTRUCTIVE"
