@@ -16,12 +16,18 @@
 # records give TWELVE review rounds (tracker-status.md's M-07 row, and commit
 # db3f6b3) and disagree on how many ROUTES were closed — that row enumerates
 # seven, plus one over-correction, which is the opposite of a bypass, while the
-# commit says eight. `scripts/up.sh:283` separately records a scope decision
-# made "after nine review rounds", i.e. at round 9 of the 12; an earlier version
-# of THIS paragraph mis-cited that as up.sh's header and as a rival count of
-# routes, and the version before it wrote "twelve review rounds, each closing a
-# distinct route" — quietly RAISING the claim to twelve while appearing to drop
-# it. Four attempts, four different errors, which is the argument for naming no
+# commit says eight. A FIFTH attempt is recorded here because it failed in a
+# new way: this paragraph cited `up.sh` BY LINE NUMBER for a scope decision
+# made "after nine review rounds", and M-10 then retired that figure from the
+# note it quoted — so the sentence went on attributing a number to a file that
+# no longer stated one, and the number it pointed at had meanwhile become an
+# unrelated error-message line. R-49 repaired it by naming the target: the
+# "SCOPE DECISION, MADE ONCE FOR THE WHOLE FAMILY" note in `scripts/up.sh`,
+# which now gives no count either, for these same reasons. Earlier versions
+# mis-cited that note as up.sh's header and as a rival count of routes, and the
+# version before those wrote "twelve review rounds, each closing a distinct
+# route" — quietly RAISING the claim to twelve while appearing to drop it.
+# Five attempts, five different errors, which is the argument for naming no
 # number at all. The enumeration lives in tracker-status.md's M-07 row. A second
 # copy of that logic here would be the most dangerous thing this item could
 # contain — so the plan is built, and the decision about whether to apply it

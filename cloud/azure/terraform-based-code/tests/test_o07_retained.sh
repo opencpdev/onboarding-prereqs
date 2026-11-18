@@ -1091,9 +1091,9 @@ check "SELF-PROOF: the primary-malformed render really has no level list" $?
 # managed by Terraform" and keeping "BILLING". That is true only AFTER
 # `task retain` has removed an ALREADY-DEPLOYED level from state. For a level
 # that was never created, nothing is running and nothing is billing --
-# inputs/input.example.yaml:91 says exactly that, in terms: "IT DOES NOT
-# RETAIN. `enabled: false` gives the module `count = 0`, and `count = 0` plans
-# a DESTROY." So the report contradicted the config contract it reports on.
+# the "IT DOES NOT RETAIN" note in inputs/input.example.yaml says exactly that,
+# in terms: "`enabled: false` gives the module `count = 0`, and `count = 0`
+# plans a DESTROY." So the report contradicted the config contract it reports on.
 #
 # This is the round-5-F6 / round-8-F4 / round-10-F4 class (a sentence
 # falsified by the code beneath it) with the blast radius inverted: those were

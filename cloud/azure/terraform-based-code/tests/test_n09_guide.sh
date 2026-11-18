@@ -1466,7 +1466,7 @@ grep -qiE 'last apply|LAST APPLY' <<<"$RETAIN_SECTION" \
 # land in `retained_resources`. The guide was also contradicted by its own
 # later paragraph ("`enabled: false` is how most levels are switched off, so
 # an advisory that fired on it would fire on nearly every ordinary config")
-# and by inputs/input.example.yaml:91 ("IT DOES NOT RETAIN").
+# and by the "IT DOES NOT RETAIN" note in inputs/input.example.yaml.
 #
 # DERIVED, NOT RETYPED: the level names below come from the shipped YAML, so
 # editing inputs/input.example.yaml without touching §8a fails here.

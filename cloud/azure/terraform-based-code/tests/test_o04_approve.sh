@@ -450,7 +450,12 @@ check "CASE 36b: and the table body is exactly 2 lines (a split would make 3)" "
 # a real pty, operator pressing ENTER and never typing `yes`: with `head`
 # withheld a REPLACE of the cluster printed "the plan changes nothing", printed
 # the replace row anyway (self-contradictory), asked nothing, and exited 0 --
-# which up.sh:496 treats as APPROVED.
+# which `scripts/up.sh` treats as APPROVED, at its `if ! bash
+# scripts/approve.sh ...` branch. (It cited a LINE of up.sh until R-49, by
+# which time that line was the `confirmDestroy=true` message -- a DIFFERENT
+# gate, still reading coherently, which is the failure mode a resolver cannot
+# catch. The number is not repeated here: quoting it would make this comment a
+# citation again.)
 # These cases must run at a PTY: at a pipe the tty gate refuses first and would
 # mask the hole entirely (round-4 F2's lesson, applied pre-emptively).
 mkpath() { # dir, tools-to-OMIT...  -> a PATH dir holding the usual tools minus those
@@ -510,9 +515,10 @@ has "changes nothing" "$OUT" "CASE 39: a zero-change plan still reads as empty"
 check "CASE 39b: and renders NO table rows (a naive fix renders the count '0' as a row)" \
   "$(printf '%s\n' "$OUT" | awk '/ACTION +ADDRESS/{f=1;next} f&&/^[[:space:]]*$/{exit} f&&NF{n++} END{print n+0}')" "0"
 
-# CASE 40 — `show`'s STDERR REACHES THE OPERATOR (round-4 F4). up.sh:177-182
-# records this decision for the identical call; approve.sh had `2>/dev/null`, so
-# a failing `show` produced only "exited 1" with the cause thrown away.
+# CASE 40 — `show`'s STDERR REACHES THE OPERATOR (round-4 F4). `scripts/up.sh`
+# records this decision for the identical call, in its note beginning "stderr
+# is NOT captured and NOT redirected"; approve.sh had `2>/dev/null`, so a
+# failing `show` produced only "exited 1" with the cause thrown away.
 cat > "$WORK/bin/terraform" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >> "${CALL_LOG:-/dev/null}"

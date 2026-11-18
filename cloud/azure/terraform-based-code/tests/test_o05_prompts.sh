@@ -224,7 +224,8 @@ hasnt "rc=0" "$OUT" "CASE 19: approving a DELETE under --partial is refused"
 has "U8" "$OUT" "CASE 19b: and it cites U8 as the reason"
 [ -s "$TARGETS" ] && bad "CASE 19c: and no targets file is left behind" || ok "CASE 19c: and no targets file is left behind"
 
-# CASE 20 — a REPLACE is a destroy (up.sh:30 records this), so it is refused too
+# CASE 20 — a REPLACE is a destroy (`scripts/up.sh`'s "A REPLACE IS A DESTROY"
+# header note records this), so it is refused too
 P_REPL2="$(mkplan "$(rc '["create"]' 'a.safe' 'null' '{"k":1}'),$(rc '["delete","create"]' 'b.rebuilt' '{"k":1}' '{"k":2}'),$(rc '["create"]' 'c.third' 'null' '{"k":1}')")"
 OUT="$(run_walk 'y\ny\nn\n' "$P_REPL2" --partial)"
 hasnt "rc=0" "$OUT" "CASE 20: approving a REPLACE under --partial is refused"

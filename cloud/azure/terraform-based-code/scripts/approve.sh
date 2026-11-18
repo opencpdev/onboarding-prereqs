@@ -186,8 +186,8 @@ fi
 # ---- read the plan ----------------------------------------------------------
 # STDERR IS NOT REDIRECTED (round-4 F4). It was `2>/dev/null`, so a failing
 # `show` -- a state snapshot from a newer Terraform, a corrupt plan file --
-# printed only "exited 1" with the cause discarded. up.sh:177-182 records the
-# same decision for the identical call. Only STDOUT is captured, so terraform's
+# printed only "exited 1" with the cause discarded. `scripts/up.sh` makes the
+# identical call under its "stderr is NOT captured and NOT redirected" note. Only STDOUT is captured, so terraform's
 # diagnostics flow to the operator's terminal untouched.
 SHOW_JSON="$("$IAC" show -json "$PLAN_FILE")"; SHOW_RC=$?
 if [ "$SHOW_RC" -ne 0 ] || [ -z "$SHOW_JSON" ]; then

@@ -6,7 +6,8 @@
 # `lifecycle.create`. The resolved pair is what O-03 will turn into `count` and
 # `removed {}`; this file proves the RESOLUTION, which is O-01's whole job.
 #
-# THE FOUR INTENTS the config contract defines (inputs/input.example.yaml:42-43):
+# THE FOUR INTENTS the config contract defines, in the `# ---- Lifecycle
+# defaults` note above `defaults:` in inputs/input.example.yaml:
 #   create:true,  delete:false -> present      (the default)
 #   create:false, delete:true  -> decommission (destroy it)
 #   create:false, delete:false -> RETAIN       (stop managing, leave it there)
@@ -314,8 +315,9 @@ run "defaults_supply_create_when_a_level_authors_lifecycle_but_no_enabled" {
   }
 
   # THE THIRD PRECEDENCE TIER, which the first version of this suite left dead.
-  # `inputs/schema.cue:18-20` states DL-16 allows a level authored via
-  # `lifecycle` alone with no `enabled`; the CUE gate simply does not model it,
+  # The header note in `inputs/schema.cue` on why `enabled` is required states
+  # that DL-16 allows a level authored via `lifecycle` alone with no `enabled`;
+  # the CUE gate simply does not model it,
   # and `.pre-commit-config.yaml` excludes `bad-*` from `cue vet` for exactly
   # this kind of contract-legal-but-schema-unmodelled input. So the tier IS
   # reachable, and the earlier claim that testing it "would need an input the
@@ -502,8 +504,8 @@ run "a_defaults_section_without_a_lifecycle_key_still_resolves_from_the_builtin_
   # `coalesce(try(X, null), lit)` has THREE independently mutable parts.
   #
   # bastion authors neither `enabled` nor `lifecycle`, so both fallbacks are
-  # read. `inputs/schema.cue:120-125` makes `defaults.lifecycle` required, which
-  # is why this fixture is `bad-` and skipped by `cue vet`.
+  # read. `inputs/schema.cue`'s `defaults:` block makes `defaults.lifecycle`
+  # required, which is why this fixture is `bad-` and skipped by `cue vet`.
   assert {
     condition     = output.lifecycle_resolved["bastion"].source == "defaults"
     error_message = "with no enabled, no level lifecycle and no defaults.lifecycle, create still resolves from the built-in fallback and source must say `defaults`"
@@ -554,8 +556,9 @@ run "the_defaults_tier_reads_its_values_from_config_and_not_from_a_hardcoded_lit
   #
   # This fixture inverts BOTH, and bastion authors neither `enabled` nor
   # `lifecycle`, so both defaults locals are the only possible source. The
-  # operator-facing stake: `defaults.lifecycle.create: false` is documented at
-  # inputs/input.example.yaml:42-43 and would have been silently ignored.
+  # operator-facing stake: `defaults.lifecycle.create: false` is documented in
+  # inputs/input.example.yaml's `# ---- Lifecycle defaults` note and would have
+  # been silently ignored.
   assert {
     condition     = output.lifecycle_resolved["bastion"].source == "defaults"
     error_message = "bastion authors neither enabled nor lifecycle, so create must resolve from defaults"

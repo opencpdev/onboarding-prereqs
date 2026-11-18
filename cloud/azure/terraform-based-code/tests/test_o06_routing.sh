@@ -296,11 +296,13 @@ has "confirmDestroy" "$OUT" "CASE 17b: and that unattended runs need confirmDest
 # ZERO coverage of their `cmds:`. Measured by review: replacing the `approve`
 # body with `true`, the `decommission` body with `true`, or the `approve` body
 # with `bash scripts/plan.sh` left EVERY suite green.
-# That is this repo's oldest recurring gap, twice recorded: test_m07_up.sh:1126
-# ("exactly how M-06 shipped a Taskfile that silently ignored INPUT= and
-# swallowed -- -target=x") and test_m05_tasks.sh:1338 ("a path typo in
-# Taskfile.yml's cmds would have passed all of them ... fixed there for one
-# task and reintroduced here for the second"). O-06 adds the first new targets
+# That is this repo's oldest recurring gap, twice recorded.
+# CASE 24 in tests/test_m07_up.sh: "exactly how M-06 shipped a Taskfile that
+# silently ignored INPUT= and swallowed -- -target=x".
+# CASE 31 in tests/test_m05_tasks.sh: "a path typo in Taskfile.yml's cmds would
+# have passed all of them ... fixed there for one task and reintroduced here
+# for the second". Both were cited by line number until R-49; the first had by then
+# drifted onto an unrelated assertion about a NUL-addressed destroy. O-06 adds the first new targets
 # since, and did not apply the lesson. go-task CLI args set template VARIABLES,
 # not env vars, and `--` args vanish unless the body references {{.CLI_ARGS}} —
 # wiring no script-level test can see.

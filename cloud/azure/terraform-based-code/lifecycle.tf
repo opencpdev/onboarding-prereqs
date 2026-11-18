@@ -1,7 +1,8 @@
 # =============================================================================
 # lifecycle.tf — O-01 (DL-16): resolve lifecycle INTENT per level.
 #
-# THE CONTRACT (inputs/input.example.yaml:42-43). Two booleans, four intents:
+# THE CONTRACT, stated in the `# ---- Lifecycle defaults` note above
+# `defaults:` in inputs/input.example.yaml. Two booleans, four intents:
 #   create:true,  delete:false -> present      (the default)
 #   create:false, delete:true  -> decommission (destroy it)
 #   create:false, delete:false -> RETAIN       (stop managing it, leave it up)
@@ -45,7 +46,8 @@
 
 locals {
   # The default pair, itself defaulted. `defaults.lifecycle` is required by
-  # `inputs/schema.cue:120-125`, but nothing on the PLAN path runs `cue vet`.
+  # `inputs/schema.cue`'s `defaults:` block, but nothing on the PLAN path runs
+  # `cue vet`.
   #
   # EXACTLY WHAT THESE TWO LINES SURVIVE, measured rather than asserted -- an
   # earlier version of this comment claimed they kept "a hand-written or trimmed
@@ -62,7 +64,8 @@ locals {
   #       three files. The BEHAVIOUR was right; only the quote was false.
   #       Encoded by tests/data/bad-lifecycle-null-create.yaml.
   #   `defaults:` MISSING ENTIRELY -> NOT survived, and nothing here can survive
-  #       it: `local.defaults` is a separate local (locals.tf:26) and its own
+  #       it: `local.defaults` is a separate local (`defaults =
+  #       local.cfg.defaults`, in locals.tf) and its own
   #       evaluation fails first, with "Unsupported attribute ... does not have
   #       an attribute named defaults" reported AT THAT LINE. Verified by
   #       deleting the section from a fixture on a clean clone.

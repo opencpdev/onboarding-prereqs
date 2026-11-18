@@ -488,6 +488,7 @@ DECLARING_SUITES = frozenset({
     "tests/test_preflight.sh",
     "tests/test_r44_enumerator.sh",
     "tests/test_r45_shell_surface.sh",
+    "tests/test_r49_line_drift.sh",
     "tests/test_validate.sh",
 })
 
@@ -767,8 +768,8 @@ def case_refs(paths, count=False, declaring=None):
 #
 # A BACKTICK RULE WAS CONSIDERED AND REJECTED ON A MEASUREMENT, because two
 # sites legitimately QUOTE a stale coordinate in order to say it was stale --
-# "`output.sh:227` had become a masking comment" is a record of drift, not a
-# pointer. `check-claims.sh` has a precedent for treating code spans as
+# "the citation into `scripts/output.sh` had become a masking comment" is a
+# record of drift, not a pointer. `check-claims.sh` has a precedent for treating code spans as
 # quotation, so skipping backticked citations looked principled. Measured over
 # the tree before adopting it: backticked citations resolve to CODE 5 times and
 # to a COMMENT 7 times; plain ones, 29 and 14. Backticks therefore do NOT
@@ -780,34 +781,49 @@ def case_refs(paths, count=False, declaring=None):
 # THE RULE: a `file:line` in a comment must resolve to a line of CODE. Pointing
 # at a comment or a blank line is the signature of drift -- the cited construct
 # moved and the surrounding prose did not. Bare basenames resolve through the
-# tracked-file map (`up.sh:177` -> `scripts/up.sh:177`) because that is how this
-# repo writes them; an ambiguous basename is reported rather than guessed.
-LINE_CITE = re.compile(r"\b([\w./-]+\.(?:sh|py|tf|hcl|rego)):(\d+)\b")
-# PRE-EXISTING DRIFT, RATCHETED RATHER THAN SILENTLY FIXED. These 16 belong to
-# items other than O-07 (M-05, M-09, O-04, O-05, O-06 and three root scripts).
-# Rewriting six other items' records from inside O-07 would be scope creep, and
-# editing a test file I am not reviewing is how a green suite stops meaning
-# anything. They are listed so the checker can go in FAILING for everything
-# else: new drift is blocked from today, and the backlog carries the rest as
-# R-49. An entry is keyed by (citing file, target file, target line) -- never by
-# the citing line number, which is itself a drifting coordinate.
-# Shrinking this list is the whole point; nothing may be added to it without a
-# reason written here.
-PREEXISTING_LINE_DRIFT = {
-    ("locals.tf", "lifecycle.tf", 93),
-    ("scripts/approve.sh", "scripts/up.sh", 177),
-    ("scripts/destroy.sh", "scripts/up.sh", 283),
-    ("scripts/refresh.sh", "scripts/up.sh", 283),
-    ("tests/test_m05_tasks.sh", "scripts/test.sh", 306),
-    ("tests/test_m05_tasks.sh", "scripts/test.sh", 311),
-    ("tests/test_m05_tasks.sh", "scripts/test.sh", 355),
-    ("tests/test_m09_tasks.sh", "scripts/up.sh", 283),
-    ("tests/test_o04_approve.sh", "scripts/up.sh", 496),
-    ("tests/test_o04_approve.sh", "scripts/up.sh", 177),
-    ("tests/test_o05_prompts.sh", "scripts/up.sh", 30),
-    ("tests/test_o06_routing.sh", "tests/test_m07_up.sh", 1126),
-    ("tests/test_o06_routing.sh", "tests/test_m05_tasks.sh", 1338),
-}
+# tracked-file map (`up.sh:N` -> `scripts/up.sh:N`) because that is how this
+# repo writes them; an ambiguous basename is reported rather than guessed. The
+# example is spelled with an `N` on purpose: written with a real number it is
+# itself a citation, and this file carried two such examples pointing at lines
+# that had long since moved -- unseen for an entire epic because the scan read
+# a hand-written glob list that `tests/*.py` was never in. `CITE_EXTS` is the
+# one place the governed extensions are written; `cite_sources()` derives the
+# scanned set from it and from git, so the two cannot drift apart.
+#
+# ONE TUPLE SERVES BOTH AXES -- which files are SCANNED for citations and which
+# files a citation may point AT -- because the first version of this fix
+# widened only the source axis and left the target axis a separate hand-written
+# list. Round-1 review found the hole immediately: thirteen citations into
+# `Taskfile.yml`, `inputs/*.yaml` and `inputs/schema.cue` were resolved by
+# nothing, one of them landing on a blank line. Two lists is the shape of the
+# defect; one tuple cannot half-close.
+#
+# `.md` IS DELIBERATELY ABSENT, with a reason. The markdown citations in this
+# tree point overwhelmingly at `PRD.md` and `Tracker.md`, which live OUTSIDE
+# this folder, are READ-ONLY by this track's rules, and are not tracked by this
+# repo at all -- so every such citation would be reported as unresolvable and
+# could not legally be repaired here. Drift inside TRACKED markdown is real and
+# is R-50's row, not this one.
+CITE_EXTS = ("sh", "py", "tf", "hcl", "rego", "yml", "yaml", "cue")
+LINE_CITE = re.compile(r"\b([\w./-]+\.(?:%s)):(\d+)\b" % "|".join(CITE_EXTS))
+# THE RATCHET, NOW CLOSED (R-49). O-07 round 30 shipped this resolver with
+# thirteen pre-existing citations suppressed here, so that NEW drift was
+# blocked from that day while six other items' records were left to their own
+# rows rather than rewritten from inside O-07. R-49 is the row that was
+# promised, and all thirteen are repaired: each one now names the construct its
+# sentence is about instead of a line number, because a line number moves
+# whenever anyone edits above it and three of these had already moved twice.
+# Five of the thirteen resolved to CODE by then and were WRONG anyway -- one
+# quoted a figure the target had retired -- which is the class this checker
+# says in as many words that it cannot see, and the reason the repair was
+# "name the construct" rather than "re-number".
+#
+# IT STAYS EMPTY. An entry is keyed by (citing file, target file, target line)
+# -- never by the citing line number, which is itself a drifting coordinate --
+# and `tests/test_r49_line_drift.sh` asserts both that this set is empty and
+# that the branch reading it still suppresses what it is given, so emptying it
+# cannot be mistaken for a branch that never worked.
+PREEXISTING_LINE_DRIFT = set()
 
 
 # ---------------------------------------------------------------------------
@@ -1884,6 +1900,30 @@ def sources():
     )
 
 
+def cite_sources():
+    """Every TRACKED file whose comments the `file:line` rule governs (R-49).
+
+    DERIVED, not globbed. The line-cite scan used to read `sources()` plus the
+    shell suites -- five hand-written globs that between them omitted
+    `tests/*.py` and `policy/*.rego`, so the checker did not read its own
+    language and three drifted citations sat inside THIS FILE, through an
+    entire epic of commits it was gating. Asking git which files exist and
+    `CITE_EXTS` which ones the rule covers removes the place where a new
+    directory can be silently out of scope.
+
+    Outside a work tree there is nothing to ask, so it falls back to a
+    recursive glob rather than silently scanning nothing.
+    """
+    exts = tuple("." + e for e in CITE_EXTS)
+    try:
+        out = subprocess.run(["git", "ls-files"], capture_output=True,
+                             text=True, check=True).stdout
+        return sorted(p for p in out.split("\n") if p.endswith(exts))
+    except (OSError, subprocess.CalledProcessError):
+        return sorted(p for p in glob.glob("**/*", recursive=True)
+                      if p.endswith(exts) and os.path.isfile(p))
+
+
 def main():
     if "--selftest" in sys.argv:
         return selftest()
@@ -1955,11 +1995,17 @@ def main():
     # it. The audit is what makes adding a name to that set a loud act rather
     # than a silent grant of permission.
     dangling.extend(declaring_hygiene(shell))
-    # R-49: `file:line` citations resolved against the tree, over the SAME
-    # source set the name checker reads plus the shell suites -- drift has
-    # appeared in both. See the LINE_CITE block for why a name checker
-    # cannot see this class.
-    dangling.extend(line_cites(sorted(set(list(files) + list(shell)))))
+    # R-49: `file:line` citations resolved against the tree. The path set is
+    # `cite_sources()` -- every tracked file with a governed extension -- and
+    # NOT the name checker's sources plus the shell suites, which is what it
+    # was until the omission of `tests/*.py` was measured. See the LINE_CITE
+    # block for why a name checker cannot see this class.
+    cite_paths = cite_sources()
+    if not cite_paths:
+        print("check_refs: FAIL — no file:line-citable sources found, so the "
+              "drift check\nscanned NOTHING and its success would be vacuous.")
+        return 1
+    dangling.extend(line_cites(cite_paths))
     # R-35: pipelines whose consumer can exit before draining stdin. Kept in
     # its OWN list rather than folded into `dangling`, because the dangling
     # summary says a reference "cites something that does not exist" -- true of

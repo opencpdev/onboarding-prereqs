@@ -102,10 +102,16 @@
 # not. An earlier version of this note called their identity "unrecoverable"
 # because the pre-fix per-line log was lost with /tmp; review pointed out the
 # inference is available anyway, and it is: the two lines that flipped
-# SURVIVED->CAUGHT with nothing between the runs that could pin them were
-# `scripts/test.sh:183` and `:257` (cited as :168/:242 before this commit
-# shifted them), and BOTH read SURVIVED in the post-fix sweep — consistent with
-# them being the pair. The BLOCK figure was unaffected either way: both sweeps
+# SURVIVED->CAUGHT with nothing between the runs that could pin them BOTH read
+# SURVIVED in the post-fix sweep — consistent with them being the pair. They
+# are the `empty suite, so this is checked here rather than trusted to it` and
+# `the runner recovers it from a sentinel line appended to the run's` lines of
+# scripts/test.sh. R-49 first replaced the two line numbers that named them
+# with a GUESS at one message and a declaration that the other was lost; round
+# 1 of its review recovered both with two `git show`s and rejected the guess.
+# Which is the lesson twice over: a coordinate stops naming its line, and the
+# repair is to go and read what the line said, not to reconstruct it from
+# memory. Re-derive with `python3 tests/msg_sweep.py`. The BLOCK figure was unaffected either way: both sweeps
 # yield the IDENTICAL 9-block list, and both lines sit inside blocks that
 # another of their lines still pins.
 #
@@ -120,23 +126,26 @@
 # THE 9 WHOLLY-UNPINNED BLOCKS, enumerated from the sweep output so a future
 # round re-deriving the list (R-30 requires that) knows which survivors are
 # known and accepted:
-# Cited by MESSAGE TEXT first and line number second, because these numbers
-# have already gone stale twice inside their own commits — most recently when a
-# 15-line comment correction in scripts/test.sh shifted every one of them.
-# Re-derive with `python3 tests/msg_sweep.py`, whose output names them.
-#   - `cannot resolve the project directory` in BOTH scripts
-#     (test.sh:85, test_integration.sh:37) — the `exit 2` paths.
-#     Near-unreachable (they need `cd ..` to fail from an existing script
-#     directory) and explicitly NOT CLAIMED as covered, following the precedent
-#     scripts/validate.sh sets for its own exit 2.
-#   - progress banners and the two final success lines:
-#       `[native] <iac> test (N test file(s))`      test.sh:187
-#       `[shell] EXCLUDED <suite>`                  test.sh:306
-#       `[shell] <suite>`                           test.sh:311
-#       `all suites passed.`                        test.sh:355
-#       `using go (<path>)`                         test_integration.sh:113
-#       `cd <dir> && go test ...`                   test_integration.sh:120
-#       `PASSED — the Terratest layer is green.`    test_integration.sh:129
+# Cited by MESSAGE TEXT ALONE. These once carried a line number each as well,
+# and the numbers went stale twice inside their own commits — the second time
+# when a 15-line comment correction in scripts/test.sh shifted every one of
+# them at once, after which three of them pointed at comments and the rest at
+# whatever had slid into place. R-49 deleted them: the message text IS the
+# citation, it survives any edit above it, and `python3 tests/msg_sweep.py`
+# re-derives the coordinates on demand.
+#   - `cannot resolve the project directory` in BOTH scripts — the `exit 2`
+#     paths. Near-unreachable (they need `cd ..` to fail from an existing
+#     script directory) and explicitly NOT CLAIMED as covered, following the
+#     precedent scripts/validate.sh sets for its own exit 2.
+#   - progress banners and the two final success lines, in scripts/test.sh:
+#       `[native] <iac> test (N test file(s))`
+#       `[shell] EXCLUDED <suite>`
+#       `[shell] <suite>`
+#       `all suites passed.`
+#     and in scripts/test_integration.sh:
+#       `using go (<path>)`
+#       `cd <dir> && go test ...`
+#       `PASSED — the Terratest layer is green.`
 #     None changes a verdict, carries a diagnostic, or can make a failure look
 #     like a pass. The EXCLUDED banner duplicates information the summary row
 #     DOES pin, and the `go test` argv is pinned via the recording stub.

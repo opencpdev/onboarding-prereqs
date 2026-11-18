@@ -11,11 +11,14 @@
 # of review rounds hardened, each closing one more route to an ungated apply.
 # No ROUTE count is given here: the records disagree — seven in
 # tracker-status.md's M-07 row, eight in commit db3f6b3 — while both give
-# twelve review rounds, and scripts/up.sh:283 records a scope decision made
-# "after nine review rounds", i.e. at round 9 of the 12. Four successive
-# attempts to state a number here were each wrong in a different way, one of
-# them RAISING the claim while appearing to drop it. The enumeration lives in
-# that M-07 row.
+# twelve review rounds. This sentence also cited `up.sh` by line number for a
+# scope decision made "after nine review rounds"; M-10 retired that figure from
+# the note being quoted and the line number drifted onto an unrelated
+# error-message line, so R-49 removed the citation rather than re-pointing it.
+# Five successive attempts to state a number here were each wrong in a
+# different way, one of them RAISING the claim while appearing to drop it, and
+# the last of them citing a quotation that no longer existed. The enumeration
+# lives in that M-07 row.
 # A second copy of that logic is the single most dangerous thing this item
 # could contain, so the tests below assert DELEGATION, not a re-implementation.
 #

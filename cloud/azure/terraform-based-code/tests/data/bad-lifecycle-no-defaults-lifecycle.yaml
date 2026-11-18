@@ -49,7 +49,8 @@ execution:
 # resolver is supposed to survive. I had recorded the opposite -- that the outer
 # `try`s were now caught -- which was true of the two LITERALS and false of the
 # two WRAPPERS. Two different mutants, one sentence, wrong.
-# `inputs/schema.cue:120-125` makes `defaults.lifecycle` REQUIRED, so this input
+# `inputs/schema.cue`'s `defaults:` block makes `defaults.lifecycle` REQUIRED,
+# so this input
 # is contract-invalid on purpose and the `bad-` prefix keeps it out of `cue vet`
 # -- the same convention bad-lifecycle-no-enabled.yaml already relies on.
 defaults:

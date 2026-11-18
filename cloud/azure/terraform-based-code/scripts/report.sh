@@ -1225,8 +1225,8 @@ if [ -n "$RETAINED" ]; then
   # so inputs/input.example.yaml (egress, dnsResolver) and
   # inputs/input.minimal.yaml (egress, bastion, access, dnsResolver) BOTH
   # render this section on an ordinary run, about resources that were never
-  # created. inputs/input.example.yaml:91 says so in terms: "IT DOES NOT
-  # RETAIN ... `count = 0` plans a DESTROY."
+  # created. The "IT DOES NOT RETAIN" note in inputs/input.example.yaml says so
+  # in terms: "`count = 0` plans a DESTROY."
   # The section now reports the CONFIG'S INTENT and splits deployed from
   # never-deployed instead of asserting a state it cannot observe.
   # CASE 22 in tests/test_o07_retained.sh pins the header against the old

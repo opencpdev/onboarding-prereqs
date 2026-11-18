@@ -56,7 +56,8 @@ execution:
 # "hardcoded literal". Measured consequence before this file existed: hardcoding
 # `_lifecycle_default_create = true` left the FULL native suite at 140 passed,
 # 0 failed. An operator writing the documented `defaults.lifecycle.create: false`
-# (truth table at inputs/input.example.yaml:42-43) would have been silently
+# (truth table in inputs/input.example.yaml's `# ---- Lifecycle defaults`
+# note) would have been silently
 # ignored.
 #
 # This is the R-30 per-axis distinctness rule -- the same rule this item's own

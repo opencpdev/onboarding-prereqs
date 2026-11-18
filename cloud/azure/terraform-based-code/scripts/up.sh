@@ -760,8 +760,8 @@ if [ -n "$PARTIAL_TARGETS" ]; then
   # EXISTS -- so `INPUT=inputs/prod.yaml task up -- --partial` reviewed prod
   # rows and would then have applied the EXAMPLE config against prod state.
   # plan.sh, destroy.sh, refresh.sh, up_level.sh and retain.sh all pass it;
-  # this was the one that did not. Taskfile.yml:331 records the same defect
-  # class for a sibling task.
+  # this was the one that did not. The `env:` note on `task destroy` in
+  # Taskfile.yml records the same defect class for a sibling task.
   # ---- 1. PLAN TO A FILE (R-46) --------------------------------------------
   PARTIAL_PLAN="${PLAN_OUT}.partial"
   rm -f "$PARTIAL_PLAN" 2>/dev/null

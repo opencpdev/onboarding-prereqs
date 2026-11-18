@@ -293,7 +293,8 @@ module "remote_dns" {
   # An earlier recipe here was `grep -c '^  enabled:'`, which was WRONG: it
   # prints one count per level block per file and says nothing about dnsResolver.)
   # ("incomplete value bool"). It becomes REACHABLE, and then untested, if
-  # DL-16's lifecycle-only authoring (inputs/schema.cue:18-20, the block that names DL-16) is ever
+  # DL-16's lifecycle-only authoring (named in inputs/schema.cue's header note
+  # on why `enabled` is required on every level) is ever
   # supported — see the note on tracker-status.md's M-12 row.
   count      = local.lifecycle_resolved["remote_dns"].create ? 1 : 0
   depends_on = [terraform_data.validation, terraform_data.naming]
