@@ -31,9 +31,10 @@
 # that breaks it, because writing it forces the question "what would make this
 # fail?" before the assertion ships.
 #
-# CASES: 1-18 — see the banners below. CASES 4, 6, 8, 11, 14b, 14d, 14f and 14g
-# carry SELF-PROOFS: each plants a defect and requires the check above it to
-# report. A checker that has never been shown to fire is not evidence.
+# CASES: 1-18 — see the banners below. CASES 4, 6, 8, 11, 14b, 14d, 14f, 14g,
+# 14j, 14k and 14l carry SELF-PROOFS: each plants a defect and requires the
+# check above it to report. A checker that has never been shown to fire is not
+# evidence.
 # WHERE they plant differs and the distinction matters: 4, 6, 8, 11 and 14d
 # plant into a COPY OF THE GUIDE, so they also prove the check survives the
 # real document; 14b, 14f and 14g plant into SMALL FIXTURES, which round 6
@@ -571,9 +572,15 @@ grep -qiE 'silently ignores .*-target|ignores `-target`' <<<"$APPROVE_SECTION" \
 #   5c. A GENUINELY MID-SENTENCE WHOLLY-BOLD LINE splits the sentence and
 #      the defect is lost: "`task decommission` is / **not implemented** /
 #      in this release." -> silent. That is the COST of the bold-heading
-#      rule round 7 had to add, undocumented until round 8 (F5). MEASURED:
-#      0 of the guide's 13 wholly-bold lines are preceded by a non-blank
-#      line, so there is no live instance; recorded, not fixed.
+#      rule round 7 had to add, undocumented until round 8 (F5). NOW GATED
+#      BY CASE 14k: no wholly-bold line in the guide is preceded by a
+#      non-blank line, checked on every run with a planted counter-example
+#      beside it. THE COUNT THAT USED TO STAND HERE IS DELETED, and why
+#      matters more than the figure: it read "0 of the guide's 13
+#      wholly-bold lines", and when R-48 re-derived it the guide had 18.
+#      The 0 was the claim; the 13 was decoration that went stale and could
+#      never have been noticed, which is the whole argument for gating a
+#      number or dropping it.
 #   5d. FIXED at round 10, and the record of a TRADE THAT WAS NEVER REAL.
 #      Round 9's determiner rule allowed any two words before the comma, so
 #      a clause-referring `which` fired; that was recorded here as an
@@ -594,18 +601,21 @@ grep -qiE 'silently ignores .*-target|ignores `-target`' <<<"$APPROVE_SECTION" \
 #      NOT joined to it, because a quote boundary flushes. CommonMark says
 #      it continues the paragraph; the detector treats it as a new one. The
 #      opposite choice would re-create the adjacent-bullet merge in another
-#      costume, so this is a deliberate trade. 0 live instances (derived).
+#      costume, so this is a deliberate trade. No live instance, and that is
+#      now GATED BY CASE 14k rather than derived once by hand.
 #   5f. THE RECALL COST OF 5d's FIX, measured rather than implied
 #      (round-11 F3). The noun head must come from a CLOSED 20-word list, so
 #      a legitimate appositive with any other head is a SILENT MISS.
-#      MEASURED over 19 plausible heads: 6 caught, 13 MISSED --
-#      entrypoint, pipeline, workflow, routine, procedure, phase, hook,
-#      action, shortcut, report, verb, invocation, flow. All 13 WERE caught
-#      by round 9's looser rule, so this is a real trade, not a free
-#      improvement. It is cheap only because the guide contains 0 live
-#      instances of the shape (derived). Widening the LIST is the fix if one
-#      appears; widening the MODIFIER slot is not -- that re-opens the false
-#      positive, and CASE 14c now pins it.
+#      The split over 19 plausible heads -- which are caught and which are
+#      MISSED -- is PINNED BY CASE 14l, as a ratchet: all 13 WERE caught by
+#      round 9's looser rule, so this is a real trade, and widening the
+#      twenty (the stated fix if a legitimate appositive with another head
+#      appears) turns that case RED so the change is deliberate. It is cheap
+#      only because the guide contains no live instance of the shape, which
+#      CASE 14j now derives on every run by comparing the shipped detector
+#      against a deliberately WIDENED copy of itself. Widening the MODIFIER
+#      slot is not the fix -- that re-opens the false positive, and CASE 14c
+#      pins it.
 #   5g. THE PRECISION COST OF 5d's FIX, the mirror of 5f (round-12 F1). A
 #      verb phrase whose OBJECT is one of the twenty allowlisted nouns is
 #      exempted exactly like an appositive, so the disclaimer survives the
@@ -616,16 +626,22 @@ grep -qiE 'silently ignores .*-target|ignores `-target`' <<<"$APPROVE_SECTION" \
 #        The `task up` invokes script, which does not exist.
 #        The `task policy` evaluates rule, which does not exist.
 #        A `task up` emits steps, which are not implemented.
-#      0 live instances in the guide (derived). Closing this needs a real
+#      No live instance in the guide, derived on every run by CASE 14j.
+#      Closing this needs a real
 #      verb/noun distinction, which no form-based oracle in this file has;
 #      the honest position is that the list buys precision on the shapes it
 #      was measured against and nothing beyond them. Pinned in CASE 14i so a
 #      future narrowing turns RED rather than passing unnoticed.
-#   5h. A CHARACTER-CLASS WIDENING OF THE MODIFIER SLOT IS UNPINNED
-#      (round-12 F5): replacing `([[:space:]]+[A-Za-z]+)?` with
-#      `([[:space:]]+[^[:space:]]+)?` leaves the suite at 151/151 while
-#      changing behaviour on three shapes (`post-apply step`, a backticked
-#      `delete` step, a backticked `tfplan` target all go SILENT -> FIRES).
+#   5h. A CHARACTER-CLASS WIDENING OF THE MODIFIER SLOT WAS UNPINNED
+#      (round-12 F5) AND IS NOW PINNED BY CASE 14l: replacing
+#      `([[:space:]]+[A-Za-z]+)?` with `([[:space:]]+[^[:space:]]+)?`
+#      changes behaviour on three shapes (`post-apply step`, a backticked
+#      `delete` step, a backticked `tfplan` target all go SILENT -> FIRES),
+#      and both directions are asserted, since "silent today" alone would
+#      also pass against a detector that is silent on everything. The
+#      round-12 note that this "leaves the suite at 151/151" is left as the
+#      dated measurement it was; the suite is much larger now, which is
+#      exactly why a pass COUNT is not the evidence -- the behaviour is.
 #      Mostly a RECALL gain, which is why it is parked rather than fixed --
 #      but the round-11 claim that "no other widening slips through
 #      unpinned" was about the WORD-COUNT axis only, and is false as a
@@ -648,6 +664,9 @@ case_ 14 "no shipped task is described as unbuilt"
 # `is ([a-z]+ )?missing` and `will (be )?add` close two one-adverb gaps
 # measured at round 5: "is STILL missing" and "we WILL ADD ... in a later
 # epic" both slipped through the earlier literals.
+# >>> DETECTOR BEGIN -- everything between these markers is extracted verbatim
+# by CASE 14j, which builds a deliberately WIDENED copy of it. Keep the
+# markers around the globals AND the function: the function reads them.
 DISCLAIM_RE='does not exist|do(es)? not yet exist|there is no|not yet implemented|not implemented|not ((been|yet) )?built|will (be )?add|coming in a later|still owes|is unavailable|not (yet )?available|not (yet )?supported|is ([a-z]+ )?missing'
 # A SECOND, TIGHT RULE for existential negations where the task is the OBJECT
 # rather than the subject: "There is no `task x` yet." Word order cannot see
@@ -862,6 +881,7 @@ _disclaimed_tasks() {  # <file> -> SHIPPED task names that are the SUBJECT of a 
     done
   done
 }
+# <<< DETECTOR END
 _bad_disclaim="$(_disclaimed_tasks "$GUIDE")"
 [ -z "$_bad_disclaim" ] \
   && ok 'no sentence disclaims a task the Taskfile defines' \
@@ -1183,6 +1203,146 @@ check 'a one-word ADVERB with NO determiner no longer exempts' \
 printf '%s\n' 'The `task up` task hangs, which is not supported.' > "$_plant2"
 check 'a clause-referring `which` after a VERB phrase does not exempt' \
   "$(_disclaimed_tasks "$_plant2")" ""
+
+# =============================================================================
+# CASE 14j — THE RESIDUALS ARE HARMLESS ONLY WHILE THE GUIDE CONTAINS NONE OF
+# THEM, AND THAT IS NOW DERIVED RATHER THAN ASSERTED (R-48).
+# =============================================================================
+# Residuals 5c, 5e, 5f, 5g and 5h are all shapes this detector CANNOT SEE, each
+# parked on the same sentence: "0 live instances in the guide (derived)". A
+# derivation that happened once, by hand, in a terminal nobody kept is exactly
+# the evidence this repo keeps finding stale -- and it cannot be checked by the
+# detector itself, because the whole point is that these shapes slip past it.
+#
+# THE MECHANISM: build a deliberately WIDENED copy of the detector -- any word
+# as the appositive head instead of the closed twenty, any non-space token in
+# the modifier slot instead of `[A-Za-z]+` -- and run both over the guide. The
+# widened one catches a superset by construction. If it finds nothing the
+# shipped one does not, the parked residuals have no live instance, today, by
+# measurement. The day someone writes one, this goes RED and the residual stops
+# being free.
+case_ 14j "the parked residuals have no live instance in the guide"
+_DET="$WORK/det.sh"; _DET_WIDE="$WORK/det_wide.sh"
+awk '/^# >>> DETECTOR BEGIN/{f=1;next} /^# <<< DETECTOR END/{f=0} f' "$0" > "$_DET"
+[ -s "$_DET" ] \
+  && ok 'the detector can be extracted between its markers' \
+  || bad 'the detector can be extracted between its markers' 'the markers are gone or renamed'
+# 5f widened: the CLOSED 20-word head list becomes any word.
+# 5h widened: the modifier slot takes any non-space token.
+sed -E -e 's/\(target\|task\|step\|command\|wrapper\|script\|gate\|section\|subcommand\|alias\|helper\|recipe\|rule\|job\|stage\|targets\|tasks\|steps\|commands\|scripts\)/([A-Za-z]+)/g' \
+       -e 's/\(\[\[:space:\]\]\+\[A-Za-z\]\+\)\?/([[:space:]]+[^[:space:]]+)?/g' \
+       "$_DET" > "$_DET_WIDE"
+cmp -s "$_DET" "$_DET_WIDE" \
+  && bad 'the widening actually changes the detector' 'the sed matched nothing -- the regexes were respelled' \
+  || ok 'the widening actually changes the detector'
+
+_run_det() {  # _run_det <detector-file> <target-file>
+  ( set +u; . "$1" >/dev/null 2>&1; _disclaimed_tasks "$2" )
+}
+_SHIPPED_FINDS="$(_run_det "$_DET" "$GUIDE" | sort -u)"
+_WIDE_FINDS="$(_run_det "$_DET_WIDE" "$GUIDE" | sort -u)"
+_EXTRA="$(comm -13 <(printf '%s\n' "$_SHIPPED_FINDS") <(printf '%s\n' "$_WIDE_FINDS") | tr -d ' ')"
+[ -z "$_EXTRA" ] \
+  && ok 'a WIDENED detector finds nothing in the guide that the shipped one misses' \
+  || bad 'a WIDENED detector finds nothing in the guide that the shipped one misses' \
+        "live residual instance(s): $_EXTRA"
+
+# AND THE COMPARISON CAN GO RED, which is the half that makes it evidence. A
+# 5f-shaped sentence -- a legitimate appositive whose head is OUTSIDE the
+# twenty -- is planted in a COPY of the guide. The widened detector must see
+# it and the shipped one must not; if BOTH see it the plant is not testing 5f,
+# and if NEITHER does the comparison is vacuous.
+_PLANTED="$WORK/guide_planted.md"
+cp "$GUIDE" "$_PLANTED"
+printf '\nThe `task decommission` Taskfile workflow, which is not implemented, ships later.\n' >> "$_PLANTED"
+_P_SHIPPED="$(_run_det "$_DET" "$_PLANTED" | sort -u)"
+_P_WIDE="$(_run_det "$_DET_WIDE" "$_PLANTED" | sort -u)"
+case "$_P_SHIPPED" in
+  *decommission*) bad 'the planted 5f shape is INVISIBLE to the shipped detector' 'it was caught, so this plant does not test 5f' ;;
+  *) ok 'the planted 5f shape is INVISIBLE to the shipped detector' ;;
+esac
+case "$_P_WIDE" in
+  *decommission*) ok 'and the WIDENED detector sees it -- so the comparison can go red' ;;
+  *) bad 'and the WIDENED detector sees it -- so the comparison can go red' 'the widening does not reach this shape' ;;
+esac
+
+# =============================================================================
+# CASE 14l — THE RECALL AND PRECISION LEDGER, GATED INSTEAD OF WRITTEN DOWN.
+# =============================================================================
+# Residual 5f carried "19 heads probed, 6 caught, 13 MISSED" and 5h carried
+# "three shapes go SILENT -> FIRES", both as prose. R-48 re-derived them and
+# both held -- but a figure nothing asserts goes stale the moment someone
+# widens the list, and the row beside them had ALREADY drifted (5c's count of
+# the guide's wholly-bold lines). So they are pinned here and deleted there.
+#
+# THIS IS A RATCHET, NOT A FREEZE. Widening the twenty is the stated fix if a
+# legitimate appositive with another head ever appears; doing so turns this
+# RED, which is the point -- the change becomes deliberate and the ledger gets
+# updated with it, instead of a comment quietly ceasing to be true.
+case_ 14l "the closed head list's measured recall and precision costs"
+_HEADS_IN='target task command subcommand step stage'
+_HEADS_OUT='entrypoint pipeline workflow routine procedure phase hook action shortcut report verb invocation flow'
+_caught=''; _missed=''
+for _h in $_HEADS_IN $_HEADS_OUT; do
+  printf '%s\n' "The \`task decommission\` Taskfile $_h, which is not implemented, ships later." > "$WORK/head_probe.md"
+  if [ -n "$(_run_det "$_DET" "$WORK/head_probe.md")" ]; then _caught="$_caught $_h"; else _missed="$_missed $_h"; fi
+done
+check '5f: exactly the allowlisted heads are CAUGHT' "$(echo $_caught)" "$(echo $_HEADS_IN)"
+check '5f: and exactly the probed others are MISSED' "$(echo $_missed)" "$(echo $_HEADS_OUT)"
+
+# 5h: the three shapes the character-class widening flips. Pinned in BOTH
+# directions, because "silent today" alone would also pass against a detector
+# that is silent on everything.
+_5h_silent=0; _5h_fires=0
+while IFS= read -r _s; do
+  [ -n "$_s" ] || continue
+  printf '%s\n' "$_s" > "$WORK/mod_probe.md"
+  [ -z "$(_run_det "$_DET" "$WORK/mod_probe.md")" ] && _5h_silent=$((_5h_silent + 1))
+  [ -n "$(_run_det "$_DET_WIDE" "$WORK/mod_probe.md")" ] && _5h_fires=$((_5h_fires + 1))
+done <<'MODSHAPES'
+The `task decommission` post-apply step, which is not implemented, ships later.
+The `task decommission` `delete` step, which is not implemented, ships later.
+The `task plan` `tfplan` target, which is not implemented, ships later.
+MODSHAPES
+check '5h: all three modifier shapes are SILENT as shipped' "$_5h_silent" "3"
+check '5h: and all three FIRE once the modifier slot is widened' "$_5h_fires" "3"
+
+
+# =============================================================================
+# CASE 14k — THE TWO STRUCTURAL RESIDUALS, 5c AND 5e, GATED THE SAME WAY.
+# =============================================================================
+# Neither is visible to the detector at all: 5c is a sentence SPLIT by a
+# wholly-bold line, 5e an unquoted line continuing a quoted paragraph. Both
+# were parked on a hand-derived "0 live instances", and 5c carried a count of
+# the guide's wholly-bold lines that HAD ALREADY DRIFTED when R-48 re-derived
+# it. The count is gone -- it was never the claim -- and the claim is gated.
+case_ 14k "the structural residuals 5c and 5e have no live instance either"
+_mid_sentence_bold() {  # <file> -> wholly-bold lines preceded by a NON-BLANK line
+  awk 'prev != "" && /^\*\*.*\*\*$/ { print NR": "$0 } { prev = $0 }' "$1"
+}
+_lazy_continuation() {  # <file> -> unquoted lines continuing a quoted paragraph
+  awk '/^>/ { q = 1; next } /^[[:space:]]*$/ { q = 0; next } q == 1 { print NR": "$0 } { q = 0 }' "$1"
+}
+_MIDB="$(_mid_sentence_bold "$GUIDE")"
+[ -z "$_MIDB" ] \
+  && ok '5c: no wholly-bold line in the guide splits a sentence' \
+  || bad '5c: no wholly-bold line in the guide splits a sentence' "$_MIDB"
+_LAZY="$(_lazy_continuation "$GUIDE")"
+[ -z "$_LAZY" ] \
+  && ok '5e: no unquoted line continues a quoted paragraph' \
+  || bad '5e: no unquoted line continues a quoted paragraph' "$_LAZY"
+# NON-VACUITY, for both. A scan that cannot find what it is looking for passes
+# on every input, which is the shape of a guard that guards nothing.
+_PL="$WORK/struct_plant.md"
+printf 'A sentence that runs\n**wholly bold**\nacross three lines.\n' > "$_PL"
+[ -n "$(_mid_sentence_bold "$_PL")" ] \
+  && ok 'and the 5c scan finds a planted mid-sentence bold line' \
+  || bad 'and the 5c scan finds a planted mid-sentence bold line' 'the scan is vacuous'
+printf '> a quoted paragraph\nan unquoted continuation\n' > "$_PL"
+[ -n "$(_lazy_continuation "$_PL")" ] \
+  && ok 'and the 5e scan finds a planted lazy continuation' \
+  || bad 'and the 5e scan finds a planted lazy continuation' 'the scan is vacuous'
+
 
 # CASE 15 — THE DECOMMISSION PROCEDURE (round-2 F4). CLAUDE.md requires the
 # guide to cover "lifecycle (create / decommission / retain) AND the
