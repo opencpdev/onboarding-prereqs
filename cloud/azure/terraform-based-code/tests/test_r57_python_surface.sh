@@ -1,0 +1,685 @@
+#!/usr/bin/env bash
+# =============================================================================
+# tests/test_r57_python_surface.sh — `new_surface.py` must derive an R-30
+# mutation list for a PYTHON item, not only for a `.tf` or `scripts/*.sh` one
+# (R-57).
+#
+# THE DEFECT, MEASURED RATHER THAN SUPPOSED. R-45 taught this tool to read
+# shell, and the commit that did so was itself ~180 added lines of branch logic
+# in `tests/new_surface.py`. Run on its own diff the tool printed "no new
+# falsifiable surface" — so the item that exists to stop a mutation list being
+# assembled from memory had its OWN list assembled from memory. The Python
+# under `tests/` is not scaffolding: `check_refs.py` gates every commit,
+# `new_surface.py` produces the R-30 list itself, and `mutation_sweep.py`,
+# `msg_sweep.py` and `enumerate_egress_spellings.py` each decide what counts as
+# covered. A blind spot there is a blind spot in every item's evidence.
+#
+# WHAT THIS PINS, and the second is the one that matters:
+#
+#   1. a `tests/*.py` diff produces a list at all — checked on the commit the
+#      row's Acceptance names, not on a synthetic stand-in;
+#   2. that list SPLITS A COMPOUND CONDITION INTO ITS CLAUSES, so `a or b` is
+#      two independently mutable items, and it carries the other two shapes
+#      the Acceptance names: a non-zero `return`/`sys.exit`, and an `except`
+#      handler — a handler nothing reaches is a fail-open with a comment on it;
+#   3. the list stays SMALL enough to work through. Python's noise is not
+#      shell's: a DOCSTRING is executable-looking prose, and this repo's
+#      docstrings discuss the very guards below. The scan is therefore an AST
+#      walk rather than a regex sweep, which makes a string constant incapable
+#      of being a decision point by construction rather than by exclusion.
+#
+# WHY CASE 4 EXISTS. It neuters the WALK in a copy and requires the earlier
+# cases to go RED, so a green run means the walk did the work. It first emptied
+# `PYTHON_SURFACE` instead, which review showed earns nothing: that table feeds
+# only the advice dictionary, so emptying it raises `KeyError` and the three
+# assertions were then satisfied by a TRACEBACK rather than by an empty list --
+# a mutation that cannot tell a correct walk from a broken one. The banner also
+# claimed every assertion here would pass against a tool that emits one item
+# per line; review built that strawman and measured EIGHT failures. Both
+# sentences were wrong in the same direction, which is the direction prose
+# always goes. The mutant now returns no items and the output is required to
+# carry no traceback.
+#
+# CASES: 1-7 — see the banners below; check_refs.py asserts the banners equal
+# this declared set, and tests/check_refs.py's DECLARING_SUITES must name this
+# file or the declaration is refused rather than honoured.
+# =============================================================================
+set -uo pipefail
+
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+pass=0
+fail=0
+check() {
+  local desc="$1" result="$2"
+  if [ "$result" -eq 0 ]; then echo "PASS: $desc"; pass=$((pass + 1))
+  else echo "FAIL: $desc"; fail=$((fail + 1)); fi
+}
+die() { echo "FATAL: $*" >&2; exit 99; }
+
+NS="$SELF_DIR/tests/new_surface.py"
+[ -r "$NS" ] || die "new_surface.py is missing: $NS"
+command -v python3 >/dev/null 2>&1 || die "python3 is not on PATH"
+command -v git >/dev/null 2>&1 || die "git is not on PATH"
+
+# R-45's own commit — the measured instance named in R-57's Acceptance, which
+# requires that running the tool on it lists that table's branch logic. It is
+# committed history, so a missing object is a broken checkout, not a reason to
+# skip: a suite that quietly passes when its subject is absent is the fail-open
+# this repo keeps closing.
+R45="cfceabd"
+git -C "$SELF_DIR" cat-file -e "$R45^{commit}" 2>/dev/null \
+  || die "commit $R45 (R-45, which added SHELL_SURFACE) is not in this checkout"
+
+# Run the tool under test, optionally a mutated copy, against a repo.
+#   ns_run <tool.py> <repo-dir> <rev...>
+ns_run() {
+  local tool="$1" repo="$2"; shift 2
+  ( cd "$repo" && python3 "$tool" "$@" 2>&1 )
+}
+
+R45_OUT="$WORK/r45.out"
+ns_run "$NS" "$SELF_DIR" "$R45~1" "$R45" > "$R45_OUT"
+
+# -----------------------------------------------------------------------------
+# A sandbox repo, so the synthetic cases exercise the real `git diff` path the
+# tool uses rather than a hand-fed string. Identity is set per-invocation and
+# locally: this must never adopt the operator's git identity.
+# -----------------------------------------------------------------------------
+SANDBOX="$WORK/sandbox"
+mkdir -p "$SANDBOX/tests"
+git -C "$SANDBOX" init -q
+git -C "$SANDBOX" config user.email "r57@test.invalid"
+git -C "$SANDBOX" config user.name  "r57 suite"
+echo "base" > "$SANDBOX/README.md"
+git -C "$SANDBOX" add -A
+git -C "$SANDBOX" -c commit.gpgsign=false commit -qm base
+
+# One synthetic module carrying one instance of every shape this suite claims
+# the tool reads, and several it claims the tool IGNORES.
+cat > "$SANDBOX/tests/sample.py" <<'SAMPLE_EOF'
+#!/usr/bin/env python3
+"""A module docstring that discusses `if value is None or mode == "docstring"`,
+an `except RuntimeError:` handler and a `return 97`, none of which are decision
+points: they are prose, and this repo's docstrings routinely describe the very
+guards the tool is listing."""
+
+import sys
+
+# A comment carrying if R57_COMMENT_SENTINEL and sys.exit(96) and except KeyError
+R57_ASSIGNMENT_SENTINEL = "not a decision point"
+
+
+def classify(value, mode):
+    if value is None or mode == "strict":
+        return 3
+    if value > 0 and mode != "loose":
+        return 0
+    try:
+        parsed = int(value)
+    except ValueError:
+        return 4
+    except (TypeError, OverflowError):
+        parsed = 0
+    if parsed:
+        sys.exit(5)
+    if mode == "bare":
+        exit(6)
+    if mode == "silent":
+        # Spelled with NO status: it states nothing, so it is not an item.
+        sys.exit()
+    if mode == "indirect":
+        # A call whose func is neither a Name nor an Attribute.
+        (lambda status: status)(12)
+    if mode == "raised":
+        raise SystemExit(7)
+    # An ordinary call with a literal argument. If the name filter ever stops
+    # filtering, this becomes an "exit" and the category means nothing.
+    noise = round(7)
+    return noise * 0
+
+
+def helper(one, two):
+    return one + two
+
+
+def flag():
+    # `True` is an int to Python and a status to nobody. If the bool guard in
+    # `_py_nonzero` is ever dropped this becomes a "non-zero exit".
+    return True
+
+
+def spans(alpha, beta, gamma):
+    if (alpha > 1
+            and helper(beta,
+                       gamma) > 2):
+        return 13
+    return 0
+
+
+def main():
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+SAMPLE_EOF
+# HCL, which is NOT valid python. If the python walk ever claims a file the
+# other tables own, this file stops parsing and gets named as underivable --
+# so one `.tf` pins the routing that no assertion about python output can.
+# Fixture python, which is harness scaffolding in the way the suites are. The
+# scan excludes it BY DECISION and this file is what makes that decision
+# visible: review measured that narrowing the scope left the suite green.
+mkdir -p "$SANDBOX/tests/data"
+cat > "$SANDBOX/tests/data/driver_fixture.py" <<'DATA_EOF'
+import sys
+if R57_FIXTURE_SENTINEL:
+    sys.exit(21)
+DATA_EOF
+cat > "$SANDBOX/infra.tf" <<'TF_EOF'
+resource "azurerm_resource_group" "x" {
+  name = "y"
+}
+TF_EOF
+git -C "$SANDBOX" add -A
+git -C "$SANDBOX" -c commit.gpgsign=false commit -qm "add sample"
+
+SAMPLE_OUT="$WORK/sample.out"
+ns_run "$NS" "$SANDBOX" "HEAD~1" "HEAD" > "$SAMPLE_OUT"
+
+# =============================================================================
+# CASE 1 — a tests/*.py diff produces a list at all.
+# =============================================================================
+# The measured baseline: this exact invocation printed "no new falsifiable
+# surface" for the commit that added ~180 lines of branch logic to this very
+# tool. That is the Acceptance's own oracle.
+grep -q 'no new falsifiable surface' "$R45_OUT" \
+  && check "R-45's own python diff no longer reports an empty surface" 1 \
+  || check "R-45's own python diff no longer reports an empty surface" 0
+
+grep -q 'tests/new_surface.py' "$R45_OUT" \
+  && check "and the list names the python file the commit changed" 0 \
+  || check "and the list names the python file the commit changed" 1
+
+grep -qE '^new_surface: [0-9]+ item\(s\) added' "$R45_OUT" \
+  && check "and it is a counted list in the tool's existing format" 0 \
+  || check "and it is a counted list in the tool's existing format" 1
+
+# The Acceptance says "must list THAT TABLE'S BRANCH LOGIC", so name the
+# conditions R-45 actually added rather than settling for a non-empty list.
+grep -q 'in_case' "$R45_OUT" \
+  && check "and the shell table's own case-state guard reaches the list" 0 \
+  || check "and the shell table's own case-state guard reaches the list" 1
+
+grep -q '_NOT_A_PATTERN' "$R45_OUT" \
+  && check "and so does the arm filter's own membership clause" 0 \
+  || check "and so does the arm filter's own membership clause" 1
+
+# =============================================================================
+# CASE 2 — the three shapes the Acceptance names are each on the list.
+# =============================================================================
+grep -qE 'value is None' "$SAMPLE_OUT" \
+  && check "an if condition is an item" 0 \
+  || check "an if condition is an item" 1
+
+grep -qE 'except ValueError' "$SAMPLE_OUT" \
+  && check "and an except handler is an item" 0 \
+  || check "and an except handler is an item" 1
+
+grep -qE 'except \(TypeError, OverflowError\)' "$SAMPLE_OUT" \
+  && check "and a multi-exception handler is one item naming both" 0 \
+  || check "and a multi-exception handler is one item naming both" 1
+
+grep -qE 'return 3' "$SAMPLE_OUT" \
+  && check "and a non-zero return is an item" 0 \
+  || check "and a non-zero return is an item" 1
+
+grep -qE 'sys\.exit\(5\)' "$SAMPLE_OUT" \
+  && check "and a non-zero sys.exit is an item" 0 \
+  || check "and a non-zero sys.exit is an item" 1
+
+# The same act, spelled three ways. A category that catches one spelling
+# teaches the reader the others are covered, which is how a gap survives
+# review: the comment in the tool claims all three, so all three are pinned.
+grep -qE '(^|[^.])exit\(6\)' "$SAMPLE_OUT" \
+  && check "and so is a bare exit(), not only sys.exit()" 0 \
+  || check "and so is a bare exit(), not only sys.exit()" 1
+
+grep -qE 'SystemExit\(7\)' "$SAMPLE_OUT" \
+  && check "and so is a raised SystemExit" 0 \
+  || check "and so is a raised SystemExit" 1
+
+# =============================================================================
+# CASE 3 — a compound condition is split into independently mutable clauses.
+# =============================================================================
+# `value is None or mode == "strict"` is TWO guards. One item for the whole
+# condition is precisely the granularity at which R-45's SHOW_RC miss happened.
+_none_items=$(grep -c 'value is None' "$SAMPLE_OUT")
+_strict_items=$(grep -c "mode == 'strict'" "$SAMPLE_OUT")
+[ "$_none_items" -ge 1 ] && [ "$_strict_items" -ge 1 ] \
+  && check "a python 'or' condition yields one item per clause" 0 \
+  || { echo "   none-clause items=$_none_items  strict-clause items=$_strict_items"
+       check "a python 'or' condition yields one item per clause" 1; }
+
+# Counted, not phrased as an absence. Written first as `grep A | grep B` with
+# the PASS on the `||` branch, which passes whenever the left grep matches
+# nothing -- so it would have gone green against a tool that emitted no
+# clauses at all. Second instance of that shape in this suite; both are now
+# assertions that state what must be TRUE.
+python3 - "$SAMPLE_OUT" <<'SPLIT_EOF'
+import re, sys
+out = open(sys.argv[1]).read()
+names = re.findall(r"\[branch clause\s*\][^\n]*\n\s*(.+)", out)
+lone = [n.strip() for n in names if n.strip() == "value is None"]
+joined = [n.strip() for n in names if "value is None" in n and "strict" in n]
+if not lone:
+    print("   the clause was never emitted on its own")
+    sys.exit(1)
+if joined:
+    print("   emitted carrying its sibling: " + ", ".join(repr(j) for j in joined))
+    sys.exit(1)
+sys.exit(0)
+SPLIT_EOF
+check "and neither clause is emitted with its sibling attached" $?
+
+# And the same for `and`.
+_gt_items=$(grep -c 'value > 0' "$SAMPLE_OUT")
+_loose_items=$(grep -c "mode != 'loose'" "$SAMPLE_OUT")
+[ "$_gt_items" -ge 1 ] && [ "$_loose_items" -ge 1 ] \
+  && check "and a python 'and' condition yields one item per clause" 0 \
+  || { echo "   gt-clause items=$_gt_items  loose-clause items=$_loose_items"
+       check "and a python 'and' condition yields one item per clause" 1; }
+
+# =============================================================================
+# CASE 4 — all of the above is FALSIFIABLE: emptying the python table goes RED.
+# =============================================================================
+MUTANT="$WORK/mutant.py"
+python3 - "$NS" "$MUTANT" <<'MUT_EOF'
+import sys
+src = open(sys.argv[1]).read()
+frm = "    tree = ast.parse(src)\n"
+if src.count(frm) != 1:
+    sys.stderr.write("MUTANT: cannot locate the walk's entry point\n")
+    sys.exit(3)
+out = src.replace(frm, "    return []\n" + frm)
+if out == src:
+    sys.stderr.write("MUTANT: neutering the walk changed nothing\n")
+    sys.exit(3)
+open(sys.argv[2], "w").write(out)
+MUT_EOF
+_mutant_built=$?
+[ "$_mutant_built" -eq 0 ] \
+  && check "the python walk can be neutered in a copy" 0 \
+  || check "the python walk can be neutered in a copy" 1
+
+if [ "$_mutant_built" -eq 0 ]; then
+  MUT_R45="$WORK/mutant_r45.out"
+  MUT_SAMPLE="$WORK/mutant_sample.out"
+  ns_run "$MUTANT" "$SELF_DIR" "$R45~1" "$R45" > "$MUT_R45"
+  ns_run "$MUTANT" "$SANDBOX" "HEAD~1" "HEAD" > "$MUT_SAMPLE"
+
+  grep -q 'in_case' "$MUT_R45" \
+    && check "and with it neutered, R-45's own branch logic DISAPPEARS" 1 \
+    || check "and with it neutered, R-45's own branch logic DISAPPEARS" 0
+
+  # The mutation must produce an EMPTY LIST, not a crash. A traceback contains
+  # none of the strings the three assertions look for, so it would satisfy all
+  # of them while proving nothing about the walk.
+  grep -q 'Traceback' "$MUT_R45" "$MUT_SAMPLE" \
+    && { echo "   the mutant crashed instead of emitting nothing:"
+         grep -m1 -A2 'Traceback' "$MUT_SAMPLE" | sed 's/^/     /'
+         check "and it does so by emitting NOTHING, not by crashing" 1; } \
+    || check "and it does so by emitting NOTHING, not by crashing" 0
+
+  grep -q 'value is None' "$MUT_SAMPLE" \
+    && check "and so do the synthetic module's clauses" 1 \
+    || check "and so do the synthetic module's clauses" 0
+
+  grep -q 'except ValueError' "$MUT_SAMPLE" \
+    && check "and so does its except handler" 1 \
+    || check "and so does its except handler" 0
+else
+  check "and with it neutered, R-45's own branch logic DISAPPEARS" 1
+  check "and it does so by emitting NOTHING, not by crashing" 1
+  check "and so do the synthetic module's clauses" 1
+  check "and so does its except handler" 1
+fi
+
+# =============================================================================
+# CASE 5 — noise discipline: what is deliberately NOT a decision point.
+# =============================================================================
+# A list nobody can work through is a list nobody works through. Python's
+# hazard is the DOCSTRING: executable-looking prose that this repo's modules
+# use to discuss the exact guards being listed.
+grep -q 'none of which are decision' "$SAMPLE_OUT" \
+  && { echo "   a docstring was emitted as surface"
+       check "a docstring is never a decision point" 1; } \
+  || check "a docstring is never a decision point" 0
+
+grep -q 'R57_COMMENT_SENTINEL' "$SAMPLE_OUT" \
+  && { echo "   a comment line was emitted as surface"
+       check "and neither is a comment" 1; } \
+  || check "and neither is a comment" 0
+
+# POSITIVELY, not by absence: the `.tf` must still arrive via the table that
+# owns it. Written as an absence first -- `grep -q A | grep -q B` -- which
+# pipes an empty stream and passes whatever the file says. That is R-56's
+# vacuous assertion, reproduced inside R-57's own suite; it is recorded here
+# because the next one will be written by someone in the same hurry.
+grep -q 'infra.tf' "$SAMPLE_OUT" \
+  && check "and a .tf file still reaches the list via its OWN table" 0 \
+  || check "and a .tf file still reaches the list via its OWN table" 1
+
+grep -q 'COULD NOT DERIVE' "$SAMPLE_OUT" \
+  && { echo "   a file was reported underivable on a clean diff:"
+       sed -n '/COULD NOT DERIVE/,/^$/p' "$SAMPLE_OUT" | sed 's/^/     /'
+       check "and nothing on a clean diff is reported underivable" 1; } \
+  || check "and nothing on a clean diff is reported underivable" 0
+
+grep -q 'R57_FIXTURE_SENTINEL' "$SAMPLE_OUT" \
+  && { echo "   a tests/data fixture was scanned"
+       check "and tests/data/*.py is deliberately not scanned" 1; } \
+  || check "and tests/data/*.py is deliberately not scanned" 0
+
+grep -q 'R57_ASSIGNMENT_SENTINEL' "$SAMPLE_OUT" \
+  && { echo "   a module-level assignment was emitted as surface"
+       check "and neither is a plain assignment" 1; } \
+  || check "and neither is a plain assignment" 0
+
+# A ZERO return is not a non-zero exit, and `sys.exit(main())` forwards a
+# status rather than stating one. Listing either would make the category
+# meaningless — three of the sample's returns are `return 0`.
+python3 - "$SAMPLE_OUT" <<'ZERO_EOF'
+import re, sys
+out = open(sys.argv[1]).read()
+names = re.findall(r"\[non-zero exit\s*\][^\n]*\n\s*(.+)", out)
+bad = [n.strip() for n in names
+       if n.strip() in ("return 0", "sys.exit(main())", "round(7)", "noise = round(7)",
+                        "sys.exit()", "(lambda status: status)(12)", "return True")]
+if bad:
+    print("   emitted as non-zero exits: " + ", ".join(repr(b) for b in bad))
+    sys.exit(1)
+if not names:
+    print("   no non-zero exits at all -- the assertion would be vacuous")
+    sys.exit(1)
+sys.exit(0)
+ZERO_EOF
+check "a zero return and a forwarded status are not non-zero exits" $?
+
+# And the decision is RECORDED where the scan lives, not only here.
+grep -q 'AST' "$NS" \
+  && check "and the walk's basis is explained where it lives, not only here" 0 \
+  || check "and the walk's basis is explained where it lives, not only here" 1
+
+# =============================================================================
+# CASE 6 — every python item carries a locator that resolves.
+# =============================================================================
+python3 - "$SAMPLE_OUT" "$SANDBOX" <<'LOC_EOF'
+import re, sys
+out = open(sys.argv[1]).read()
+root = sys.argv[2]
+locs = re.findall(r"(tests/[A-Za-z0-9_./-]+\.py):(\d+)", out)
+if not locs:
+    print("   no path:line locator found in the python items")
+    sys.exit(1)
+bad = []
+for path, line in locs:
+    try:
+        src = open(f"{root}/{path}").read().split("\n")
+    except OSError as exc:
+        bad.append(f"{path}:{line} unreadable ({exc})")
+        continue
+    n = int(line)
+    if not (1 <= n <= len(src)):
+        bad.append(f"{path}:{line} is out of range (file has {len(src)} lines)")
+if bad:
+    print("   " + "\n   ".join(bad))
+    sys.exit(1)
+sys.exit(0)
+LOC_EOF
+check "every python item carries a path:line locator that resolves" $?
+
+# The locator must point at the line the item was READ FROM. Checked on one
+# item whose text is unique in the sample, so the assertion cannot pass by
+# landing on a coincidentally similar line.
+python3 - "$SAMPLE_OUT" "$SANDBOX" <<'EXACT_EOF'
+import re, sys
+out = open(sys.argv[1]).read()
+root = sys.argv[2]
+m = re.search(r"(tests/sample\.py):(\d+)\n\s*(except ValueError.*)", out)
+if not m:
+    print("   the except-handler item has no locator to check")
+    sys.exit(1)
+path, line = m.group(1), int(m.group(2))
+src = open(f"{root}/{path}").read().split("\n")
+target = src[line - 1]
+if "except ValueError" not in target:
+    print(f"   {path} line {line} is {target!r}, which does not carry the item")
+    sys.exit(1)
+sys.exit(0)
+EXACT_EOF
+check "and it points at the line the item was read from" $?
+
+# =============================================================================
+# CASE 7 — the contracts the tool already had are not broken by any of this.
+# =============================================================================
+ns_run "$NS" "$SANDBOX" "HEAD~1" "HEAD" >/dev/null 2>&1
+check "the tool still exits 0 on a diff it can read" $?
+
+grep -q 'THREE possible causes' "$SAMPLE_OUT" \
+  && check "and still prints the three-causes reminder" 0 \
+  || check "and still prints the three-causes reminder" 1
+
+# The shell path must not have been traded for the python one: R-45's measured
+# instance is O-04's commit, and its SHOW_RC clause must still arrive.
+O04="8acd31d"
+if git -C "$SELF_DIR" cat-file -e "$O04^{commit}" 2>/dev/null; then
+  O04_OUT="$WORK/o04.out"
+  ns_run "$NS" "$SELF_DIR" "$O04~1" "$O04" > "$O04_OUT"
+  grep -q 'SHOW_RC' "$O04_OUT" \
+    && check "and the shell path R-45 built still answers" 0 \
+    || check "and the shell path R-45 built still answers" 1
+else
+  die "commit $O04 (O-04, R-45's measured instance) is not in this checkout"
+fi
+
+# A MODIFIED module, not only an added one — the common case by far.
+python3 - "$SANDBOX/tests/sample.py" <<'EDIT_EOF'
+import sys
+p = sys.argv[1]
+src = open(p).read()
+frm = "def main():\n    return 0\n"
+assert src.count(frm) == 1, src.count(frm)
+to = ('def main():\n'
+      '    if R57_LATE_GUARD or not R57_ASSIGNMENT_SENTINEL:\n'
+      '        return 8\n'
+      '    return 0\n')
+src = src.replace(frm, to)
+# The SECOND line of a two-line clause, and nothing else of that condition.
+span = "                       gamma) > 2):\n"
+assert src.count(span) == 1, src.count(span)
+src = src.replace(span, "                       gamma + 1) > 2):\n")
+# A line INSIDE an existing handler's body, leaving its header untouched.
+body = "    except (TypeError, OverflowError):\n        parsed = 0\n"
+assert src.count(body) == 1, src.count(body)
+src = src.replace(body, "    except (TypeError, OverflowError):\n        parsed = 1\n")
+open(p, "w").write(src)
+EDIT_EOF
+git -C "$SANDBOX" add -A
+git -C "$SANDBOX" -c commit.gpgsign=false commit -qm "modify sample"
+MOD_OUT="$WORK/modified.out"
+ns_run "$NS" "$SANDBOX" "HEAD~1" "HEAD" > "$MOD_OUT"
+grep -q 'R57_LATE_GUARD' "$MOD_OUT" \
+  && check "and a MODIFIED module's new guard reaches the list" 0 \
+  || check "and a MODIFIED module's new guard reaches the list" 1
+
+# ONLY the lines the diff ADDED. The sample's own `value is None` guard is
+# untouched by the edit above, so a tool that walks the whole file rather than
+# the diff would list it here — and every assertion in CASES 1-3 would still
+# pass, because the sandbox's first commit added the whole file.
+grep -q 'value is None' "$MOD_OUT" \
+  && { echo "   an UNCHANGED guard was listed for a modified file"
+       check "and an unchanged guard in that module is NOT listed" 1; } \
+  || check "and an unchanged guard in that module is NOT listed" 0
+
+grep -q 'except ValueError' "$MOD_OUT" \
+  && { echo "   an UNCHANGED handler was listed for a modified file"
+       check "and neither is its unchanged except handler" 1; } \
+  || check "and neither is its unchanged except handler" 0
+
+# The same contract for the OTHER two categories. A clause-only assertion left
+# the return and call paths free to list the whole file, which the battery
+# measured rather than argued.
+grep -qE '^\s+return 3$' "$MOD_OUT" \
+  && { echo "   an UNCHANGED non-zero return was listed for a modified file"
+       check "and neither is its unchanged non-zero return" 1; } \
+  || check "and neither is its unchanged non-zero return" 0
+
+grep -q 'sys.exit(5)' "$MOD_OUT" \
+  && { echo "   an UNCHANGED sys.exit was listed for a modified file"
+       check "and neither is its unchanged sys.exit" 1; } \
+  || check "and neither is its unchanged sys.exit" 0
+
+# A clause SPANNING two lines, of which only the SECOND changed. Reached
+# through its later line as readily as its first, which is why the touch test
+# uses the node's RANGE -- review mutated that range to a single line and the
+# suite stayed green, so the rule was asserted by nothing.
+grep -q 'gamma + 1' "$MOD_OUT" \
+  && check "a multi-line clause is reached through its LATER line" 0 \
+  || { echo "   the edited continuation line produced no item:"
+       sed -n '1,4p' "$MOD_OUT" | sed 's/^/     /'
+       check "a multi-line clause is reached through its LATER line" 1; }
+
+grep -q 'alpha > 1' "$MOD_OUT" \
+  && { echo "   the UNCHANGED first clause of that condition was listed too"
+       check "and its unchanged sibling clause is still not listed" 1; } \
+  || check "and its unchanged sibling clause is still not listed" 0
+
+# An edit INSIDE a handler's body is not a new handler. The header line is the
+# unit on purpose, and swapping it for the range test left the suite green.
+grep -q 'except (TypeError, OverflowError)' "$MOD_OUT" \
+  && { echo "   a handler was re-listed because its BODY changed"
+       check "and editing a handler's body does not re-list the handler" 1; } \
+  || check "and editing a handler's body does not re-list the handler" 0
+
+# The WORKING-TREE form, which takes its source from disk rather than from a
+# rev. Every case above passes a rev pair, so this half of the read was
+# unexercised until the tool's own R-30 list said so.
+python3 - "$SANDBOX/tests/sample.py" <<'WT_EOF'
+import sys
+p = sys.argv[1]
+src = open(p).read()
+frm = "def classify(value, mode):\n"
+assert src.count(frm) == 1, src.count(frm)
+open(p, "w").write(src.replace(frm, frm + "    if R57_WORKTREE_GUARD:\n        return 11\n"))
+WT_EOF
+WT_OUT="$WORK/worktree.out"
+ns_run "$NS" "$SANDBOX" "HEAD" > "$WT_OUT"
+grep -q 'R57_WORKTREE_GUARD' "$WT_OUT" \
+  && check "an UNCOMMITTED edit is read from the working tree" 0 \
+  || check "an UNCOMMITTED edit is read from the working tree" 1
+git -C "$SANDBOX" checkout -q -- tests/sample.py
+
+# A python file the tool CANNOT parse must be reported, not silently skipped —
+# silence and "nothing to mutate" must never be the same output, which is the
+# whole of R-57.
+cat > "$SANDBOX/tests/broken.py" <<'BROKEN_EOF'
+def broken(:
+    return 9
+BROKEN_EOF
+git -C "$SANDBOX" add -A
+git -C "$SANDBOX" -c commit.gpgsign=false commit -qm "add unparseable"
+BROKEN_OUT="$WORK/broken.out"
+ns_run "$NS" "$SANDBOX" "HEAD~1" "HEAD" > "$BROKEN_OUT"
+_broken_rc=$?
+grep -q 'tests/broken.py' "$BROKEN_OUT" \
+  && check "a python file that does not parse is NAMED in the output" 0 \
+  || check "a python file that does not parse is NAMED in the output" 1
+
+[ "$_broken_rc" -ne 0 ] \
+  && check "and the tool fails closed rather than reporting an empty surface" 0 \
+  || check "and the tool fails closed rather than reporting an empty surface" 1
+
+# And a file whose BYTES cannot be decoded takes the same route. This is the
+# fixture that makes `_new_source`'s one remaining handler reachable: deriving
+# this item's own R-30 list showed the three it started with could not all be
+# reached, which is the finding, not an aside.
+printf '# a python file with an undecodable byte: \xff\nX = 1\n' \
+  > "$SANDBOX/tests/undecodable.py"
+git -C "$SANDBOX" add -A
+git -C "$SANDBOX" -c commit.gpgsign=false commit -qm "add undecodable"
+UNDEC_OUT="$WORK/undecodable.out"
+( cd "$SANDBOX" && python3 "$NS" "HEAD~1" 2>&1 ) > "$UNDEC_OUT"
+_undec_rc=$?
+grep -q 'tests/undecodable.py' "$UNDEC_OUT" \
+  && check "a file whose bytes will not decode is NAMED too" 0 \
+  || check "a file whose bytes will not decode is NAMED too" 1
+
+[ "$_undec_rc" -ne 0 ] \
+  && check "and it fails closed on the same path" 0 \
+  || check "and it fails closed on the same path" 1
+
+# A RANGE passed as a single argument. `git diff` accepts `A..B`, so the tool
+# used to take it for one revision, read the python from the WORKING TREE and
+# number it from the range -- a shorter list, built from the wrong file, with
+# nothing to tell it apart from a correct one.
+RANGE_OUT="$WORK/range.out"
+( cd "$SELF_DIR" && python3 "$NS" "$R45~1..$R45" 2>&1 ) > "$RANGE_OUT"
+_range_rc=$?
+[ "$_range_rc" -ne 0 ] \
+  && check "a range passed as ONE argument is refused, not guessed at" 0 \
+  || check "a range passed as ONE argument is refused, not guessed at" 1
+
+grep -q 'RANGE, not a revision' "$RANGE_OUT" \
+  && check "and it says so in words the caller can act on" 0 \
+  || check "and it says so in words the caller can act on" 1
+
+# A DELETED file, whose header is `+++ /dev/null`. That is not a header the
+# tool failed to read, and treating it as one would turn every deletion into a
+# false refusal -- the guard that distinguishes them was asserted by nothing
+# until the battery said so.
+git -C "$SANDBOX" rm -q tests/broken.py
+git -C "$SANDBOX" -c commit.gpgsign=false commit -qm "delete the unparseable file"
+DEL_OUT="$WORK/deleted.out"
+( cd "$SANDBOX" && python3 "$NS" "HEAD~1" "HEAD" 2>&1 ) > "$DEL_OUT"
+_del_rc=$?
+grep -q 'header this tool cannot parse' "$DEL_OUT" \
+  && { echo "   a deletion was reported as an unreadable header:"
+       sed -n '1,4p' "$DEL_OUT" | sed 's/^/     /'
+       check "a DELETED file is not mistaken for an unreadable header" 1; } \
+  || check "a DELETED file is not mistaken for an unreadable header" 0
+
+[ "$_del_rc" -eq 0 ] \
+  && check "and a diff that only deletes still exits 0" 0 \
+  || check "and a diff that only deletes still exits 0" 1
+
+# A path git QUOTES in the diff header. The header pattern cannot read it, and
+# before this the parser simply kept the previous file selected -- review
+# measured an item attributed to a file that line never belonged to.
+printf 'A = 1\nif A:\n    pass\n' > "$SANDBOX/tests/caf\303\251.py"
+git -C "$SANDBOX" add -A
+git -C "$SANDBOX" -c commit.gpgsign=false commit -qm "add quoted path"
+QUOTED_OUT="$WORK/quoted.out"
+( cd "$SANDBOX" && python3 "$NS" "HEAD~1" "HEAD" 2>&1 ) > "$QUOTED_OUT"
+_quoted_rc=$?
+grep -q 'header this tool cannot parse' "$QUOTED_OUT" \
+  && check "a quoted diff header is NAMED rather than silently mis-attributed" 0 \
+  || check "a quoted diff header is NAMED rather than silently mis-attributed" 1
+
+[ "$_quoted_rc" -ne 0 ] \
+  && check "and it fails closed like every other thing it cannot read" 0 \
+  || check "and it fails closed like every other thing it cannot read" 1
+
+# The .tf surface still works — this item must not have traded one language for
+# another.
+TF_OUT="$WORK/tf.out"
+ns_run "$NS" "$SELF_DIR" "HEAD~1" "HEAD" > "$TF_OUT" 2>&1
+grep -qE '^new_surface: ([0-9]+ item\(s\)|no new falsifiable surface)' "$TF_OUT" \
+  && check "and the .tf path still answers in its own format" 0 \
+  || check "and the .tf path still answers in its own format" 1
+
+echo
+echo "test_r57_python_surface: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]

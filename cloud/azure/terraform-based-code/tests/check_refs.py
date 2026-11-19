@@ -488,6 +488,7 @@ DECLARING_SUITES = frozenset({
     "tests/test_preflight.sh",
     "tests/test_r44_enumerator.sh",
     "tests/test_r45_shell_surface.sh",
+    "tests/test_r57_python_surface.sh",
     "tests/test_r49_line_drift.sh",
     "tests/test_validate.sh",
 })
