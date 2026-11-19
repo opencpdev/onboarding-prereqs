@@ -588,46 +588,181 @@ rm -rf "$_probe_dir"
   && check "and that scan detects a planted data source (it is not dead)" 0 \
   || check "and that scan detects a planted data source (it is not dead)" 1
 
-# NFR-5 and PRD §17 also require `sensitive` on secret vars/outputs. Today the
-# tree has NONE that need it — the architecture is secretless by DL-4 (user-
-# assigned identities), and the only key-named declaration is
-# `ssh_public_key`, which is public by definition. That makes this assertion
-# TRUE-BY-ABSENCE right now, which is exactly the kind of green that means
-# nothing later: it is written as a DERIVED scan so that the day someone adds
-# a secret-bearing declaration, it fails until they mark it.
-_unmarked=""
-while IFS= read -r _f; do
-  [ -n "$_f" ] || continue
-  while IFS= read -r _decl; do
-    [ -n "$_decl" ] || continue
-    _name="${_decl#*\"}"; _name="${_name%\"*}"
-    # `public_key`, NOT `public`. The broader form exempted any name merely
-    # CONTAINING "public", so review's `public_cert_password` — a name with
-    # both "password" and "public" in it — was silently exempted. Narrowed to
-    # the substring that actually denotes a public key.
-    #
-    # The pattern above deliberately does NOT include bare `private`: measured
-    # against this tree it would flag `private_fqdn`, `firewall_private_ip`
-    # and `inbound_private_ip`, which are network addresses. `key` already
-    # covers `private_key`. `config` and `cert` are in because `kube_config`,
-    # `kube_admin_config` and `client_certificate` are the canonical sensitive
-    # AKS outputs and matched none of the original terms — review proved it by
-    # adding an unmarked `kube_config` output and watching this suite stay
-    # green.
-    case "$_name" in *public_key*) continue ;; esac
-    # The block's body, up to the closing brace at column 0.
-    awk -v d="$_decl" '
-      index($0, d) == 1 { inb = 1 }
-      inb { print }
-      inb && /^}/ { exit }
-    ' "$_f" | grep -E '^[[:space:]]*sensitive[[:space:]]*=[[:space:]]*true' >/dev/null \
-      || _unmarked="$_unmarked $_f:$_name"
-  done <<< "$(grep -hoE '^(variable|output) "[^"]*(secret|password|passwd|token|credential|connection|key|config|cert|pem|pfx)[^"]*"' "$_f" 2>/dev/null)"
-done <<< "$(printf '%s\n' "$TRACKED" | grep -E '\.tf$')"
+# NFR-5 and PRD §17 also require `sensitive` on secret vars/outputs. The TREE
+# has none that need it — the architecture is secretless by DL-4 (user-assigned
+# identities), and its only key-named declaration is `ssh_public_key`, which is
+# public by definition.
+#
+# THAT ABSENCE MADE THIS ASSERTION EXAMINE NOTHING AT ALL (R-56). The candidate
+# loop ran zero times, so the check passed having entered no block, and it could
+# not be made to fail in EITHER direction — which is how R-35's falsifiability
+# sweep found it. The comment below already recorded ONE earlier emptying, after
+# a review planted an unmarked `kube_config` output and watched the suite stay
+# green; the pattern was widened and the assertion refilled, and then it emptied
+# again the moment the tree changed. A derived scan does not guard itself: an
+# empty derivation reads exactly like a clean tree, which is this repo's oldest
+# failure shape.
+#
+# So the scan becomes a FUNCTION, and the list it walks is the tracked `.tf`
+# files PLUS one planted declaration per secret shape, each marked
+# `sensitive = true`. The assertion still says "nothing unmarked", and over a
+# real tree it still passes — but it now ENTERS blocks. Strip `sensitive = true`
+# from any plant and it fails; that is the falsification the row asked for.
+#
+# AND THE ANTI-EMPTYING GUARD IS NOT THE BLOCK COUNT ALONE. The first version
+# of this compared `_sens_seen` against a count derived from `$_SECRET_SPEC` —
+# the very string that generates the plants — so emptying the spec emptied the
+# oracle with it and the comparison stayed true at zero. That is R-56's own
+# defect, moved from the tree into the spec, and review measured it: with
+# `_SECRET_SPEC` set to the empty string the suite was fully GREEN. The oracle
+# is therefore taken from the OTHER side — the alternatives parsed out of
+# `$_SECRET_RE` — and the two are required to be a 1:1 map. Emptying or
+# shrinking the spec now breaks the map, and so does adding an alternative to
+# the pattern that nothing plants.
+#
+# ONE DEFINITION OF THE PATTERN, used by the scan and by its probe — the same
+# anti-divergence rule the key-vault probe above had to learn.
+_SECRET_RE='^(variable|output) "[^"]*(secret|password|passwd|token|credential|connection|key|config|cert|pem|pfx)[^"]*"'
+# AND THE PLANTED NAMES ARE WRITTEN OUT BY HAND, one per alternative the
+# pattern claims, each matching exactly ONE of them. Deriving them from
+# `$_SECRET_RE` would reproduce the CO-MUTATION defect measured on the
+# key-vault probe above: edit the pattern and the fixture moves with it, so the
+# probe hunts for whatever the mutant describes and finds it. Here the plants
+# are the SPECIFICATION and the pattern is the IMPLEMENTATION, so dropping any
+# alternative from `$_SECRET_RE` leaves that shape unflagged and turns the
+# detector probe red.
+_SECRET_SPEC='admin_secret db_password htpasswd_blob sas_token registry_credential connection_string storage_account_key kube_config client_certificate tls_pem_bundle signing_pfx'
+_sens_seen=0
+_sens_files=0
+_sensitive_unmarked() {
+  # $1 — a newline-separated list of `.tf` files. Sets `_unmarked` to the
+  # offending ` <file>:<name>` list and ADDS to `_sens_seen` for every block it
+  # actually entered and `_sens_files` for every file it opened, so "found
+  # nothing", "looked at no block" and "was handed no file" stop being the same
+  # observation. Review dropped the tracked half of the list and the suite
+  # stayed green, which is why the file count exists at all.
+  local _f _decl _name
+  _unmarked=""
+  while IFS= read -r _f; do
+    [ -n "$_f" ] || continue
+    _sens_files=$((_sens_files + 1))
+    while IFS= read -r _decl; do
+      [ -n "$_decl" ] || continue
+      _name="${_decl#*\"}"; _name="${_name%\"*}"
+      # `public_key`, NOT `public`. The broader form exempted any name merely
+      # CONTAINING "public", so review's `public_cert_password` — a name with
+      # both "password" and "public" in it — was silently exempted. Narrowed to
+      # the substring that actually denotes a public key, and now PINNED: the
+      # detector probe below plants that exact name and requires it flagged.
+      #
+      # The pattern deliberately does NOT include bare `private`: measured
+      # against this tree it would flag `private_fqdn`, `firewall_private_ip`
+      # and `inbound_private_ip`, which are network addresses. `key` already
+      # covers `private_key`. `config` and `cert` are in because `kube_config`,
+      # `kube_admin_config` and `client_certificate` are the canonical sensitive
+      # AKS outputs and matched none of the original terms.
+      case "$_name" in *public_key*) continue ;; esac
+      _sens_seen=$((_sens_seen + 1))
+      # The block's body, up to the closing brace at column 0.
+      awk -v d="$_decl" '
+        index($0, d) == 1 { inb = 1 }
+        inb { print }
+        inb && /^}/ { exit }
+      ' "$_f" | grep -E '^[[:space:]]*sensitive[[:space:]]*=[[:space:]]*true' >/dev/null \
+        || _unmarked="$_unmarked $_f:$_name"
+    done <<< "$(grep -hoE "$_SECRET_RE" "$_f" 2>/dev/null)"
+  done <<< "$1"
+}
+
+_sens_dir="$(mktemp -d)" || die "mktemp -d failed"
+{
+  for _s in $_SECRET_SPEC; do
+    printf 'variable "%s" {\n  type      = string\n  sensitive = true\n}\n' "$_s"
+  done
+  # Carried in the MARKED plant on purpose, so the exemption is exercised by
+  # the live assertion and not only by the probe.
+  printf 'variable "ssh_public_key" {\n  type = string\n}\n'
+} > "$_sens_dir/marked.tf"
+_sensitive_unmarked "$(printf '%s\n%s\n' \
+  "$(printf '%s\n' "$TRACKED" | grep -E '\.tf$')" "$_sens_dir/marked.tf")"
 [ -z "$_unmarked" ] \
   && check "and every secret-shaped variable/output is marked sensitive" 0 \
   || { echo "   unmarked:$_unmarked"; \
        check "and every secret-shaped variable/output is marked sensitive" 1; }
+# THE ORACLE COMES FROM THE PATTERN, NOT FROM THE PLANTS. `$_SECRET_ALTS` is
+# the alternation lifted straight out of `$_SECRET_RE`; the plants are the
+# hand-written specification. Requiring a 1:1 map between them makes each side
+# the other's witness: shrink the spec and an alternative loses its plant,
+# widen the pattern and the new alternative has none. Neither number is
+# written down — both are derived on every run, which is the only form of
+# count this file is allowed to carry.
+_t="${_SECRET_RE#*(}"; _t="${_t#*(}"; _SECRET_ALTS="${_t%%)*}"
+_SECRET_ALTS="${_SECRET_ALTS//|/ }"
+_alt_n=0; _unplanted=""
+for _a in $_SECRET_ALTS; do
+  _alt_n=$((_alt_n + 1))
+  _n=0
+  for _s in $_SECRET_SPEC; do
+    case "$_s" in *"$_a"*) _n=$((_n + 1)) ;; esac
+  done
+  [ "$_n" -eq 1 ] || _unplanted="$_unplanted $_a=$_n"
+done
+_ambiguous=""
+for _s in $_SECRET_SPEC; do
+  _n=0
+  for _a in $_SECRET_ALTS; do
+    case "$_s" in *"$_a"*) _n=$((_n + 1)) ;; esac
+  done
+  [ "$_n" -eq 1 ] || _ambiguous="$_ambiguous $_s=$_n"
+done
+[ -z "$_unplanted$_ambiguous" ] \
+  && check "and the plants are a 1:1 map onto the pattern's alternatives" 0 \
+  || { echo "   unplanted:$_unplanted ambiguous:$_ambiguous"; \
+       check "and the plants are a 1:1 map onto the pattern's alternatives" 1; }
+[ "$_sens_seen" -ge "$_alt_n" ] \
+  && check "and it entered a block for every shape it claims (not vacuous)" 0 \
+  || { echo "   blocks entered:$_sens_seen want>=$_alt_n"; \
+       check "and it entered a block for every shape it claims (not vacuous)" 1; }
+# AND THE TRACKED TREE WAS ACTUALLY IN THE LIST. Counted with git's own
+# pathspec rather than by re-filtering `$TRACKED`, so deleting the filter that
+# builds the scanned list cannot also delete the expectation.
+_want_files="$(( $(git ls-files -- '*.tf' | grep -c .) + 1 ))"
+[ "$_sens_files" -eq "$_want_files" ] \
+  && check "and it was handed every tracked .tf plus the plant" 0 \
+  || { echo "   files scanned:$_sens_files want:$_want_files"; \
+       check "and it was handed every tracked .tf plus the plant" 1; }
+
+# ... AND THE DETECTOR FIRES. The assertion above is satisfied by silence, so
+# silence has to be shown to mean something: the same function, over an
+# UNMARKED copy of the same plants, must name every one of them.
+{
+  for _s in $_SECRET_SPEC; do
+    printf 'variable "%s" {\n  type = string\n}\n' "$_s"
+  done
+  printf 'output "public_cert_password" {\n  value = ""\n}\n'
+  printf 'variable "ssh_public_key" {\n  type = string\n}\n'
+} > "$_sens_dir/unmarked.tf"
+_sens_seen=0
+_sensitive_unmarked "$_sens_dir/unmarked.tf"
+_flagged=""
+for _e in $_unmarked; do _flagged="$_flagged ${_e##*:}"; done
+_missed=""
+for _s in $_SECRET_SPEC; do
+  case " $_flagged " in *" $_s "*) ;; *) _missed="$_missed $_s" ;; esac
+done
+rm -rf "$_sens_dir"
+[ -z "$_missed" ] \
+  && check "and an unmarked declaration of every shape is caught (it is not dead)" 0 \
+  || { echo "   shapes missed:$_missed"; \
+       check "and an unmarked declaration of every shape is caught (it is not dead)" 1; }
+case " $_flagged " in
+  *" public_cert_password "*) check "and the public_key exemption stays NARROW" 0 ;;
+  *) check "and the public_key exemption stays NARROW" 1 ;;
+esac
+case " $_flagged " in
+  *" ssh_public_key "*) check "and ssh_public_key is still exempt (it is public)" 1 ;;
+  *) check "and ssh_public_key is still exempt (it is public)" 0 ;;
+esac
 
 # =============================================================================
 # CASE 5 — THE CI LOG LEAK, which M-08 deferred to this row by name.
