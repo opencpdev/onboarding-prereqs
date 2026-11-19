@@ -50,8 +50,12 @@
 # HONEST LIMITS, so "the ratchet is closed" is not read wider than it is. The
 # resolver only inspects a line whose STRIPPED form starts with `#` or `//`, so
 # a citation in a trailing inline comment, inside a Python docstring, or inside
-# a `/* */` block is never resolved; and `LINE_CITE` matches `file.sh:12`
-# alone, not `file.sh#L12` or "file.sh line 12". Round 1 of this item's review
+# a `/* */` block is never resolved; and `LINE_CITE` matches only a bare
+# `path` plus colon plus digits, not `file.sh#L12` or "file.sh line 12". The
+# digit form is spelled out in WORDS here on purpose: writing the literal makes
+# this sentence a live citation of a file that does not exist, which is exactly
+# how this comment failed the checker the moment the file became TRACKED.
+# Round 1 of this item's review
 # planted all of these against the shipped module to confirm they are missed,
 # and then scanned the tree and found no live instance of any of them -- latent,
 # not open. CASE 5's grep shares the same anchor and inherits the same hole.
@@ -147,6 +151,26 @@ elif mode == "fallback":
         C.subprocess.run = real
     print("FALLBACK=%s" % ",".join(sorted(got)))
 
+elif mode == "untracked":
+    # THE HALF THE REAL TREE CANNOT PROVE. `coverage` compares the scan against
+    # git in the project itself, where an untracked governed file usually does
+    # not exist -- so widening the scan and then reverting it would BOTH read
+    # green there. A scratch repo makes the distinction visible: one committed
+    # file, one untracked, one ignored, and the answer must contain exactly the
+    # first two.
+    d = tempfile.mkdtemp()
+    os.chdir(d)
+    C.subprocess.run(["git", "init", "-q", "."], capture_output=True)
+    C.subprocess.run(["git", "config", "user.email", "t@e"], capture_output=True)
+    C.subprocess.run(["git", "config", "user.name", "t"], capture_output=True)
+    plant(d, ".gitignore", "ignored.sh\n")
+    plant(d, "committed.sh", "x=1\n")
+    C.subprocess.run(["git", "add", "committed.sh", ".gitignore"], capture_output=True)
+    C.subprocess.run(["git", "commit", "-qm", "x"], capture_output=True)
+    plant(d, "brandnew.sh", "y=1\n")
+    plant(d, "ignored.sh", "z=1\n")
+    print("UNTRACKED_SCAN=%s" % ",".join(sorted(C.cite_sources())))
+
 elif mode == "vacuity":
     os.chdir(sys.argv[1])
     import io, contextlib
@@ -166,8 +190,11 @@ elif mode == "coverage":
     import subprocess
     tracked = [p for p in subprocess.run(
         ["git", "ls-files"], capture_output=True, text=True).stdout.split("\n") if p]
+    others = [p for p in subprocess.run(
+        ["git", "ls-files", "--others", "--exclude-standard"],
+        capture_output=True, text=True).stdout.split("\n") if p]
     exts = tuple("." + e for e in C.CITE_EXTS)
-    want = {p for p in tracked if p.endswith(exts)}
+    want = {p for p in tracked + others if p.endswith(exts)}
     got = set(C.cite_sources())
     print("CITE_EXTS=%s" % ",".join(C.CITE_EXTS))
     print("UNSCANNED=%d" % len(want - got))
@@ -249,9 +276,21 @@ grep -x 'UNSCANNED=0' "$WORK/cov.out" >/dev/null \
   || { sed -n '1,12p' "$WORK/cov.out" | sed 's/^/    /'
        check "every tracked file the citation rule governs is scanned" 1; }
 grep -x 'EXTRA=0' "$WORK/cov.out" >/dev/null \
-  && check "and the scan reaches nothing git does not track" 0 \
+  && check "and the scan reaches nothing git does not know about" 0 \
   || { sed -n '1,12p' "$WORK/cov.out" | sed 's/^/    /'
-       check "and the scan reaches nothing git does not track" 1; }
+       check "and the scan reaches nothing git does not know about" 1; }
+# ...and the half the project tree cannot show. An UNTRACKED governed file must
+# be scanned: reading `git ls-files` alone made the checker blind to the file
+# the current item ADDS, and R-49's own new suite carried a dangling citation
+# through two green gates because of it, failing on the first run after the
+# commit that tracked it. An IGNORED file must still be unreachable -- the hard
+# rule keeps `claude-chat-memory.md` out of every gate.
+python3 "$WORK/probe.py" "$SELF_DIR" untracked > "$WORK/unt.out" 2>&1 \
+  || die "the untracked probe failed: $(cat "$WORK/unt.out")"
+grep -x 'UNTRACKED_SCAN=brandnew.sh,committed.sh' "$WORK/unt.out" >/dev/null \
+  && check "an untracked, unignored file is scanned; an ignored one is not" 0 \
+  || { sed -n '1,4p' "$WORK/unt.out" | sed 's/^/    /'
+       check "an untracked, unignored file is scanned; an ignored one is not" 1; }
 for e in py yml yaml cue; do
   grep -E "^CITE_EXTS=.*\b$e\b" "$WORK/cov.out" >/dev/null \
     && check "and .$e is one of the governed extensions" 0 \

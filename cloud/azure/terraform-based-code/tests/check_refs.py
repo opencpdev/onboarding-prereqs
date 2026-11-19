@@ -1901,7 +1901,7 @@ def sources():
 
 
 def cite_sources():
-    """Every TRACKED file whose comments the `file:line` rule governs (R-49).
+    """Every file in the work tree whose comments the `file:line` rule governs.
 
     DERIVED, not globbed. The line-cite scan used to read `sources()` plus the
     shell suites -- five hand-written globs that between them omitted
@@ -1916,9 +1916,25 @@ def cite_sources():
     """
     exts = tuple("." + e for e in CITE_EXTS)
     try:
-        out = subprocess.run(["git", "ls-files"], capture_output=True,
-                             text=True, check=True).stdout
-        return sorted(p for p in out.split("\n") if p.endswith(exts))
+        tracked = subprocess.run(["git", "ls-files"], capture_output=True,
+                                 text=True, check=True).stdout
+        # UNTRACKED-BUT-NOT-IGNORED IS IN SCOPE, and leaving it out was a
+        # measured defect rather than a theoretical one. `git ls-files` alone
+        # reads only what is already committed, so the file an item ADDS is
+        # invisible to this scan until the commit that lands it -- the checker
+        # is blind to precisely the file under review. R-49 shipped its own new
+        # suite through TWO green gates carrying a dangling citation in its own
+        # comments, and the checker reported it on the first run AFTER the
+        # commit. That is the same vacuity `main()` already refuses when the
+        # path set comes back empty: a scan that cannot reach the current
+        # change is not a pass. `--exclude-standard` keeps `.gitignore`d paths
+        # out, so `claude-chat-memory.md` stays unreadable to the gate as the
+        # hard rule requires.
+        others = subprocess.run(
+            ["git", "ls-files", "--others", "--exclude-standard"],
+            capture_output=True, text=True, check=True).stdout
+        return sorted({p for p in (tracked + "\n" + others).split("\n")
+                       if p.endswith(exts)})
     except (OSError, subprocess.CalledProcessError):
         return sorted(p for p in glob.glob("**/*", recursive=True)
                       if p.endswith(exts) and os.path.isfile(p))
