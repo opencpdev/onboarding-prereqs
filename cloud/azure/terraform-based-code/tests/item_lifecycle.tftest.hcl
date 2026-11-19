@@ -797,3 +797,101 @@ run "two_blank_named_subnets_are_reported_SEPARATELY_with_their_indices" {
 
   expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
 }
+
+# ---------------------------------------------------------------------------
+# 16. R-54. AN ITEM-SCOPE DELETE UNDER A LEVEL THAT IS NOT BEING BUILT IS AN
+#     INTENTIONAL NO-OP. OPERATOR LEANING recorded 2026-11-11 in the R-54 row
+#     BEFORE this code, and confirmed 2026-11-16: DOCUMENT it, do not reject
+#     it.
+#
+#     THE MIRROR OF SECTION 13, AND DELIBERATELY NOT THE SAME ANSWER. There,
+#     an item's `create: true` under an unbuilt level is REJECTED, because an
+#     operator who asks for a thing and gets neither the thing nor an error has
+#     been misled. A `delete` that does nothing misleads nobody: the resource
+#     is absent, which is what was asked for. And a config legitimately KEEPS
+#     `delete: true` sitting in it after the resource is gone -- the `rm -f`
+#     argument -- so rejecting this shape would break every run after the first
+#     successful one.
+#
+#     WHAT THE ASSERTION ACTUALLY IS, and it is an OMISSION: this run does not
+#     list `terraform_data.validation` in `expect_failures`. If any precondition
+#     ever fires on this fixture, the run FAILS. That is the whole mechanism --
+#     the same one section 13 of R-53 uses for the legal `create` case -- and it
+#     means a future narrowing of item-scope lifecycle turns this RED instead of
+#     silently reversing an operator decision.
+#
+#     FALSIFIED, NOT ASSUMED. Adding the delete quadrant to
+#     `item_create_true_under_unbuilt_level` in `lifecycle.tf` makes this run
+#     fail; the evidence is the gate log cited in the R-54 row. Without that
+#     check this run would pass just as happily against a tree where the
+#     precondition could never fire at all.
+#
+#     THE ASSERTS BELOW ARE DISCRIMINATING. `expect_failures` alone would be
+#     satisfied by a fixture that never reached the quadrant -- the R-27/R-28
+#     lesson -- so the state under test is pinned directly: the level is off,
+#     both items resolve to `decommission`, and NEITHER appears in either
+#     item-scope rejection list.
+# ---------------------------------------------------------------------------
+run "an_item_scope_DELETE_inside_a_level_that_is_OFF_is_ACCEPTED_and_inert" {
+  command = plan
+
+  variables {
+    input_file = "tests/data/item-delete-true-level-off.yaml"
+  }
+
+  assert {
+    condition     = !local.lifecycle_resolved["access"].create
+    error_message = "this fixture must have access switched OFF, or it is not testing the unbuilt-level quadrant at all"
+  }
+
+  # THE FULL SPELLING, the one validation.tf's own message tells the operator
+  # to write.
+  assert {
+    condition     = local.item_lifecycle_resolved["access.aksRbacRoleAssignments"]["Azure Kubernetes Service RBAC Cluster Admin|00000000-0000-0000-0000-000000000000"].intent == "decommission"
+    error_message = "`create: false, delete: true` at item scope must resolve to DECOMMISSION -- if it resolves to retain or conflict this run is covering a different square than R-54"
+  }
+
+  # THE DELETE-ONLY SPELLING. `source` reads "level" although the item plainly
+  # spoke, which is the exact trap `stated` exists for in lifecycle.tf; pinning
+  # `stated` here is what keeps this entry from being mistaken for a silent one.
+  assert {
+    condition     = local.item_lifecycle_resolved["access.aksRbacRoleAssignments"]["Azure Kubernetes Service RBAC Reader|22222222-2222-2222-2222-222222222222"].intent == "decommission" && local.item_lifecycle_resolved["access.aksRbacRoleAssignments"]["Azure Kubernetes Service RBAC Reader|22222222-2222-2222-2222-222222222222"].stated
+    error_message = "`delete: true` alone must ALSO resolve to decommission and must register as STATED -- if `stated` is false the resolver thinks this item said nothing"
+  }
+
+  # ...AND NEITHER ITEM IS NAMED BY EITHER ITEM-SCOPE REJECTION. This is the
+  # clause that would change if someone narrowed the rule, and it names both
+  # lists so a narrowing on either side is caught.
+  assert {
+    condition     = length(local.item_lifecycle_unsupported["access.aksRbacRoleAssignments"]) == 0 && length(local.item_create_true_under_unbuilt_level["access.aksRbacRoleAssignments"]) == 0
+    error_message = "an item-scope DELETE under an unbuilt level must be named by NEITHER rejection list -- R-54 records this as an intentional no-op, so a narrowing must be a deliberate change here, not a side effect"
+  }
+
+  # NOTHING IS BUILT FROM EITHER ENTRY -- the "inert" half of the claim, and it
+  # is NOT implied by the asserts above.
+  #
+  # WHAT MAKES IT INERT IS THE LEVEL'S `count`, NOT A PER-ITEM FILTER, and the
+  # first version of this run asserted the wrong mechanism: `items_kept` reads
+  # the AUTHORED `lifecycle.create` with a default of `true`, so the
+  # delete-ONLY entry -- which never writes a `create` key -- is still IN that
+  # list. It stays there harmlessly because the `access` module has no
+  # instance for it to be built into. Measured, not reasoned: the assert read
+  # `length(...) == 0` and the suite answered 1.
+  #
+  # So the no-op is pinned where it actually lives, on the module output.
+  assert {
+    condition     = output.rbac_assignment_ids == null
+    error_message = "the access module must have NO instance, so its output is null -- that, and not the kept-list, is what makes an item-scope delete under an unbuilt level inert"
+  }
+
+  # ...and the authored-create entry IS filtered, which keeps the sentence
+  # above honest about WHICH of the two lists does what.
+  assert {
+    condition     = length(local.items_kept["access.aksRbacRoleAssignments"]) == 1
+    error_message = "exactly one entry must survive items_kept -- the one that authors `create: false` is filtered, the delete-only one is not, because items_kept reads the AUTHORED key"
+  }
+
+  # THE OMISSION IS THE ASSERTION: `terraform_data.validation` is NOT listed.
+  # The subnet-size advisory is pre-existing noise unrelated to item scope.
+  expect_failures = [check.aks_apiserver_subnet_size]
+}

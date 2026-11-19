@@ -868,6 +868,46 @@ that is being created can still have individual items left out.
   contradiction — the level is on its way out and the item cannot opt back in.
   Switch the level on, or drop the item's `create: true`.
 
+**And one that is ACCEPTED and does nothing — on purpose.** A `delete` on an
+item inside a level you are **not** building is a **no-op by design**:
+
+```yaml
+access:
+  enabled: false                                   # the LEVEL is off
+  aksRbacRoleAssignments:
+    - role: Azure Kubernetes Service RBAC Cluster Admin
+      groupObjectId: 00000000-0000-0000-0000-000000000000
+      lifecycle: { create: false, delete: true }   # accepted; nothing happens
+```
+
+Nothing is destroyed, nothing is reported, and **no error is raised**. That is
+deliberate, and it is the opposite answer to `create: true` in the bullet above
+even though the two look like mirror images. The difference is what each one
+costs you when it is ignored:
+
+- A `create` that is silently ignored is **dangerous** — you believe you built
+  something, and you did not. You find out later, from something else breaking.
+- A `delete` that is silently ignored is **harmless** — the thing is not there,
+  which is exactly what you asked for. The outcome you wanted is the outcome
+  you get.
+
+There is also a practical reason, and it is the stronger one. A config
+legitimately **keeps** `delete: true` sitting in it after the resource is gone
+— the same way `rm -f` does not fail on a file that has already been removed.
+If this were rejected, the first successful decommission would break every run
+after it, and you would have to go back and edit your input to un-say something
+you still mean.
+
+So: write it, leave it, and switch the level back on whenever you like. If you
+do, the item's `delete: true` becomes live again and that one item stays out
+while the rest of the level is built.
+
+This is a **recorded decision, not an accident of the implementation**, and
+there is a test pinning it: `tests/item_lifecycle.tftest.hcl` plans the shape
+above and asserts that **no** precondition fires. If a future change ever
+narrows the rules to reject it, that test turns red first — so the behaviour
+you are reading here cannot be reversed quietly.
+
 **The guards see it.** A subnet you skip is genuinely gone as far as the rest
 of the config is concerned: if `aks.nodeSubnet` names it, or a level needs
 `AzureBastionSubnet` or `AzureFirewallSubnet`, or you skip every subnet, the

@@ -31,7 +31,7 @@
 # that breaks it, because writing it forces the question "what would make this
 # fail?" before the assertion ships.
 #
-# CASES: 1-18 — see the banners below. CASES 4, 6, 8, 11, 14b, 14d, 14f, 14g,
+# CASES: 1-19 — see the banners below. CASES 4, 6, 8, 11, 14b, 14d, 14f, 14g,
 # 14j, 14k and 14l carry SELF-PROOFS: each plants a defect and requires the
 # check above it to report. A checker that has never been shown to fire is not
 # evidence.
@@ -1803,6 +1803,50 @@ grep -qF -- "$HEAD_AS_SCRIPT" "$UP_SH" \
 grep -qF 'PLAN_OUT="${PLAN_OUT:-tfplan}"' "$UP_SH" \
   && ok 'and PLAN_OUT still defaults to tfplan, which the heading assumes' \
   || bad 'and PLAN_OUT still defaults to tfplan, which the heading assumes' 'the default moved; the guide heading is now wrong'
+
+# ---------------------------------------------------------------------------
+# CASE 19 — R-54: THE ACCEPTED NO-OP IS DOCUMENTED, AND THE DOCUMENT AND THE
+# TEST CANNOT DRIFT APART.
+#
+# An item-scope `delete` under a level that is NOT being built is accepted and
+# does nothing. That is an OPERATOR DECISION (R-54, leaning recorded
+# 2026-11-11, confirmed 2026-11-16) rather than an oversight, and the decision
+# lives in two places that have to agree: a sentence in the guide, and a
+# `terraform test` run whose assertion is the OMISSION of
+# `terraform_data.validation` from its `expect_failures`.
+#
+# WHY NOT JUST GREP THE PROSE. A guide that merely mentions the shape passes
+# any keyword test while the pin behind it has been deleted -- the STOPPING
+# RULE's "a number in a comment must be GATED or GONE", applied to a claim
+# instead of a number. So the guide's own promise ("there is a test pinning
+# it") is ORACLED against the test file: the named run must exist, and it must
+# still be the kind of run that asserts acceptance.
+# ---------------------------------------------------------------------------
+case_ 19 "the guide documents the item-scope delete no-op as a DECISION, and the pin exists"
+ITEM_SECTION="$(awk '/^### 9c\./{f=1} f&&/^## /&&!/^### 9c\./{exit} f' "$GUIDE")"
+[ -n "$ITEM_SECTION" ] && [ "${#ITEM_SECTION}" -gt 200 ]   && ok 'the guide has an item-scope subsection (### 9c)'   || bad 'the guide has an item-scope subsection (### 9c)' 'R-54 documents the no-op there'
+# THE CLAIM ITSELF, in as many words as the row's Acceptance requires.
+grep -qiE 'no-op by design|no-op \*\*by design\*\*|\*\*no-op by design\*\*' <<<"$ITEM_SECTION"   && ok '§9c calls the item-scope delete under an unbuilt level a no-op BY DESIGN'   || bad '§9c calls the item-scope delete under an unbuilt level a no-op BY DESIGN' 'R-54 requires the words, not an implication'
+grep -qiE 'no error is raised|accepted' <<<"$ITEM_SECTION"   && ok '§9c says it is accepted rather than rejected'   || bad '§9c says it is accepted rather than rejected' 'an operator must know no error is coming'
+# AND THE REASON, which is the half that stops someone "fixing" it later. The
+# rm -f argument is the load-bearing one: rejecting this breaks every run after
+# the first successful decommission.
+grep -qF 'rm -f' <<<"$ITEM_SECTION"   && ok '§9c gives the rm -f reason for keeping a spent delete in the config'   || bad '§9c gives the rm -f reason for keeping a spent delete in the config' 'without the WHY this reads as a bug someone should close'
+grep -qiE 'dangerous|harmless' <<<"$ITEM_SECTION"   && ok '§9c contrasts an ignored create with an ignored delete'   || bad '§9c contrasts an ignored create with an ignored delete' 'the asymmetry is the whole reason the two answers differ'
+# THE ORACLE: the guide promises a test, so the test must be there.
+PIN_FILE="$SELF_DIR/tests/item_lifecycle.tftest.hcl"
+grep -qF 'tests/item_lifecycle.tftest.hcl' <<<"$ITEM_SECTION"   && ok '§9c names the file that pins the decision'   || bad '§9c names the file that pins the decision' 'an unnamed pin cannot be checked by anyone'
+[ -r "$PIN_FILE" ]   && ok 'and that file is readable, so this check is not passing on a missing path'   || bad 'and that file is readable, so this check is not passing on a missing path' "cannot read $PIN_FILE"
+PIN_RUN='run "an_item_scope_DELETE_inside_a_level_that_is_OFF_is_ACCEPTED_and_inert"'
+grep -qF -- "$PIN_RUN" "$PIN_FILE"   && ok 'and the run the guide is describing actually exists'   || bad 'and the run the guide is describing actually exists' 'the guide claims a pin that is gone'
+# ...AND IT IS STILL AN ACCEPTANCE PIN. If someone adds
+# `terraform_data.validation` to that run's expect_failures, the run now
+# asserts the OPPOSITE of what the guide says while still being green.
+PIN_BODY="$(awk -v r="$PIN_RUN" 'index($0,r){f=1} f{print} f&&/^}/{exit}' "$PIN_FILE")"
+[ -n "$PIN_BODY" ]   && ok 'SELF-PROOF: the run body was extracted, so the next check is not vacuous'   || bad 'SELF-PROOF: the run body was extracted, so the next check is not vacuous' 'empty extraction'
+grep -q 'expect_failures' <<<"$PIN_BODY"   && ok 'the run still declares expect_failures at all'   || bad 'the run still declares expect_failures at all' 'without it the run asserts nothing about rejection'
+EXPECT_LINE="$(grep 'expect_failures' <<<"$PIN_BODY")"
+grep -v 'terraform_data.validation' <<<"$EXPECT_LINE" >/dev/null   && ok 'and it does NOT expect terraform_data.validation -- acceptance is still the assertion'   || bad 'and it does NOT expect terraform_data.validation -- acceptance is still the assertion' 'the pin now asserts REJECTION while the guide promises acceptance'
 
 GUIDE_SUM_AFTER="$(md5sum "$GUIDE" 2>/dev/null || echo absent)"
 [ "$GUIDE_SUM_BEFORE" = "$GUIDE_SUM_AFTER" ] && ok 'the real guide was never written to' \
