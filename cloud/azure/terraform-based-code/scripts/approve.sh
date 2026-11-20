@@ -592,39 +592,39 @@ fi
 # ones just skipped, while reporting that only the approved ones were applied.
 # up.sh therefore applies FROM CONFIGURATION with these -target flags and
 # discards the plan; see its partial-apply block.
-# --partial MUST NOT TARGET A DESTROY OR A REPLACE (round-1 F6).
-# U8's elevated re-type runs in up.sh against THE SAVED PLAN, and --partial
-# discards that plan. SKIPPING a destroy is fine -- it is approving one that
-# is not -- so this is not a blanket ban on --partial for plans that destroy.
+# --partial MAY TARGET A DESTROY OR A REPLACE, and says so loudly (R-58).
+# O-05 refused it, for a reason that was true when written: U8's elevated
+# re-type ran in up.sh against THE SAVED PLAN, and --partial discarded that
+# plan, so a destroy on the targeted path reached `apply` ungated.
 #
-# THE REASON THIS GIVES WAS CORRECTED AT R-46, AND THE CORRECTION MATTERS MORE
-# THAN THE REFUSAL. It said up.sh "cannot re-gate it either", citing
-# CASE 21 in tests/test_m07_up.sh ("up NEVER runs `plan` in any arm"). No longer
-# true: R-46 relaxed exactly that invariant for exactly this path. --partial
-# now plans to a FILE, runs U8's destroy_gate on that file, and applies that
-# file -- so a destroy on the targeted path IS gated, and so is one that only
-# DRIFT introduced, which is the residual this comment used to state.
+# R-46 ENDED THAT, and R-58 is the operator's decision to stop acting as
+# though it had not. --partial now plans to a FILE, runs U8's `destroy_gate`
+# on that file, and applies that file: `scripts/up.sh` calls `destroy_gate`
+# on the re-planned JSON before any apply, so a destroy reached this way is
+# re-typed exactly like one in a saved plan -- including a destroy that only
+# DRIFT introduced, which the saved-plan route cannot see at all.
 #
-# THE REFUSAL IS KEPT ANYWAY, DELIBERATELY, and that is a judgment rather than
-# a necessity. It is now defence in depth rather than the only defence: an
-# operator who APPROVES a destroy and also skips something is asking for a
-# destroy through the exceptional path, and the atomic saved-plan apply --
-# the one they actually reviewed -- is the better route for it. Lifting this
-# would change O-05's shipped behaviour and the cases that pin it --
-# CASE 19 in tests/test_o05_prompts.sh and CASE 20 in tests/test_o05_prompts.sh
-# -- which is a decision for the operator,
-# not a side effect of R-46. Filed as R-58 rather than taken silently.
+# SO THE REFUSAL WAS REMOVED AND THE WARNING KEPT. Refusing a thing that is
+# gated teaches the operator that the tool's refusals are approximate, and
+# the next real refusal then gets argued with. What remains is a NOTICE
+# naming every destructive address, so the operator learns what they
+# approved before up asks about it. The atomic saved-plan route is still
+# the better one for a destroy you meant, and the notice says so rather
+# than enforcing it. Two cases pin the lift so it cannot be undone:
+# CASE 19 in tests/test_o05_prompts.sh and
+# CASE 20 in tests/test_o05_prompts.sh were AMENDED, not deleted. Each
+# citation sits on ONE line because check_refs reads that rule per-line.
 if [ -n "$APPROVED_DESTRUCTIVE" ]; then
-  echo "approve: REFUSED — --partial cannot target a destroy or a replace (U8)." >&2
+  echo "approve: NOTE — the approved set includes a destroy or a replace (U8)." >&2
   while IFS= read -r _l; do [ -n "$_l" ] && echo "    $_l" >&2; done <<<"$APPROVED_DESTRUCTIVE"
-  echo "  U8's elevated confirmation gates the SAVED plan, and --partial does" >&2
-  echo "  not apply the saved plan — it re-plans from configuration, where" >&2
-  echo "  that gate cannot run. Nothing has been applied." >&2
-  echo "  either apply the whole plan atomically (drop --partial, and U8 will" >&2
-  echo "  ask you to re-type the address), or SKIP the destroying items and" >&2
-  echo "  re-run with --partial." >&2
-  rm -f "$TARGETS_FILE" 2>/dev/null
-  exit 1
+  echo "  This is NOT refused. --partial re-plans to a file and U8's destroy" >&2
+  echo "  gate runs on that file before anything is applied, so each address" >&2
+  echo "  above is gated at APPLY rather than here -- and HOW depends on" >&2
+  echo "  execution.confirmDestroy: FALSE makes up ask you to re-type the" >&2
+  echo "  address, or refuse when nobody can be asked; TRUE applies on sight." >&2
+  echo "  Nothing has been applied yet." >&2
+  echo "  To avoid the destroy entirely, re-run and SKIP those items." >&2
+  echo "  To apply the plan you actually reviewed, drop --partial instead." >&2
 fi
 
 if ! printf '%s' "$APPROVED" > "$TARGETS_FILE"; then

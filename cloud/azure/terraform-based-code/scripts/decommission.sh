@@ -147,8 +147,9 @@ echo "  destroy anything itself and never calls 'terraform apply'."
 # lifecycle.delete:true SET", but this plans and applies the WHOLE
 # configuration, so levels marked `present` can be CREATED or UPDATED in the
 # same run. That is the only safe shape available -- a scoped apply would need
-# -target, and --partial deliberately refuses to target a destroy (O-05) -- but
-# the operator must be told, not left to infer it from "decommission".
+# -target, and a targeted destroy is the exceptional path `up --partial` gates
+# twice (R-58), not the routine one -- but the operator must be told, not left
+# to infer it from "decommission".
 echo "decommission: NOTE — this applies the WHOLE plan, not only the deletions."
 echo "  Other levels may be CREATED or UPDATED in the same run. Read the plan"
 echo "  'task up' shows you before approving it."

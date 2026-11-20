@@ -260,8 +260,10 @@ tasks:
       `--partial` belongs on `task up -- --partial`, NOT here: this task never
       applies, and the selection it would write is cleared the next time
       approval runs, so `task approve -- --partial` has no durable effect.
-      Note --partial refuses to target a destroy or a replace: U8's
-      confirmation gates the saved plan, and a targeted apply does not use it.
+      Note --partial no longer refuses to target a destroy or a replace
+      (R-58). It NOTICES one, naming each destructive address, because U8's
+      confirmation now runs on the re-planned file that gets applied -- `up`
+      asks you to re-type the address there.
 
       When the flag cannot be read — no yq, no input file, a value that is
       neither true nor false — it PROMPTS rather than skipping. The no-op

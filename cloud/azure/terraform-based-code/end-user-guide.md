@@ -325,18 +325,38 @@ applies.
 `--partial` needs the walk, so combining it with `humanInteraction: false` is
 refused rather than quietly applying everything.
 
-**`--partial` will not target a destroy or a replace.** If you approve a
-destroying item *and* skip something else, it refuses and tells you so. This
-is now belt beside braces rather than the only protection — since R-46 the
-re-plan is gated by U8 as well — and it is kept because the plan you reviewed
-is the better route for a destroy you meant. Your two options are both safe:
+**`--partial` CAN target a destroy or a replace, and it tells you when it
+is about to.** If you approve a destroying item *and* skip something else,
+`approve` prints a `NOTE` naming every destructive address and carries on.
+It used to refuse. It no longer does, because the reason to refuse expired:
+the targeted path re-plans to a file and U8's destroy gate runs on *that*
+file before anything is applied, so the destroy goes through the same gate
+as any other.
 
-- drop `--partial` and apply the whole plan — U8 will ask you to re-type the
-  address; or
-- **skip** the destroying items and re-run with `--partial` — the targeted set
-  is then destroy-free.
+**What that gate does depends entirely on `execution.confirmDestroy`, and
+it is worth being exact about which way round it is:**
 
-Skipping a destroy is fine; approving one under `--partial` is what is refused.
+| `confirmDestroy` | what `up` does with the destroy |
+| --- | --- |
+| `false` (the default) | asks you to **re-type the address**, and refuses outright if there is nobody to ask — `humanInteraction: false`, or no terminal |
+| `true` | prints `destroy permitted` and **applies it on sight**, with no question |
+
+So `confirmDestroy: true` is the setting that makes this path quiet. If you
+want to be asked, leave it `false`.
+
+**With `confirmDestroy: false` you are asked twice, and that is deliberate:**
+once for the plan you reviewed, and again for the re-planned file that is
+actually applied. The second question is the one that matters, because the
+re-plan can contain things your review never showed you.
+
+If you did not mean to destroy anything, you still have both of the old
+options:
+
+- **skip** the destroying items and re-run with `--partial` — the targeted
+  set is then destroy-free; or
+- drop `--partial` and apply the whole plan atomically — the plan you
+  actually read is still the better route for a destroy you meant.
+
 Note that approving *everything* under `--partial` is also fine: nothing is
 skipped, so no targeted apply is built and the ordinary atomic path runs.
 

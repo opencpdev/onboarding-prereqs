@@ -19,12 +19,23 @@ approve: apply this item? [y/n/a/q] >         skipped.
 approve: apply this item? [y/n/a/q] >   [3/4] delete module.bastion.azurerm_bastion_host.this — approved by 'a'
   [4/4] create module.access.azurerm_role_assignment.admin — approved by 'a'
 
-approve: REFUSED — --partial cannot target a destroy or a replace (U8).
+approve: NOTE — the approved set includes a destroy or a replace (U8).
     module.bastion.azurerm_bastion_host.this
-  U8's elevated confirmation gates the SAVED plan, and --partial does
-  not apply the saved plan — it re-plans from configuration, where
-  that gate cannot run. Nothing has been applied.
-  either apply the whole plan atomically (drop --partial, and U8 will
-  ask you to re-type the address), or SKIP the destroying items and
-  re-run with --partial.
-rc=1
+  This is NOT refused. --partial re-plans to a file and U8's destroy
+  gate runs on that file before anything is applied, so each address
+  above is gated at APPLY rather than here -- and HOW depends on
+  execution.confirmDestroy: FALSE makes up ask you to re-type the
+  address, or refuse when nobody can be asked; TRUE applies on sight.
+  Nothing has been applied yet.
+  To avoid the destroy entirely, re-run and SKIP those items.
+  To apply the plan you actually reviewed, drop --partial instead.
+approve: PARTIAL — 3 of 4 item(s) approved.
+  these will be applied with -target, which Terraform flags as
+  exceptional (PRD R-9; the U5 targeting caveat applies):
+    -target=module.aks.azurerm_kubernetes_cluster.this
+    -target=module.bastion.azurerm_bastion_host.this
+    -target=module.access.azurerm_role_assignment.admin
+  the saved plan is NOT used for a targeted apply — terraform and tofu
+  both IGNORE -target when given a saved plan, which would apply the
+  skipped items too. up.sh re-plans from configuration instead.
+rc=0

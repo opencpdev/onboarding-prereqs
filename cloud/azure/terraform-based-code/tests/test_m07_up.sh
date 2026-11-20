@@ -231,6 +231,13 @@ make_stubs() {
     # the case proves nothing about the re-plan -- which is what the first
     # draft of CASE 38 did.
     twobenign) json='{"format_version":"1.2","resource_changes":[{"address":"module.network.azurerm_virtual_network.vnet","change":{"actions":["create"]}},{"address":"module.identity.azurerm_user_assigned_identity.cp","change":{"actions":["update"]}}]}' ;;
+    # TWO rows, the DESTROY FIRST, so approve.sh's walk can APPROVE the
+    # destroy and SKIP the benign row -- which is the only way to build a
+    # targeted set that contains a destroy. Until R-58 approve.sh REFUSED
+    # that set, so no fixture could reach the path and none existed. The
+    # destroy is first because the walk follows plan order and the keystrokes
+    # have to be readable.
+    destroyfirst) json='{"format_version":"1.2","resource_changes":[{"address":"module.bastion.azurerm_bastion_host.this","change":{"actions":["delete"]}},{"address":"module.network.azurerm_virtual_network.vnet","change":{"actions":["create"]}}]}' ;;
   esac
   case "$showmode" in
     junk)   json='not json at all' ;;
@@ -342,7 +349,8 @@ make_stubs() {
         fi
         printf '    echo "Plan: 1 to add, 0 to change, 0 to destroy."; exit 0 ;;\n'
       fi
-      if [ "$showmode" = "partialclean" ] || [ "$showmode" = "driftdestroy" ]; then
+      if [ "$showmode" = "partialclean" ] || [ "$showmode" = "driftdestroy" ] \
+         || [ "$showmode" = "approveddestroy" ]; then
         # R-46: THE RE-PLANNED FILE IS A DIFFERENT DOCUMENT FROM THE SAVED
         # PLAN, and that difference IS the hazard this row closes. `--partial`
         # discards the reviewed plan and plans afresh, so what the second plan
@@ -355,6 +363,11 @@ make_stubs() {
         local pjson
         if [ "$showmode" = "driftdestroy" ]; then
           pjson='{"format_version":"1.2","resource_changes":[{"address":"module.bastion.azurerm_bastion_host.drifted","change":{"actions":["delete"]}}]}'
+        elif [ "$showmode" = "approveddestroy" ]; then
+          # The re-plan holds THE SAME destroy the operator approved, which is
+          # what R-58's lift actually produces. `driftdestroy` models a destroy
+          # nobody chose; this models one they did.
+          pjson='{"format_version":"1.2","resource_changes":[{"address":"module.bastion.azurerm_bastion_host.this","change":{"actions":["delete"]}}]}'
         else
           pjson='{"format_version":"1.2","resource_changes":[{"address":"module.network.azurerm_virtual_network.vnet","change":{"actions":["create"]}}]}'
         fi
@@ -444,7 +457,7 @@ run_up_tty() {  # run_up_tty <projdir> <stubdir> <keystrokes> -> OUT, RC
 }
 
 # =============================================================================
-# CASES: 1-40 — the case set this file declares. check_refs.py asserts that the
+# CASES: 1-41 — the case set this file declares. check_refs.py asserts that the
 # banners it finds EQUAL this set, so a `# CASE n —` the author did not intend
 # is a LOUD mismatch rather than a silently-minted extra definition. Scoped
 # honestly: that holds for files the checker SCANS (tests/*.sh, scripts/*.sh)
@@ -1693,10 +1706,12 @@ make_stubs "$WORK/bin30" terraform mixed 0 partialclean
 if [ -n "$SCRIPT_BIN" ]; then
   # `mixed` is SIX items: create, update, delete, replace, replace, delete.
   # Approve the two NON-destructive ones and skip the four destructive ones:
-  # --partial refuses to TARGET a destroy (round-1 F6, approve.sh), because
-  # U8's re-type gates the saved plan and a targeted apply does not use it.
-  # So the state this case needs is "something approved, something skipped,
-  # nothing destructive approved".
+  # Nothing destructive is approved here ON PURPOSE: this case is about the
+  # ordinary targeted path, and R-58's lift means an approved destroy would
+  # pull in U8's gate on the re-plan and make the case about that instead.
+  # CASE 41 is where the destructive selection is driven. So the state this
+  # case needs is "something approved, something skipped, nothing destructive
+  # approved".
   # AMENDED AT R-46. The trailing `y` answers the re-plan confirmation, which
   # is new: terraform used to ask this question itself, because the targeted
   # apply ran from CONFIGURATION with no -auto-approve. R-46 applies a plan
@@ -1776,9 +1791,10 @@ fi
 # ---------------------------------------------------------------------------
 # F6, raised by O-05's round-1 review: `--partial` discards the reviewed plan
 # and plans afresh, so a destroy introduced by DRIFT -- or by a different input
-# file -- was never seen by U8. O-05 closed the half an operator can reach on
-# purpose (approve.sh refuses to TARGET a destroy); this is the half they
-# cannot: nobody chose it, the re-plan surfaced it.
+# file -- was never seen by U8. This is the half the operator cannot reach on
+# purpose: nobody chose it, the re-plan surfaced it. (The half they CAN reach
+# -- approving a destroy under --partial -- was refused by O-05 and is allowed
+# as of R-58; CASE 41 drives it and proves U8 gates that path too.)
 # The stub answers `show -json tfplan.partial` with a DESTROY that appears in
 # no row the operator walked.
 # THE SAVED PLAN MUST BE CLEAN, and the first draft of this case got that
@@ -1881,6 +1897,100 @@ if [ -n "$SCRIPT_BIN" ]; then
     || check "CASE 40b: and says so in words, not just in a status" 1
 else
   skip_check "CASE 40: no 'script' binary, cannot drive a pty"
+fi
+
+# ---------------------------------------------------------------------------
+# CASE 41 — R-58: AN APPROVED DESTROY REACHES THE TARGETED RE-PLAN, AND U8'S
+# RE-TYPE FIRES THERE.
+# ---------------------------------------------------------------------------
+# O-05 made approve.sh REFUSE a targeted set containing a destroy, so this
+# path could not be driven and no case covered it. R-58 lifted that refusal on
+# the operator's ruling, which makes the path reachable for the first time --
+# and a newly reachable path with no case on it is how a lift becomes a hole.
+#
+# WHAT THIS PROVES, and why it needs confirmDestroy FALSE. With it true the
+# gate only PERMITS: it prints "destroy permitted" and returns, so a case
+# built that way would show the destroy passing through and prove nothing
+# about the re-type. False is the setting under which U8 actually asks, so it
+# is the setting that can show the asking.
+#
+# THE GATE FIRES TWICE, and that is the answer to "is lifting safe". The saved
+# plan is gated before approve.sh runs, and the RE-PLANNED file is gated again
+# before it is applied. The operator re-types the address both times. The
+# second one is the one R-58 depends on and the one nothing covered.
+P="$WORK/p41"; scratch_project "$P" yes true false
+cp "$UP" "$P/scripts/up.sh"; cp "${SELF_DIR}/scripts/approve.sh" "$P/scripts/approve.sh"
+make_stubs "$WORK/bin41" terraform destroyfirst 0 approveddestroy
+if [ -n "$SCRIPT_BIN" ]; then
+  _a41='module.bastion.azurerm_bastion_host.this'
+  # saved-plan re-type, approve the destroy, skip the benign row, re-type
+  # again for the re-plan, then confirm the targeted apply.
+  run_up_partial_tty "$P" "$WORK/bin41" "$_a41\ny\nn\n$_a41\ny\n"
+  has "$OUT" "approve: NOTE" \
+    && check "CASE 41: approve.sh NOTICES an approved destroy instead of refusing it" 0 \
+    || check "CASE 41: approve.sh NOTICES an approved destroy instead of refusing it" 1
+  has "$OUT" "REFUSED — --partial cannot target" \
+    && check "CASE 41a: and the O-05 refusal is gone, not merely unreached" 1 \
+    || check "CASE 41a: and the O-05 refusal is gone, not merely unreached" 0
+  # COUNTED. The saved plan gates once and the re-plan gates again; one
+  # occurrence would mean the targeted path was never gated, which is the
+  # whole question R-58 turns on.
+  _n41="$(grep -ac 'to confirm, re-type this address exactly' <<<"$OUT")"
+  [ "$_n41" -eq 2 ] \
+    && check "CASE 41b: and U8's re-type fires TWICE -- saved plan AND re-plan" 0 \
+    || { echo "   re-type prompts seen: $_n41 (want 2)"
+         check "CASE 41b: and U8's re-type fires TWICE -- saved plan AND re-plan" 1; }
+  grep -a -- '-target=module.bastion.azurerm_bastion_host.this' "$ARGV_LOG" >/dev/null \
+    && check "CASE 41c: and the destroy is actually in the targeted argv" 0 \
+    || check "CASE 41c: and the destroy is actually in the targeted argv" 1
+  grep -a 'apply -input' "$CALLS" >/dev/null \
+    && check "CASE 41d: and the apply runs once both gates are satisfied" 0 \
+    || check "CASE 41d: and the apply runs once both gates are satisfied" 1
+
+  # THE CONTROL, and what it does NOT control, because the first draft
+  # over-claimed. It is not true that "without this, every assertion above is
+  # satisfied by a script that stopped gating the re-plan" -- CASE 41b already
+  # fails against exactly that script, counting one re-type prompt instead of
+  # two. What this adds is the OUTCOME: that a wrong answer at the second gate
+  # applies nothing. Note 41e/41f alone would survive a no-gate script, since
+  # the wrong address would then be eaten by the re-plan's own [y/N] prompt --
+  # so 41b and this control are load-bearing together and neither alone.
+  P="$WORK/p41b"; scratch_project "$P" yes true false
+  cp "$UP" "$P/scripts/up.sh"; cp "${SELF_DIR}/scripts/approve.sh" "$P/scripts/approve.sh"
+  make_stubs "$WORK/bin41b" terraform destroyfirst 0 approveddestroy
+  run_up_partial_tty "$P" "$WORK/bin41b" "$_a41\ny\nn\nnot.the.address\ny\n"
+  grep -a 'apply -input' "$CALLS" >/dev/null \
+    && check "CASE 41e: a WRONG address at the re-plan's gate applies NOTHING" 1 \
+    || check "CASE 41e: a WRONG address at the re-plan's gate applies NOTHING" 0
+  [ "$RC" -ne 0 ] \
+    && check "CASE 41f: and the run fails rather than succeeding quietly" 0 \
+    || check "CASE 41f: and the run fails rather than succeeding quietly (rc=$RC)" 1
+
+  # THE OTHER HALF OF THE AXIS, and it exists because the first draft of
+  # approve.sh's own NOTICE stated it BACKWARDS: it told the operator that up
+  # "refuses outright when confirmDestroy is false", when false is precisely
+  # the setting under which up ASKS, and TRUE is the one that applies on
+  # sight. Review measured an approved destroy applying with zero re-type
+  # prompts while that sentence was on screen promising one. The wording is
+  # fixed; this pins it, because a corrected sentence that nothing checks
+  # goes stale exactly like the one it replaced.
+  P="$WORK/p41c"; scratch_project "$P" yes true true
+  cp "$UP" "$P/scripts/up.sh"; cp "${SELF_DIR}/scripts/approve.sh" "$P/scripts/approve.sh"
+  make_stubs "$WORK/bin41c" terraform destroyfirst 0 approveddestroy
+  run_up_partial_tty "$P" "$WORK/bin41c" 'y\nn\ny\n'
+  _n41c="$(grep -ac 'to confirm, re-type this address exactly' <<<"$OUT")"
+  [ "$_n41c" -eq 0 ] \
+    && check "CASE 41g: with confirmDestroy TRUE the re-type is never asked" 0 \
+    || { echo "   re-type prompts seen: $_n41c (want 0)"
+         check "CASE 41g: with confirmDestroy TRUE the re-type is never asked" 1; }
+  has "$OUT" "destroy permitted" \
+    && check "CASE 41h: and U8 says it PERMITTED the destroy rather than gating it" 0 \
+    || check "CASE 41h: and U8 says it PERMITTED the destroy rather than gating it" 1
+  grep -a 'apply -input' "$CALLS" >/dev/null \
+    && check "CASE 41i: and the destroy is applied on sight, which is the documented behaviour" 0 \
+    || check "CASE 41i: and the destroy is applied on sight, which is the documented behaviour" 1
+else
+  skip_check "CASE 41: no 'script' binary, cannot drive a pty"
 fi
 
 echo "test_m07_up: $pass passed, $fail failed, $skipped skipped"

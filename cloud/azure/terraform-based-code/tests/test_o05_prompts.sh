@@ -197,38 +197,42 @@ has "not a terminal" "$OUT" "CASE 17b: and it still says why"
 OUT="$( cd "$WORK/cwd" && printf 'y\nn\n' | PLAN_JSON="$P_TWO" bash "$ROOT/scripts/approve.sh" --partial tfplan 2>&1; echo "rc=$?" )"
 hasnt "rc=0" "$OUT" "CASE 18: --partial over a pipe is refused"
 
-# CASE 19 — --partial MUST REFUSE TO TARGET A DESTROY OR REPLACE (round-1 F6).
-# U8's elevated re-type runs in up.sh against THE SAVED PLAN. --partial then
-# discards that plan and applies -target from CONFIGURATION, so a destroy on
-# that path would be gated by nothing but terraform's generic "Enter a value:"
-# -- the reflex keystroke U8's address re-type exists to defeat.
-# THAT WAS THE WHOLE REASON, AND HALF OF IT EXPIRED AT R-46. This said up.sh
-# "CANNOT re-gate it", citing CASE 21 in tests/test_m07_up.sh ("up NEVER runs
-# `plan` in any arm"). R-46 relaxed that invariant for this one path: --partial
-# plans to a FILE, destroy_gate runs on THAT file, and that file is applied
-# (CASE 38 in tests/test_m07_up.sh drives a destroy that exists ONLY in the
-# re-plan and proves it is gated). So the targeted path is no longer ungated.
-# The refusal asserted below is KEPT as defence in depth -- approving a destroy
-# and then targeting it is better served by the atomic apply the operator
-# actually reviewed -- and lifting it is filed as R-58 rather than assumed.
-# Skipping a destroy is fine; it is APPROVING one under --partial that is not.
+# CASE 19 — --partial MAY TARGET A DESTROY, AND SAYS SO (R-58, amended).
+# O-05 REFUSED this, and the reason was true when written: U8's elevated
+# re-type ran in up.sh against THE SAVED PLAN, --partial discarded that plan
+# and applied -target from CONFIGURATION, so a destroy on that path met
+# nothing but terraform's generic "Enter a value:" -- the reflex keystroke
+# U8's address re-type exists to defeat.
+# R-46 ENDED THAT. --partial plans to a FILE, `destroy_gate` runs on THAT
+# file, and that file is applied (CASE 38 in tests/test_m07_up.sh drives a
+# destroy that exists ONLY in the re-plan and proves it is gated). The
+# refusal was kept one row longer as defence in depth and then LIFTED by
+# operator ruling, which is this row.
+# THESE CASES ARE AMENDED, NOT DELETED, and that is the point of them. They
+# pinned the refusal; they now pin the NOTICE and the exit status, so the
+# lift is a decision the suite records rather than a behaviour that quietly
+# stopped happening. A deleted case would have left nothing to notice if the
+# refusal came back, or if the notice went silent.
 # THE FIXTURE NEEDS THREE ITEMS AND A SKIP. With everything approved,
-# --partial degrades to the ATOMIC saved-plan apply (nothing to target), and
-# on that path U8 in up.sh DOES gate the destroy -- so it is safe, and a
-# two-item y/y fixture would have forced a refusal of a path that is fine.
-# The hazard needs BOTH an approved destroy AND a skip, because only then is
-# a targeted apply actually built.
+# --partial degrades to the ATOMIC saved-plan apply (nothing to target), so
+# only an approved destroy PLUS a skip actually builds a targeted apply --
+# which is the shape this case has to exercise.
 P_DESTROY="$(mkplan "$(rc '["create"]' 'a.safe' 'null' '{"k":1}'),$(rc '["delete"]' 'b.gone' '{"k":1}' 'null'),$(rc '["create"]' 'c.third' 'null' '{"k":1}')")"
 OUT="$(run_walk 'y\ny\nn\n' "$P_DESTROY" --partial)"
-hasnt "rc=0" "$OUT" "CASE 19: approving a DELETE under --partial is refused"
-has "U8" "$OUT" "CASE 19b: and it cites U8 as the reason"
-[ -s "$TARGETS" ] && bad "CASE 19c: and no targets file is left behind" || ok "CASE 19c: and no targets file is left behind"
+has "rc=0" "$OUT" "CASE 19: approving a DELETE under --partial is ALLOWED"
+has "U8" "$OUT" "CASE 19b: and it still cites U8, now as a notice not a refusal"
+has "NOT refused" "$OUT" "CASE 19c: and it says in words that it is not refusing"
+has "b.gone" "$OUT" "CASE 19d: and it NAMES the destructive address it let through"
+hasnt "REFUSED" "$OUT" "CASE 19e: and the old refusal wording is gone"
+check "CASE 19f: and the destroy IS in the targeted set" \
+  "$(tr '\n' ' ' < "$TARGETS" 2>/dev/null)" "a.safe b.gone "
 
 # CASE 20 — a REPLACE is a destroy (`scripts/up.sh`'s "A REPLACE IS A DESTROY"
-# header note records this), so it is refused too
+# header note records this), so it takes the same path: allowed, and named.
 P_REPL2="$(mkplan "$(rc '["create"]' 'a.safe' 'null' '{"k":1}'),$(rc '["delete","create"]' 'b.rebuilt' '{"k":1}' '{"k":2}'),$(rc '["create"]' 'c.third' 'null' '{"k":1}')")"
 OUT="$(run_walk 'y\ny\nn\n' "$P_REPL2" --partial)"
-hasnt "rc=0" "$OUT" "CASE 20: approving a REPLACE under --partial is refused"
+has "rc=0" "$OUT" "CASE 20: approving a REPLACE under --partial is ALLOWED"
+has "b.rebuilt" "$OUT" "CASE 20b: and the replace is named in the notice too"
 
 # CASE 21 — SKIPPING the destroy is fine: the targeted set is then destroy-free,
 # so the reason to refuse does not apply. This is the case that stops the guard

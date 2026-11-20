@@ -1522,8 +1522,8 @@ golden "CASE 3: the y/n/a walk matches tests/data/approve_walk.expected" \
 
 # CASE 4 — the same answers under --partial render the PARTIAL verdict and the
 # -target list instead. The plan is deliberately free of deletes and replaces:
-# approve.sh REFUSES --partial over a destroy (U8), and that refusal has its
-# own case in tests/test_o05_prompts.sh.
+# approve.sh NOTICES a destroy under --partial (U8) and proceeds since R-58;
+# that notice has its own case in tests/test_o05_prompts.sh.
 run_pty "$DATA/approve_plan_partial.json" 'y,n,a' --partial tfplan
 golden "CASE 4: --partial matches tests/data/approve_partial.expected" \
        "$WORK/out" approve_partial.expected
@@ -1635,9 +1635,10 @@ golden "CASE 9: the U7 no-op matches tests/data/approve_u7.expected" \
 # 0, so the saved plan is applied ATOMICALLY rather than targeted -- the R-9
 # default, taken even under --partial. Item 3 is a `delete`, which is fine
 # here: U8's elevated confirm lives in up.sh over the saved plan, and only
-# --partial's re-plan-from-configuration path refuses a destroy -- see
-# CASE 19 in tests/test_o05_prompts.sh, which pins that refusal for a DELETE
-# while CASE 20 in tests/test_o05_prompts.sh pins the same guard for a
+# --partial's re-plan-from-configuration path NOTICES a destroy and proceeds
+# since R-58 -- see
+# CASE 19 in tests/test_o05_prompts.sh, which pins that notice for a DELETE
+# while CASE 20 in tests/test_o05_prompts.sh pins the same path for a
 # REPLACE. This comment cited the replace case for a delete until round 3.
 # check_refs.py cannot catch a citation that RESOLVES but points at the
 # SIBLING, so that class stays on the reader -- and note that every case
@@ -1933,7 +1934,8 @@ golden "CASE 12: nothing approved matches tests/data/approve_none.expected" \
 #         writes it before :623, so on every reachable path it has nothing to
 #         remove" -- and that argument is CORRECT for the DELETION it swept
 #         and WRONG as a verdict on the site (R47-F2, CASE 88). `n,n,y,n` over
-#         approve_plan_walk.json with `--partial` enters the refusal at :610,
+#         approve_plan_walk.json with `--partial` enters that block (a NOTICE
+#         since R-58, a refusal when this was written),
 #         so the line executes; and an UNQUOTED `rm` with nothing to remove
 #         removes something ELSE. The deletion mutant stays adjudicated
 #         equivalent. The site is now asserted by CASE 88 on the unquote axis,
@@ -1988,33 +1990,30 @@ golden "CASE 12: nothing approved matches tests/data/approve_none.expected" \
 # annotation, so only items 3 and 4 carry it. That asymmetry is invisible to
 # a substring oracle and is exactly the kind of thing a golden is for.
 run_pty "$DATA/approve_plan_walk.json" 'n,a' --partial tfplan
-golden "CASE 13: the U8 refusal after 'a' matches tests/data/approve_partial_destroy.expected" \
+golden "CASE 13: the U8 notice after 'a' matches tests/data/approve_partial_destroy.expected" \
        "$WORK/out" approve_partial_destroy.expected
 
-# CASE 14 — AND NO TARGETS FILE EXISTS AFTER THE REFUSAL. This is the
+# CASE 14 — AND THE TARGETS FILE HOLDS EXACTLY WHAT WAS APPROVED. This is the
 # load-bearing half: up.sh applies what is in that file, not what was printed,
-# so a refusal that printed correctly and still wrote the file would be the
-# worst of both.
-# WHAT IT ASSERTS IS ABSENCE, NOT REMOVAL, AND THE DIFFERENCE IS NOT PEDANTIC.
-# An earlier draft said "the refusal branch `rm -f`s it; this asserts the
-# removal rather than trusting it". The round-3 reviewer deleted that `rm -f`
-# and this suite stayed at 29/0, because the absence is already guaranteed
-# upstream: approve.sh clears $TARGETS_FILE at the top of EVERY run and
-# hard-fails if it cannot, and the only write happens AFTER the refusal has
-# exited. So that `rm -f` is belt-and-braces on an unreachable path and this
-# case cannot see it go. What the case DOES catch is the failure that matters
-# -- a targets file present when the refusal fired -- verified by writing one
-# before the guard and dropping the `rm`, which scores FAIL here.
+# so the file and the summary disagreeing is the worst of both.
+# INVERTED AT R-58, AND AMENDED RATHER THAN DELETED. Until then --partial
+# REFUSED a targeted set containing a destroy, and this case asserted that no
+# targets file survived that refusal. The refusal is gone on the operator's
+# ruling, so the absence it asserted would now be a BUG -- the run is supposed
+# to proceed. Deleting the case would have left the far more dangerous
+# direction uncovered: a notice that prints correctly while writing the wrong
+# addresses, or none. So it now asserts the CONTENT, which is the thing up.sh
+# acts on, and is strictly stronger than the absence ever was.
 # ORDER-COUPLED TO CASE 13 ON PURPOSE, and said so for the same reason CASE 5
 # says it: this reads the artefact CASE 13's run did or did not leave. Because
 # approve.sh clears the file at the start of every run, this case would still
 # PASS if CASE 13 were moved or deleted -- it would simply be asserting
 # nothing. The coupling is to CASE 13 having run immediately above.
-if [ -e "$WORK/cwd/tfplan.targets" ]; then
-  bad "CASE 14: the refusal left a tfplan.targets behind"
-  cat "$WORK/cwd/tfplan.targets"
+_t14="$(tr '\n' ' ' < "$WORK/cwd/tfplan.targets" 2>/dev/null)"
+if [ "$_t14" = "module.aks.azurerm_kubernetes_cluster.this module.bastion.azurerm_bastion_host.this module.access.azurerm_role_assignment.admin " ]; then
+  ok "CASE 14: and tfplan.targets holds exactly the three approved addresses"
 else
-  ok "CASE 14: and no tfplan.targets survives the refusal"
+  bad "CASE 14: tfplan.targets does not hold the approved set (got: $_t14)"
 fi
 
 # ---------------------------------------------------------------------------
@@ -2048,17 +2047,19 @@ fi
 
 # CASE 15 — the refusal transcript when `a` is typed at the destroying item.
 run_pty "$DATA/approve_plan_walk.json" 'n,n,a' --partial tfplan
-golden "CASE 15: the U8 refusal with 'a' typed AT the delete matches tests/data/approve_partial_destroy_by_a.expected" \
+golden "CASE 15: the U8 notice with 'a' typed AT the delete matches tests/data/approve_partial_destroy_by_a.expected" \
        "$WORK/out" approve_partial_destroy_by_a.expected
 
-# CASE 16 — and this path leaves no targets file either. ORDER-COUPLED TO
+# CASE 16 — and this path writes its own approved set too. ORDER-COUPLED TO
 # CASE 15, for the reason CASE 14 states about CASE 13: it reads the artefact
-# the run above did or did not leave.
-if [ -e "$WORK/cwd/tfplan.targets" ]; then
-  bad "CASE 16: the refusal left a tfplan.targets behind"
-  cat "$WORK/cwd/tfplan.targets"
+# the run above left. Inverted at R-58 with CASE 14 and for the same reason:
+# the destroy is no longer refused, so what matters is that the file names
+# the two items that WERE approved and not the two that were not.
+_t16="$(tr '\n' ' ' < "$WORK/cwd/tfplan.targets" 2>/dev/null)"
+if [ "$_t16" = "module.bastion.azurerm_bastion_host.this module.access.azurerm_role_assignment.admin " ]; then
+  ok "CASE 16: and tfplan.targets holds exactly the two approved addresses"
 else
-  ok "CASE 16: and no tfplan.targets survives that refusal either"
+  bad "CASE 16: tfplan.targets does not hold that approved set (got: $_t16)"
 fi
 
 # ---------------------------------------------------------------------------
@@ -2105,13 +2106,13 @@ fi
 # CASE 17 — the *replace* arm: approve the import+replace, skip the
 # import+delete, so only the former can trigger the refusal.
 run_pty "$DATA/approve_plan_compound.json" 'y,y,n,n,n' --partial tfplan
-golden "CASE 17: the U8 refusal over an import+replace matches tests/data/approve_compound_replace.expected" \
+golden "CASE 17: the U8 notice over an import+replace matches tests/data/approve_compound_replace.expected" \
        "$WORK/out" approve_compound_replace.expected
 
 # CASE 18 — the *delete* arm: approve the import+delete, skip the
 # import+replace. Same fixture, same refusal text, the OTHER glob alternative.
 run_pty "$DATA/approve_plan_compound.json" 'y,n,y,n,n' --partial tfplan
-golden "CASE 18: the U8 refusal over an import+delete matches tests/data/approve_compound_delete.expected" \
+golden "CASE 18: the U8 notice over an import+delete matches tests/data/approve_compound_delete.expected" \
        "$WORK/out" approve_compound_delete.expected
 
 # ---------------------------------------------------------------------------
@@ -3066,8 +3067,10 @@ replay_spacedinput() {
 }
 # ---- THE DIRECTORY AS THE ARTEFACT (CASES 87-89, R47-F1/F2) ----------------
 # EVERY OTHER CASE IN THIS FILE GOLDENS A STREAM OR A FILE approve.sh WRITES,
-# AND THAT IS WHY FOUR `rm -f "$TARGETS_FILE"` SITES SAT UNCOVERED FOR EIGHT
-# ROUNDS. The harm an unquoted `rm` does is a file that is no longer THERE:
+# AND THAT IS WHY THE `rm -f "$TARGETS_FILE"` SITES SAT UNCOVERED FOR EIGHT
+# ROUNDS. (There were FOUR when this was written; R-58 removed the refusal's,
+# leaving three -- derive with `grep -n 'rm -f "$TARGETS_FILE"' scripts/approve.sh`
+# rather than trusting either number.) The harm an unquoted `rm` does is a file that is no longer THERE:
 # with a plan named `my plan.tfplan`, `rm -f $TARGETS_FILE` expands to
 # `rm -f my plan.tfplan.targets` and deletes a bystander called `my` while
 # leaving the file it meant to delete alone. Neither stdout, stderr nor the
@@ -3098,10 +3101,10 @@ replay_stale_spaced() {
       bash "${MUT_APPROVE:-$APPROVE}" --partial "my plan.tfplan" >"$WORK/out" 2>&1 )
   dirlist "$WORK/stalesp" "$?"
 }
-# CASE 88's cwd: the U8 destroy/replace refusal (scripts/approve.sh:617-627)
+# CASE 88's cwd: the U8 destroy/replace NOTICE (scripts/approve.sh:617-628)
 # reached with a SPACED plan name. `n,n,y,n` over approve_plan_walk.json
 # approves exactly the `delete` row and skips the rest, which enters the
-# refusal at :610.
+# notice block and then goes on to write the targets file.
 # IT IS NOT "THE ONLY COMBINATION THAT ENTERS THAT BRANCH", WHICH IS WHAT THIS
 # COMMENT SAID FOR ONE ROUND (R48-F1). THE CORRECTION THAT REPLACED IT NAMED
 # EXACTLY TWO CASES AND WAS ITSELF INCOMPLETE (R49-F3) -- the same defect one
@@ -3110,7 +3113,7 @@ replay_stale_spaced() {
 # SEVEN existing cases GOLDEN the refusal -- "golden", not "enter": entering
 # is a larger set, counted further down. Derived with the SAME glob the gate
 # uses, on ONE line so it pastes:
-#   grep -l 'cannot target a destroy or a replace' tests/data/approve_*.expected
+#   grep -l 'the approved set includes a destroy or a replace' tests/data/approve_*.expected
 # -> 7 goldens, consumed by CASES 13, 15, 17, 18, 64, 68 and 76; every one of
 # those replays passes `--partial tfplan`; six golden $WORK/out and CASE 76
 # goldens $WORK/err. GATED by EXPECT_610_GOLDENS in CASE 21, which counts
@@ -3118,12 +3121,13 @@ replay_stale_spaced() {
 # here once said "the CASE count is 8 AND gated by EXPECT_610_GOLDENS" when
 # the gate held 7 goldens (R55-F1).
 # CASE 88 IS NOT AN EIGHTH SUCH CASE. Its golden,
-# tests/data/approve_spaced_u8_dir.expected, is a DIRLIST of FOUR lines
-# (approve_ci.yaml, my, my plan.tfplan, rc=1) carrying ZERO occurrences of the
-# refusal text, which is exactly why the grep above does not find it. What it
-# contributes is an artefact that SEES THE CLEANUP at :619: all seven
-# transcript goldens reach that line on every run and none can observe it,
-# because a deleted bystander leaves no trace in stdout or stderr.
+# tests/data/approve_spaced_u8_dir.expected, is a DIRLIST of FIVE lines
+# (approve_ci.yaml, my, my plan.tfplan, my plan.tfplan.targets, rc=0) carrying
+# ZERO occurrences of the notice text, which is exactly why the grep above
+# does not find it. R-58 INVERTED what it contributes: it used to be the only
+# artefact that could see the refusal's CLEANUP, and now it is the only one
+# that can see the WRITE -- a file's existence leaves no trace in a stream
+# either way, which is why a dirlist and not a transcript.
 # THE DIRLIST IS SUFFICIENT HERE, NOT UNIQUELY CAPABLE (R56-F2) -- `golden()`
 # diffs whatever path $ART names, and this suite already points $ART at plain
 # files (replay_targets, replay_bstgt), so $ART="$WORK/u8sp/my" would observe
@@ -3600,7 +3604,8 @@ mut "the empty-targets guard loses its quotes and is silently disarmed" \
     '635s|\[ ! -s "\$TARGETS_FILE" \]|[ ! -s $TARGETS_FILE ]|' \
     replay_spacedpartial_err approve_spaced_partial_err.expected \
     'if \[ ! -s "\$TARGETS_FILE" \]; then'
-# THE FOUR `rm -f "$TARGETS_FILE"` SITES, THREE OF WHICH WERE CARRIED AS
+# THE `rm -f "$TARGETS_FILE"` SITES (four when written, three since R-58 took
+# the refusal's away), MOST OF WHICH WERE CARRIED AS
 # RESIDUE OR AS EQUIVALENT MUTANTS UNTIL ROUND 47 BUILT A cwd THAT REACHES
 # THEM (R47-F1, R47-F2). Each is goldened by a DIRECTORY LISTING, because what
 # an unquoted `rm` destroys is a file's EXISTENCE and no stream can see that.
@@ -3616,10 +3621,21 @@ mut "the stale-targets removal loses its quotes, so a spaced plan name makes it 
     '115s|rm -f "\$TARGETS_FILE"|rm -f $TARGETS_FILE|' \
     replay_stale_spaced approve_spaced_stale_dir.expected \
     '^rm -f "\$TARGETS_FILE" 2>/dev/null$'
-mut "the U8 refusal's cleanup loses its quotes and removes a bystander instead" \
-    '626s|rm -f "\$TARGETS_FILE"|rm -f $TARGETS_FILE|' \
+# RE-AIMED AT R-58. This mutant used to unquote the U8 refusal's own
+# `rm -f "$TARGETS_FILE"`, and that line went with the refusal. The golden it
+# guards did not become meaningless, it INVERTED: after a destructive approval
+# with a spaced plan name the directory now contains the targets file instead
+# of not containing it, so the mutation that golden detects is the one that
+# stops it being written correctly. SAME SED AS THE MUTANT BELOW, character
+# for character -- a different REPLAY and a different golden are the whole
+# difference, since this is the only mutant that reaches the DESTRUCTIVE path
+# with a spaced name. So the census headline counts this one MUTATION twice,
+# as two mutants; it buys a second golden's sensitivity proof, not a second
+# site, and saying so here is cheaper than a reader deriving it in surprise.
+mut "the targets-file redirect loses its quotes on the U8 path, so nothing is written" \
+    '630s|> "\$TARGETS_FILE"|> $TARGETS_FILE|' \
     replay_u8_spaced approve_spaced_u8_dir.expected \
-    '^  rm -f "\$TARGETS_FILE" 2>/dev/null$' '' 1
+    '> "\$TARGETS_FILE"; then$'
 mut "the write-failure cleanup loses its quotes and removes a bystander instead" \
     '632s|rm -f "\$TARGETS_FILE"|rm -f $TARGETS_FILE|' \
     replay_wrfail_spaced approve_spaced_wrfail_dir.expected \
@@ -4123,10 +4139,10 @@ mut "the ABORTED refusal goes to STDOUT instead of stderr" \
     '/were skipped and/s/ >&2$//' \
     replay_errabort approve_err_aborted.expected \
     'were skipped and'
-mut "the U8 --partial refusal goes to STDOUT instead of stderr" \
-    '/cannot target a destroy/s/ >&2$//' \
+mut "the U8 --partial NOTICE goes to STDOUT instead of stderr" \
+    '/the approved set includes a destroy/s/ >&2$//' \
     replay_erru8 approve_err_u8.expected \
-    'cannot target a destroy'
+    'the approved set includes a destroy'
 mut "the nobody-left-to-ask refusal goes to STDOUT instead of stderr" \
     '/nobody left to ask/s/ >&2$//' \
     replay_errnobody approve_err_nobody.expected \
@@ -4411,8 +4427,11 @@ N_REPLAYS="$(grep -cE '^replay_[A-Za-z0-9_]+[[:space:]]*\(\)' "$SELF")"
 c21_eq "the replay-function population is the one this suite was built with" \
        "$N_REPLAYS" "$EXPECT_REPLAYS"
 EXPECT_610_GOLDENS=7
-N_610_GOLD="$(grep -lE 'cannot target a destroy or a replace' "$DATA"/approve_*.expected | wc -l | tr -d ' ')"
-c21_eq "the goldens asserting the U8 --partial refusal are the ones this suite was built with" \
+# The SENTENCE changed at R-58 (refusal -> notice) and the COUNT did not, which
+# is worth stating: the same seven goldens reach this path, they just record
+# that it proceeds. A count that happened to stay put is still a derived count.
+N_610_GOLD="$(grep -lE 'the approved set includes a destroy or a replace' "$DATA"/approve_*.expected | wc -l | tr -d ' ')"
+c21_eq "the goldens asserting the U8 --partial notice are the ones this suite was built with" \
        "$N_610_GOLD" "$EXPECT_610_GOLDENS"
 
 # ---------------------------------------------------------------------------
@@ -5420,7 +5439,7 @@ fi
 # :612 runs only when a DESTRUCTIVE item has been approved, and the round-34
 # backslash fixture is create+update. `n,y` approves the delete and nothing else.
 run_pty "$DATA/approve_plan_backslash_destroy.json" 'n,y' --partial tfplan
-golden "CASE 64: the U8 destroy refusal names the destroyed address VERBATIM, matching tests/data/approve_bsdestroy.expected" \
+golden "CASE 64: the U8 destroy notice names the destroyed address VERBATIM, matching tests/data/approve_bsdestroy.expected" \
        "$WORK/out" approve_bsdestroy.expected
 
 # CASE 65 — `IFS=` ON THE ANSWER READ (scripts/approve.sh:531), WHOSE FIXTURE
@@ -5615,7 +5634,7 @@ golden "CASE 75: the ABORTED-without---partial refusal is on STDERR, all five li
 # CASE 76 — and for the U8 destroy/replace refusal (scripts/approve.sh:618-625),
 # the longest of them, which also prints the offending address.
 run_pty_err "$DATA/approve_plan_walk.json" 'n,a' --partial tfplan
-golden "CASE 76: the U8 destroy/replace refusal is on STDERR, with the offending address, matching tests/data/approve_err_u8.expected" \
+golden "CASE 76: the U8 destroy/replace notice is on STDERR, with the offending address, matching tests/data/approve_err_u8.expected" \
        "$WORK/err" approve_err_u8.expected
 
 # CASE 77 — and for the refusal that only a CLOSED stdin can reach
@@ -5951,7 +5970,7 @@ golden "CASE 87: a spaced plan name's stale targets file is removed without touc
 # the same thing round 20's :625 argument missed -- an unquoted `rm` with
 # nothing to remove does not do nothing, it removes a DIFFERENT file.
 replay_u8_spaced
-golden "CASE 88: the U8 --partial refusal cleans up without deleting a bystander, matching tests/data/approve_spaced_u8_dir.expected" \
+golden "CASE 88: the U8 --partial notice writes its targets without clobbering a bystander, matching tests/data/approve_spaced_u8_dir.expected" \
        "$WORK/dirlist" approve_spaced_u8_dir.expected
 
 # CASE 89 — THE WRITE-FAILURE CLEANUP (scripts/approve.sh:632). Round 20 wrote
@@ -6003,9 +6022,11 @@ fi
 # ASSERTION COUNT, NOT THE ASSERTION CONTENT. Round 11 measured the gap --
 # changing `-e` to `-d` at CASE 14's test hollows out the assertion this file
 # calls "the load-bearing half" while the count stays put and the suite prints
-# a clean green. Proven hollow against a real regression: with the U8 refusal
-# made to WRITE $TARGETS_FILE instead of removing it, the pristine suite fails
-# CASE 14 and the one-character edit makes it pass. So CASE 23 closes the
+# a clean green. Proven hollow against a real regression: when the U8 path
+# still REFUSED, making it write $TARGETS_FILE instead of removing it failed
+# CASE 14 on the pristine suite and passed with the one-character edit. (R-58
+# made writing the file the correct behaviour, so CASE 14 now asserts its
+# CONTENTS; the measurement stands as the record of what was shown then.) So CASE 23 closes the
 # DELETION class that round 10 found; it does not close the HOLLOWING class.
 # CASE 23 IS ALSO ITSELF THE ONE ASSERTION NOTHING GATES: deleting these seven
 # lines while leaving the banner above leaves the suite GREEN at
