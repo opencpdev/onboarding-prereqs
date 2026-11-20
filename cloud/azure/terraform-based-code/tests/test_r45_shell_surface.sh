@@ -31,11 +31,20 @@
 #      suites would bury a production item's list under the branches of the
 #      tests that check it).
 #
-# WHY CASE 4 EXISTS. Every assertion here passes just as well against a tool
-# that emits one item per line of the file. CASE 4 empties the shell table in a
-# COPY and requires the earlier cases to go RED, so a green run means the
-# patterns did the work rather than the assertions being satisfiable by
-# anything.
+# WHY CASE 4 EXISTS. It mutates the SCANNER in a copy, in both directions, and
+# requires the earlier cases' subjects to react: they must vanish when the
+# scanner emits nothing, and reappear when it emits one item per added line.
+#
+# This banner used to claim that every assertion here would pass against a tool
+# emitting one item per line, which is why CASE 4 was needed at all. R-59 built
+# that strawman and ran the suite against it: the claim is FALSE, and the
+# clause-splitting and noise-discipline assertions go red against it unaided.
+# The sentence was never measured, it was reasoned — the direction prose always
+# goes, and the second instance of it in this suite's lineage after R-57
+# measured the same false sentence in its own banner. What CASE 4 actually buys
+# is the OTHER direction, which nothing else here covers: that the three items
+# CASES 1-3 name by hand disappear when the scanner stops working, and that
+# they do so by the scanner emitting an empty list rather than a traceback.
 #
 # CASES: 1-7 — see the banners below; check_refs.py asserts the banners equal
 # this declared set, and tests/check_refs.py's DECLARING_SUITES must name this
@@ -222,28 +231,46 @@ grep -q 'MODE:-plain' "$SAMPLE_OUT" \
   || check "and a \${VAR:-default} fallback is an item" 1
 
 # =============================================================================
-# CASE 4 — all of the above is FALSIFIABLE: emptying the shell table goes RED.
+# CASE 4 — all of the above is FALSIFIABLE: neutering the scanner goes RED.
 # =============================================================================
-# Without this, every assertion in CASES 1-3 is equally satisfied by a tool
-# that prints every line of every file, and a green run would mean nothing.
+# TWO mutants, because each proves one direction and neither proves both.
+#
+#   NEUTERED — `_shell_items` returns nothing, so the three decision points
+#   CASES 1-3 name by hand must DISAPPEAR. This case emptied `SHELL_SURFACE`
+#   instead until R-59: that table feeds only `_SHELL_HOW`, the advice lookup,
+#   so emptying it raised `KeyError: 'branch clause'` and the three assertions
+#   were satisfied by a TRACEBACK — which contains none of the strings they
+#   grep for, and so passes against a correct scanner and a broken one alike.
+#   The mutant now returns an empty list and its output is required to carry no
+#   traceback. R-57 found and fixed the identical shape in its own CASE 4.
+#
+#   EVERYTHING — `_shell_items` emits one item per added line. The same three
+#   assertions must go RED against it, which is what stops them being satisfied
+#   by any output that merely fails to contain three strings.
 MUTANT="$WORK/mutant.py"
-python3 - "$NS" "$MUTANT" <<'MUT_EOF'
-import re, sys
+CONTROL="$WORK/control.py"
+python3 - "$NS" "$MUTANT" "$CONTROL" <<'MUT_EOF'
+import sys
 src = open(sys.argv[1]).read()
-m = re.search(r"\nSHELL_SURFACE = \[.*?\n\]\n", src, re.S)
-if not m:
-    sys.stderr.write("MUTANT: no SHELL_SURFACE table to empty\n")
+# The scanner's first statement, inside `_shell_items` and nowhere else.
+anchor = "    stripped = text.strip()\n"
+if src.count(anchor) != 1:
+    sys.stderr.write("MUTANT: cannot locate the shell scanner's entry point\n")
     sys.exit(3)
-out = src[:m.start()] + "\nSHELL_SURFACE = []\n" + src[m.end():]
-if out == src:
-    sys.stderr.write("MUTANT: emptying the table changed nothing\n")
+neutered = src.replace(anchor, "    return []\n" + anchor)
+everything = src.replace(
+    anchor, anchor + '    return [("branch clause", stripped)] if stripped else []\n'
+)
+if neutered == src or everything == src:
+    sys.stderr.write("MUTANT: mutating the scanner changed nothing\n")
     sys.exit(3)
-open(sys.argv[2], "w").write(out)
+open(sys.argv[2], "w").write(neutered)
+open(sys.argv[3], "w").write(everything)
 MUT_EOF
 _mutant_built=$?
 [ "$_mutant_built" -eq 0 ] \
-  && check "the shell table can be isolated and emptied in a copy" 0 \
-  || check "the shell table can be isolated and emptied in a copy" 1
+  && check "the shell scanner can be neutered in a copy" 0 \
+  || check "the shell scanner can be neutered in a copy" 1
 
 if [ "$_mutant_built" -eq 0 ]; then
   MUT_O04="$WORK/mutant_o04.out"
@@ -252,8 +279,8 @@ if [ "$_mutant_built" -eq 0 ]; then
   ns_run "$MUTANT" "$SANDBOX" "HEAD~1" "HEAD" > "$MUT_SAMPLE"
 
   grep -q 'SHOW_RC' "$MUT_O04" \
-    && check "and with it emptied, the SHOW_RC item DISAPPEARS" 1 \
-    || check "and with it emptied, the SHOW_RC item DISAPPEARS" 0
+    && check "and with it neutered, the SHOW_RC item DISAPPEARS" 1 \
+    || check "and with it neutered, the SHOW_RC item DISAPPEARS" 0
 
   grep -q 'index("create")' "$MUT_O04" \
     && check "and so does the embedded-jq branch" 1 \
@@ -262,10 +289,66 @@ if [ "$_mutant_built" -eq 0 ]; then
   grep -q 'OUT_RC' "$MUT_SAMPLE" \
     && check "and so do the synthetic script's clauses" 1 \
     || check "and so do the synthetic script's clauses" 0
+
+  # The mutation must produce an EMPTY LIST, not a crash. A traceback contains
+  # none of the strings the three assertions above look for, so it would
+  # satisfy all of them while proving nothing about the scanner. This is the
+  # R-59 defect, gated here rather than described above.
+  grep -q 'Traceback' "$MUT_O04" "$MUT_SAMPLE" \
+    && { echo "   the mutant crashed instead of emitting nothing:"
+         grep -m1 -A2 'Traceback' "$MUT_O04" "$MUT_SAMPLE" | sed 's/^/     /'
+         check "and it does so by emitting NOTHING, not by crashing" 1; } \
+    || check "and it does so by emitting NOTHING, not by crashing" 0
+
+  # Absence of a traceback is not completion: a bare `sys.exit("msg")`, the
+  # builder's own refusal, or an empty file would clear the check above while
+  # leaving the three greps satisfied by nothing -- the R-59 vacuity one step
+  # sideways. So require the marker a COMPLETED run prints, in both outputs.
+  grep -q 'no new falsifiable surface' "$MUT_O04" \
+    && check "and the neutered run RAN TO COMPLETION on O-04's diff" 0 \
+    || check "and the neutered run RAN TO COMPLETION on O-04's diff" 1
+
+  grep -q 'no new falsifiable surface' "$MUT_SAMPLE" \
+    && check "and on the synthetic one" 0 \
+    || check "and on the synthetic one" 1
+
+  # The other direction. Each string below is the subject of one disappearance
+  # assertion above; finding it in the EVERYTHING mutant's output is that
+  # assertion measured RED, which is the only thing that distinguishes "the
+  # scanner stopped working" from "this output happens to lack three strings".
+  CTL_O04="$WORK/control_o04.out"
+  CTL_SAMPLE="$WORK/control_sample.out"
+  ns_run "$CONTROL" "$SELF_DIR" "$O04~1" "$O04" > "$CTL_O04"
+  ns_run "$CONTROL" "$SANDBOX" "HEAD~1" "HEAD" > "$CTL_SAMPLE"
+
+  grep -q 'SHOW_RC' "$CTL_O04" \
+    && check "and the SHOW_RC assertion goes RED against a scanner emitting everything" 0 \
+    || check "and the SHOW_RC assertion goes RED against a scanner emitting everything" 1
+
+  grep -q 'index("create")' "$CTL_O04" \
+    && check "and so does the embedded-jq one" 0 \
+    || check "and so does the embedded-jq one" 1
+
+  grep -q 'OUT_RC' "$CTL_SAMPLE" \
+    && check "and so does the synthetic script's" 0 \
+    || check "and so does the synthetic script's" 1
+
+  grep -q 'Traceback' "$CTL_O04" "$CTL_SAMPLE" \
+    && { echo "   the control crashed, so its output proves nothing either:"
+         grep -m1 -A2 'Traceback' "$CTL_O04" "$CTL_SAMPLE" | sed 's/^/     /'
+         check "and the control emits that surface rather than crashing" 1; } \
+    || check "and the control emits that surface rather than crashing" 0
 else
-  check "and with it emptied, the SHOW_RC item DISAPPEARS" 1
+  check "and with it neutered, the SHOW_RC item DISAPPEARS" 1
   check "and so does the embedded-jq branch" 1
   check "and so do the synthetic script's clauses" 1
+  check "and it does so by emitting NOTHING, not by crashing" 1
+  check "and the neutered run RAN TO COMPLETION on O-04's diff" 1
+  check "and on the synthetic one" 1
+  check "and the SHOW_RC assertion goes RED against a scanner emitting everything" 1
+  check "and so does the embedded-jq one" 1
+  check "and so does the synthetic script's" 1
+  check "and the control emits that surface rather than crashing" 1
 fi
 
 # =============================================================================
@@ -372,6 +455,16 @@ check "and it points at the line the item was read from" $?
 # that stops a surviving mutation being recorded as a verdict.
 ns_run "$NS" "$SANDBOX" "HEAD~1" "HEAD" >/dev/null 2>&1
 check "the tool still exits 0 on a diff it can read" $?
+
+# `SHELL_SURFACE` is a pair: a LABEL and the advice printed beside every item
+# carrying it. CASE 4 used to mutate that table, so the advice was covered by
+# accident; R-59 moved the mutation onto the scanner, which is correct and left
+# the advice uncovered -- measured by the reviewer, who replaced the `branch
+# clause` advice with a sentinel and saw the suite stay green. An item whose
+# advice is empty tells the reader to mutate nothing in particular.
+grep -q 'neuter this CLAUSE alone' "$O04_OUT" \
+  && check "and each item still carries the advice its table pairs with the label" 0 \
+  || check "and each item still carries the advice its table pairs with the label" 1
 
 grep -q 'THREE possible causes' "$SAMPLE_OUT" \
   && check "and still prints the three-causes reminder" 0 \
