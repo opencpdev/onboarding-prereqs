@@ -229,11 +229,12 @@ locals {
   # ONE null-safe definition of "the names of the subnets that will be built".
   # R-53 ROUND-1 F1, SECOND INSTANCE: the DL-1 reserved-name preconditions each
   # inlined `[for s in local.items_kept["network.subnets"] : s.name]`, so an
-  # ABSENT name threw `Unsupported attribute` from a precondition that is a
-  # SIBLING of the item-identity guard on the same `terraform_data.validation`
-  # -- and a sibling cannot be protected by that guard the way `main.tf`'s
-  # module arguments are, because `depends_on` orders the MODULE after the
-  # resource, not one precondition after another. Fixing the first raw read in
+  # ABSENT name threw `Unsupported attribute` from a precondition that the
+  # item-identity guard cannot protect: R-41 split the preconditions into one
+  # rule object each, so the two are now separate resources with NO ordering
+  # edge between them, and before that split they were siblings on one
+  # resource -- either way `depends_on` orders a MODULE after the gate, never
+  # one rule after another. Fixing the first raw read in
   # `cidr_subnet_ranges` simply moved the throw here. Hence one local the
   # readers share, rather than a third and fourth copy of the same `try()`.
   subnet_names_kept = [for s in local.items_kept["network.subnets"] : try(coalesce(s.name, ""), "")]
@@ -267,9 +268,12 @@ locals {
       # R-53 ROUND-1 F1: NULL-SAFE, AND THIS ONE WAS MISSED THE FIRST TIME.
       # The round-1 reviewer measured it on the shipped tree: an ABSENT subnet
       # `name` threw `Unsupported attribute` from THIS line and
-      # `terraform_data.validation` never reported at all -- so the new
-      # item-identity precondition was pre-empted by the very opaque failure it
-      # was written to replace. Reproduced before fixing.
+      # the gate never reported at all -- so the new item-identity precondition
+      # was pre-empted by the very opaque failure it was written to replace.
+      # Reproduced before fixing. (R-41 has since split the preconditions into
+      # a rule object each, so an expression error in one no longer silences
+      # the diagnostics of the others; the null-safety below is what keeps
+      # this line from throwing in the first place, and still earns its place.)
       # The sibling reads in this file and in naming.tf were normalised on
       # exactly this reasoning and this one, three locals away, was not. A
       # guard that must be REMEMBERED at each new read of `s.name` is the same

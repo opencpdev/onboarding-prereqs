@@ -222,7 +222,14 @@ run "a_level_lifecycle_block_beats_the_enabled_sugar" {
   # which silenced it here and on 13 other committed fixtures -- a net
   # NARROWING of AC-8. The check now fires on the UNION of explicit and
   # deployed retains, so this explicit retain is warned about again.
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.retained_resources_unmanaged]
+  expect_failures = [
+    terraform_data.v_aks_uami_requires_identity,
+    terraform_data.v_lifecycle_conflict,
+    terraform_data.v_lifecycle_absent_requirement,
+    terraform_data.v_lifecycle_orphaned_dependent,
+    check.aks_apiserver_subnet_size,
+    check.retained_resources_unmanaged,
+  ]
 }
 
 run "the_sugar_beats_defaults_when_they_disagree" {
@@ -357,7 +364,7 @@ run "defaults_supply_create_when_a_level_authors_lifecycle_but_no_enabled" {
   # intents against the new gates. An earlier version of this comment claimed
   # the handoff note predicted it -- the sentence was copy-pasted to four
   # sites and was true at exactly one of them.
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.v_lifecycle_conflict, check.aks_apiserver_subnet_size]
 }
 
 run "a_flow_style_level_lifecycle_is_read_and_reported_as_conflict" {
@@ -396,7 +403,8 @@ run "a_flow_style_level_lifecycle_is_read_and_reported_as_conflict" {
   # the handoff note predicted it -- the sentence was copy-pasted to four
   # sites and was true at exactly one of them.
   expect_failures = [
-    terraform_data.validation,
+    terraform_data.v_lifecycle_conflict,
+    terraform_data.v_lifecycle_orphaned_dependent,
     check.aks_apiserver_subnet_size,
     check.aks_oms_agent_requires_workspace,
   ]
@@ -586,5 +594,9 @@ run "the_defaults_tier_reads_its_values_from_config_and_not_from_a_hardcoded_lit
   # intents against the new gates. An earlier version of this comment claimed
   # the handoff note predicted it -- the sentence was copy-pasted to four
   # sites and was true at exactly one of them.
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [
+    terraform_data.v_lifecycle_conflict,
+    terraform_data.v_lifecycle_absent_requirement,
+    check.aks_apiserver_subnet_size,
+  ]
 }

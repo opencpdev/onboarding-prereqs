@@ -50,7 +50,7 @@ run "authored_loadBalancer_while_the_firewall_WILL_EXIST_is_rejected" {
   # monitoring-without-a-workspace. Declared so this run fails on the E-1
   # property it tests and not on advisories it never set out to exercise.
   expect_failures = [
-    terraform_data.validation,
+    terraform_data.v_outbound_lb_contradicts_firewall,
     check.aks_apiserver_subnet_size,
     check.aks_oms_agent_requires_workspace,
   ]
@@ -69,9 +69,13 @@ run "authored_userDefinedRouting_with_NO_firewall_is_still_rejected" {
   }
 
   expect_failures = [
-    terraform_data.validation,
+
+    terraform_data.v_outbound_udr_requires_firewall,
+
     check.aks_apiserver_subnet_size,
+
     check.aks_oms_agent_requires_workspace,
+
   ]
 }
 
@@ -227,10 +231,7 @@ run "an_UNKNOWN_outboundType_is_rejected" {
     input_file = "tests/data/bad-outbound-enum.yaml"
   }
 
-  expect_failures = [
-    terraform_data.validation,
-    check.aks_apiserver_subnet_size,
-  ]
+  expect_failures = [terraform_data.v_outbound_type_value, check.aks_apiserver_subnet_size]
 }
 
 # ---------------------------------------------------------------------------

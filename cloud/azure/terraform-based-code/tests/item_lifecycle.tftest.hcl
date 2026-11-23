@@ -129,7 +129,7 @@ run "an_item_scope_RETAIN_is_REJECTED_rather_than_silently_destroying" {
     error_message = "the retain-spelled subnet must be the item this run's rejection is about; if it is not in the unsupported set, some other precondition is what failed"
   }
 
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.v_item_lifecycle_keys, check.aks_apiserver_subnet_size]
 }
 
 # ---------------------------------------------------------------------------
@@ -172,7 +172,13 @@ run "lifecycling_away_the_DL4_Network_Contributor_entry_is_REJECTED" {
     input_file = "tests/data/bad-item-lifecycle-drops-network-contributor.yaml"
   }
 
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [
+
+    terraform_data.v_identity_network_contributor_grant,
+
+    check.aks_apiserver_subnet_size,
+
+  ]
 }
 
 # ---------------------------------------------------------------------------
@@ -217,7 +223,7 @@ run "a_deployed_FACT_at_item_scope_is_REJECTED_rather_than_ignored" {
     error_message = "the subnet stating `deployed` must be the item this run's rejection is about"
   }
 
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.v_item_lifecycle_deployed, check.aks_apiserver_subnet_size]
 }
 
 # ---------------------------------------------------------------------------
@@ -250,7 +256,7 @@ run "an_item_that_authors_only_delete_still_resolves_to_CONFLICT_and_is_REJECTED
     error_message = "`source` must still read \"level\" here -- that is what makes this the case a rule written against `source` would miss"
   }
 
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.v_item_lifecycle_keys, check.aks_apiserver_subnet_size]
 }
 
 # ---------------------------------------------------------------------------
@@ -276,7 +282,7 @@ run "lifecycling_away_EVERY_rbac_binding_is_REJECTED" {
     error_message = "access must be CREATED with an EMPTY resolved binding list, or the non-empty clause is not what rejects this file"
   }
 
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.v_access_shape, check.aks_apiserver_subnet_size]
 }
 
 # ---------------------------------------------------------------------------
@@ -339,7 +345,7 @@ run "lifecycling_away_EVERY_roleAssignment_is_REJECTED_on_the_nonempty_clause" {
     error_message = "this fixture must have aks OFF, or the DL-4 clause fires too and the non-empty clause cannot be isolated"
   }
 
-  expect_failures = [terraform_data.validation]
+  expect_failures = [terraform_data.v_identity_shape]
 }
 
 # ===========================================================================
@@ -369,7 +375,7 @@ run "lifecycling_away_a_RESERVED_subnet_a_level_needs_is_REJECTED" {
     error_message = "bastion must be CREATED in this fixture, or the DL-1 guard is not reached and the run proves nothing"
   }
 
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.v_bastion_subnet, check.aks_apiserver_subnet_size]
 }
 
 run "lifecycling_away_the_subnet_aks_nodeSubnet_names_is_REJECTED" {
@@ -384,7 +390,7 @@ run "lifecycling_away_the_subnet_aks_nodeSubnet_names_is_REJECTED" {
     error_message = "aks must be CREATED in this fixture, or the nodeSubnet guard is not reached"
   }
 
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.v_aks_node_subnet_exists, check.aks_apiserver_subnet_size]
 }
 
 run "lifecycling_away_EVERY_subnet_is_REJECTED" {
@@ -399,7 +405,17 @@ run "lifecycling_away_EVERY_subnet_is_REJECTED" {
     error_message = "every subnet must resolve to create:false here -- if any survives, the non-empty guard is not the clause under test"
   }
 
-  expect_failures = [terraform_data.validation]
+  expect_failures = [
+
+    terraform_data.v_network_shape,
+
+    terraform_data.v_bastion_subnet,
+
+    terraform_data.v_aks_node_subnet_exists,
+
+    terraform_data.v_aks_apiserver_subnet_exists,
+
+  ]
 }
 
 # ---------------------------------------------------------------------------
@@ -427,7 +443,7 @@ run "two_IDENTICAL_items_in_one_list_are_REJECTED" {
     error_message = "the duplicated key must be the one this run's rejection is about"
   }
 
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.v_items_unique, check.aks_apiserver_subnet_size]
 }
 
 # ---------------------------------------------------------------------------
@@ -448,7 +464,7 @@ run "lifecycling_away_AzureFirewallSubnet_while_egress_is_created_is_REJECTED" {
     error_message = "egress must be created AND the firewall subnet must be resolved away, or this run is not exercising the egress clause"
   }
 
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.v_egress_firewall_subnet, check.aks_apiserver_subnet_size]
 }
 
 run "an_EMPTY_resolved_subnet_list_is_REJECTED_on_the_nonempty_clause_alone" {
@@ -468,7 +484,7 @@ run "an_EMPTY_resolved_subnet_list_is_REJECTED_on_the_nonempty_clause_alone" {
     error_message = "every level that reads a subnet must be OFF here, or another clause fires and the non-empty clause is masked again"
   }
 
-  expect_failures = [terraform_data.validation]
+  expect_failures = [terraform_data.v_network_shape]
 }
 
 # ---------------------------------------------------------------------------
@@ -518,7 +534,7 @@ run "a_NULL_identity_field_is_REJECTED_by_name_not_thrown_from_a_locals_line" {
     error_message = "the entry with a null `scope` must be reported as incomplete, naming it back to the operator"
   }
 
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.v_item_identity_fields, check.aks_apiserver_subnet_size]
 }
 
 run "an_ABSENT_identity_field_is_REJECTED_by_name_not_thrown_from_the_module" {
@@ -533,7 +549,7 @@ run "an_ABSENT_identity_field_is_REJECTED_by_name_not_thrown_from_the_module" {
     error_message = "the entry whose `role` key is ABSENT must be reported as incomplete -- absent and null are different HCL paths and both have to land here"
   }
 
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.v_item_identity_fields, check.aks_apiserver_subnet_size]
 }
 
 run "a_NULL_subnet_name_is_REJECTED_by_name" {
@@ -548,7 +564,7 @@ run "a_NULL_subnet_name_is_REJECTED_by_name" {
     error_message = "network.subnets is keyed on `name` alone, so a null name must be reported here too -- a per-list fix that covered only identity would leave this open"
   }
 
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.v_item_identity_fields, check.aks_apiserver_subnet_size]
 }
 
 run "a_NULL_rbac_groupObjectId_is_REJECTED_by_name" {
@@ -563,7 +579,7 @@ run "a_NULL_rbac_groupObjectId_is_REJECTED_by_name" {
     error_message = "the third list must be covered too -- O-01 shipped all three, so a guard on two of them is the same partial delivery R-39 existed to close"
   }
 
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.v_item_identity_fields, check.aks_apiserver_subnet_size]
 }
 
 # ---------------------------------------------------------------------------
@@ -610,7 +626,7 @@ run "an_item_create_TRUE_inside_a_level_that_is_OFF_is_REJECTED" {
     error_message = "an item stating `create: true` inside a level resolving `create: false` must be named -- otherwise the key is accepted and does nothing"
   }
 
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.v_item_create_within_level, check.aks_apiserver_subnet_size]
 }
 
 run "an_item_create_TRUE_inside_a_DECOMMISSIONING_level_is_REJECTED" {
@@ -633,7 +649,7 @@ run "an_item_create_TRUE_inside_a_DECOMMISSIONING_level_is_REJECTED" {
     error_message = "a DL-16 `conflict` at item scope must be rejected -- the level gate on item_lifecycle_unsupported let it through"
   }
 
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.v_item_create_within_level, check.aks_apiserver_subnet_size]
 }
 
 # ---------------------------------------------------------------------------
@@ -669,7 +685,7 @@ run "a_NULL_identity_assignee_is_REJECTED_by_name" {
     error_message = "a blank `assignee` must be reported -- each field of the identity needs its own clause, and a sweep proved the assignee clause was load-free until this run existed"
   }
 
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.v_item_identity_fields, check.aks_apiserver_subnet_size]
 }
 
 run "a_NULL_rbac_role_is_REJECTED_by_name" {
@@ -684,7 +700,7 @@ run "a_NULL_rbac_role_is_REJECTED_by_name" {
     error_message = "the access list is keyed role|groupObjectId, so BOTH halves need a clause and both need a fixture"
   }
 
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.v_item_identity_fields, check.aks_apiserver_subnet_size]
 }
 
 # THE OVER-REJECTION GUARD. Everything else in sections 12-14 proves the new
@@ -756,7 +772,7 @@ run "an_ABSENT_subnet_name_is_REJECTED_by_name" {
     error_message = "an ABSENT subnet `name` must reach the precondition -- it used to throw from locals.tf's cidr_subnet_ranges first, so the guard never spoke"
   }
 
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.v_item_identity_fields, check.aks_apiserver_subnet_size]
 }
 
 run "a_NULL_identity_role_is_REJECTED_by_name" {
@@ -771,7 +787,7 @@ run "a_NULL_identity_role_is_REJECTED_by_name" {
     error_message = "an EXPLICIT null `role` must be reported -- absent and null are different HCL paths and `role` had a fixture for only one of them"
   }
 
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.v_item_identity_fields, check.aks_apiserver_subnet_size]
 }
 
 # THE INDEX PREFIX IS ASSERTED, NOT ASSUMED (round-1 F6). Without it,
@@ -795,7 +811,17 @@ run "two_blank_named_subnets_are_reported_SEPARATELY_with_their_indices" {
     error_message = "each offender must carry its [index], or the message names the list without naming the entry"
   }
 
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [
+
+    terraform_data.v_items_unique,
+
+    terraform_data.v_item_identity_fields,
+
+    terraform_data.v_aks_node_subnet_exists,
+
+    check.aks_apiserver_subnet_size,
+
+  ]
 }
 
 # ---------------------------------------------------------------------------

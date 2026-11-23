@@ -180,11 +180,17 @@ locals {
 # `validation.tf` itself carried an instruction to do this ("Once O-03 rewires
 # dispatch to `lifecycle_resolved` ... re-point it"), which O-03 initially did
 # not follow.
-resource "terraform_data" "validation" {
-  input = "opencp-iac-tf input.yaml validation"
+# =============================================================================
+# THE RULES (R-41). Each precondition below is its own resource, so
+# `expect_failures` in a test can name exactly the rule a negative run is
+# about. The note above applies to ALL of them, not to the first one; the
+# aggregator they all feed is at the bottom of this section.
+# =============================================================================
+# ---- config.* (global; always required) --------------------------------
+resource "terraform_data" "v_config_required" {
+  input = "opencp-iac-tf input.yaml validation: config_required"
 
   lifecycle {
-    # ---- config.* (global; always required) --------------------------------
     precondition {
       condition = (
         can(local.config.prefix) &&
@@ -195,8 +201,14 @@ resource "terraform_data" "validation" {
       )
       error_message = "config.{prefix,location,subscriptionId,resourceGroup,sshPublicKeyPath} are all required (PRD §9)."
     }
+  }
+}
 
-    # ---- network -------------------------------------------------------------
+# ---- network -------------------------------------------------------------
+resource "terraform_data" "v_network_shape" {
+  input = "opencp-iac-tf input.yaml validation: network_shape"
+
+  lifecycle {
     precondition {
       condition = !local.lifecycle_resolved["network"].create || (
         can(local.network.vnet.name) &&
@@ -208,8 +220,14 @@ resource "terraform_data" "validation" {
       )
       error_message = "creating network requires network.vnet.name, a non-empty network.vnet.addressPrefixes, and a non-empty network.subnets. A level is CREATED when `enabled: true`, or when `lifecycle.create: true`, which WINS over `enabled` (DL-16)."
     }
+  }
+}
 
-    # ---- identity -------------------------------------------------------------
+# ---- identity -------------------------------------------------------------
+resource "terraform_data" "v_identity_shape" {
+  input = "opencp-iac-tf input.yaml validation: identity_shape"
+
+  lifecycle {
     precondition {
       condition = !local.lifecycle_resolved["identity"].create || (
         can(local.identity.controlPlaneUami) &&
@@ -221,51 +239,57 @@ resource "terraform_data" "validation" {
       )
       error_message = "creating identity requires controlPlaneUami, kubeletUami, and a non-empty roleAssignments list. A level is CREATED when `enabled: true`, or when `lifecycle.create: true`, which WINS over `enabled` (DL-16)."
     }
+  }
+}
 
-    # ---- identity: the R-5 GRANT ITSELF (N-04) -------------------------------
-    # The clause above requires roleAssignments to be NON-EMPTY, which is all
-    # that was ever checked: `roleAssignments: [{role: "Reader", assignee:
-    # "kubeletUami", scope: "vnet"}]` passed validate, test, policy and cue vet
-    # and produced a cluster with NO Network Contributor on the VNet — the
-    # literal R-5 failure the whole item exists to prevent. Nothing else in the
-    # repo covered it either: `inputs/schema.cue` types role/assignee/scope as
-    # free strings, and `policy/` contains no rule mentioning role assignments
-    # (grepped). The only assertion on the role DRIVEN BY THE INPUT FILE was
-    # `root_dispatch.tftest.hcl`'s run `all_levels_enabled_produces_real_outputs`, which reads it back for the one
-    # valid fixture — a fixture observation, not a guard. (`identity.tftest.hcl`'s runs
-    # `network_contributor_role_assignment_on_vnet` and
-    # `role_assignments_reads_full_list_not_hardcoded` also assert the role, but
-    # they hand it to the module directly, so
-    # they test the module and say nothing about what an operator may write. An
-    # unqualified "only" here was wrong; review caught it.)
-    #
-    # DELIBERATELY GATED ON aks.enabled TOO, and this is the narrower claim on
-    # purpose. The grant is required because the CLUSTER cannot be created
-    # before it is effective (PRD.md:150, R-5); with no cluster in this
-    # configuration there is nothing whose creation it orders, and demanding
-    # the entry anyway would refuse a legitimate identity-only run. The cost is
-    # stated rather than hidden: a wrong role with `aks.enabled: false` passes
-    # here and is caught by the first run that enables the cluster.
-    # THE SCOPE CLAUSE ACCEPTS A LITERAL VNET ID, NOT ONLY THE KEYWORD, because
-    # `modules/identity/main.tf`'s `azurerm_role_assignment.this` deliberately
-    # passes any non-"vnet" scope
-    # through as a literal resource id — so a grant written with the VNet's own
-    # id is a CORRECT R-5 grant, and refusing it would have been a real
-    # over-refusal introduced by this guard. Found by review. The pattern is
-    # anchored at the end so a SUBNET id (".../virtualNetworks/x/subnets/y")
-    # does not satisfy it: PRD R-5/DL-4 specify the VNet, and a narrower grant
-    # is a different configuration this precondition does not bless.
-    #
-    # IT ALSO REFUSES BROADER SCOPES, and that is deliberate rather than an
-    # oversight — Azure RBAC inherits downward, so Network Contributor at the
-    # resource-group or subscription level IS an effective grant on the VNet
-    # and this clause rejects it anyway. Three reasons, stated so the cost is
-    # visible: PRD R-5/DL-4 name the VNet specifically; least privilege argues
-    # against blessing a subscription-wide Network Contributor in a file whose
-    # job is to catch mistakes; and the operator AUTHORS this grant here rather
-    # than discovering an inherited one, so "write it at the VNet" is a
-    # requirement this repo can actually make. An operator who genuinely holds
-    # the role by inheritance must still write the VNet entry.
+# ---- identity: the R-5 GRANT ITSELF (N-04) -------------------------------
+# The clause above requires roleAssignments to be NON-EMPTY, which is all
+# that was ever checked: `roleAssignments: [{role: "Reader", assignee:
+# "kubeletUami", scope: "vnet"}]` passed validate, test, policy and cue vet
+# and produced a cluster with NO Network Contributor on the VNet — the
+# literal R-5 failure the whole item exists to prevent. Nothing else in the
+# repo covered it either: `inputs/schema.cue` types role/assignee/scope as
+# free strings, and `policy/` contains no rule mentioning role assignments
+# (grepped). The only assertion on the role DRIVEN BY THE INPUT FILE was
+# `root_dispatch.tftest.hcl`'s run `all_levels_enabled_produces_real_outputs`, which reads it back for the one
+# valid fixture — a fixture observation, not a guard. (`identity.tftest.hcl`'s runs
+# `network_contributor_role_assignment_on_vnet` and
+# `role_assignments_reads_full_list_not_hardcoded` also assert the role, but
+# they hand it to the module directly, so
+# they test the module and say nothing about what an operator may write. An
+# unqualified "only" here was wrong; review caught it.)
+#
+# DELIBERATELY GATED ON aks.enabled TOO, and this is the narrower claim on
+# purpose. The grant is required because the CLUSTER cannot be created
+# before it is effective (PRD.md:150, R-5); with no cluster in this
+# configuration there is nothing whose creation it orders, and demanding
+# the entry anyway would refuse a legitimate identity-only run. The cost is
+# stated rather than hidden: a wrong role with `aks.enabled: false` passes
+# here and is caught by the first run that enables the cluster.
+# THE SCOPE CLAUSE ACCEPTS A LITERAL VNET ID, NOT ONLY THE KEYWORD, because
+# `modules/identity/main.tf`'s `azurerm_role_assignment.this` deliberately
+# passes any non-"vnet" scope
+# through as a literal resource id — so a grant written with the VNet's own
+# id is a CORRECT R-5 grant, and refusing it would have been a real
+# over-refusal introduced by this guard. Found by review. The pattern is
+# anchored at the end so a SUBNET id (".../virtualNetworks/x/subnets/y")
+# does not satisfy it: PRD R-5/DL-4 specify the VNet, and a narrower grant
+# is a different configuration this precondition does not bless.
+#
+# IT ALSO REFUSES BROADER SCOPES, and that is deliberate rather than an
+# oversight — Azure RBAC inherits downward, so Network Contributor at the
+# resource-group or subscription level IS an effective grant on the VNet
+# and this clause rejects it anyway. Three reasons, stated so the cost is
+# visible: PRD R-5/DL-4 name the VNet specifically; least privilege argues
+# against blessing a subscription-wide Network Contributor in a file whose
+# job is to catch mistakes; and the operator AUTHORS this grant here rather
+# than discovering an inherited one, so "write it at the VNet" is a
+# requirement this repo can actually make. An operator who genuinely holds
+# the role by inheritance must still write the VNet entry.
+resource "terraform_data" "v_identity_network_contributor_grant" {
+  input = "opencp-iac-tf input.yaml validation: identity_network_contributor_grant"
+
+  lifecycle {
     precondition {
       # NO `!identity.enabled` CLAUSE, and its absence is the derived result of
       # review finding it untested. Deleting it left the suite 128/0 green, and
@@ -299,8 +323,14 @@ resource "terraform_data" "validation" {
       ])
       error_message = "identity.roleAssignments must include an entry with role \"Network Contributor\", scope \"vnet\" and assignee \"controlPlaneUami\" when aks is enabled: AKS cannot create a private cluster in a BYO VNet until its control-plane identity holds that role on the VNet (PRD R-5/DL-4). A non-empty list is not sufficient — the role, the scope and the assignee each have to be right."
     }
+  }
+}
 
-    # ---- egress (optional) -----------------------------------------------------
+# ---- egress (optional) -----------------------------------------------------
+resource "terraform_data" "v_egress_shape" {
+  input = "opencp-iac-tf input.yaml validation: egress_shape"
+
+  lifecycle {
     precondition {
       condition = !local.lifecycle_resolved["egress"].create || (
         can(local.egress.firewallName) &&
@@ -310,8 +340,14 @@ resource "terraform_data" "validation" {
       )
       error_message = "creating egress requires firewallName, firewallPublicIp, routeTable, and a non-empty associateSubnets list. A level is CREATED when `enabled: true`, or when `lifecycle.create: true`, which WINS over `enabled` (DL-16)."
     }
+  }
+}
 
-    # ---- aks --------------------------------------------------------------------
+# ---- aks --------------------------------------------------------------------
+resource "terraform_data" "v_aks_shape" {
+  input = "opencp-iac-tf input.yaml validation: aks_shape"
+
+  lifecycle {
     precondition {
       condition = !local.lifecycle_resolved["aks"].create || (
         can(local.aks.name) &&
@@ -326,8 +362,14 @@ resource "terraform_data" "validation" {
       )
       error_message = "creating aks requires name, dnsPrefix, kubernetesVersion, nodeSubnet, apiServerSubnet (\"\" allowed), podCidr, serviceCidr, dnsServiceIp, and nodeVmSize. A level is CREATED when `enabled: true`, or when `lifecycle.create: true`, which WINS over `enabled` (DL-16)."
     }
+  }
+}
 
-    # ---- bastion ------------------------------------------------------------------
+# ---- bastion ------------------------------------------------------------------
+resource "terraform_data" "v_bastion_shape" {
+  input = "opencp-iac-tf input.yaml validation: bastion_shape"
+
+  lifecycle {
     precondition {
       condition = !local.lifecycle_resolved["bastion"].create || (
         can(local.bastion.name) &&
@@ -336,93 +378,135 @@ resource "terraform_data" "validation" {
       )
       error_message = "creating bastion requires name, publicIp, and sku. A level is CREATED when `enabled: true`, or when `lifecycle.create: true`, which WINS over `enabled` (DL-16)."
     }
+  }
+}
 
-    # J-03 (adversarial-review finding 2): converting PRD §8.5's literal
-    # `sku = "Standard"` / `tunneling_enabled = true` into config passthroughs
-    # (correct per the I-03 test — both fields exist in schema.cue) inherited a
-    # validation obligation the literals used to satisfy implicitly. Without
-    # this, `sku: Basic` + `enableTunneling: true` passes every offline gate and
-    # fails only at Azure apply time, and any unlisted SKU does the same.
-    # Mirrors the established enum-guard precedent (backend.type, outboundType).
+# J-03 (adversarial-review finding 2): converting PRD §8.5's literal
+# `sku = "Standard"` / `tunneling_enabled = true` into config passthroughs
+# (correct per the I-03 test — both fields exist in schema.cue) inherited a
+# validation obligation the literals used to satisfy implicitly. Without
+# this, `sku: Basic` + `enableTunneling: true` passes every offline gate and
+# fails only at Azure apply time, and any unlisted SKU does the same.
+# Mirrors the established enum-guard precedent (backend.type, outboundType).
+resource "terraform_data" "v_bastion_sku" {
+  input = "opencp-iac-tf input.yaml validation: bastion_sku"
+
+  lifecycle {
     precondition {
       condition     = !local.lifecycle_resolved["bastion"].create || contains(["Standard", "Premium"], try(local.bastion.sku, "Standard"))
       error_message = "bastion.sku must be \"Standard\" or \"Premium\" — Basic and Developer SKUs do not support the native-client tunneling the node-SSH-over-Bastion path depends on (DL-7)."
     }
+  }
+}
 
-    # K-03 (DL-8/NG-4): CA state is restricted to the TWO NON-ENFORCING values.
-    # Entra accepts three; the enforcing "enabled" is deliberately excluded so
-    # it is unreachable by configuration.
-    #
-    # Corrected after adversarial review: this comment previously argued that
-    # PRD §8.6's "default" wording made `state` a free passthrough needing only
-    # an enum of all three values. That reasoning was overruled — CLAUDE.md's
-    # hard rule states report-only flatly, NG-4 names the lockout risk, and
-    # policy/access.rego denies an enforced policy outright, so admitting
-    # "enabled" here only produced a late, contradictory gate failure.
+# K-03 (DL-8/NG-4): CA state is restricted to the TWO NON-ENFORCING values.
+# Entra accepts three; the enforcing "enabled" is deliberately excluded so
+# it is unreachable by configuration.
+#
+# Corrected after adversarial review: this comment previously argued that
+# PRD §8.6's "default" wording made `state` a free passthrough needing only
+# an enum of all three values. That reasoning was overruled — CLAUDE.md's
+# hard rule states report-only flatly, NG-4 names the lockout risk, and
+# policy/access.rego denies an enforced policy outright, so admitting
+# "enabled" here only produced a late, contradictory gate failure.
+resource "terraform_data" "v_conditional_access_state" {
+  input = "opencp-iac-tf input.yaml validation: conditional_access_state"
+
+  lifecycle {
     precondition {
       condition     = !local.lifecycle_resolved["access"].create || try(local.access.conditionalAccess.enabled, false) != true || contains(["enabledForReportingButNotEnforced", "disabled"], coalesce(try(local.access.conditionalAccess.state, null), "enabledForReportingButNotEnforced"))
       error_message = "access.conditionalAccess.state must be \"enabledForReportingButNotEnforced\" or \"disabled\" — the enforcing state \"enabled\" is deliberately unreachable by configuration (DL-8/NG-4: lockout risk; policy/access.rego denies it outright)."
     }
+  }
+}
 
-    # K-03 (DL-8): CA cannot be created without the two ids it targets —
-    # otherwise the policy would apply to a null group or a null app.
+# K-03 (DL-8): CA cannot be created without the two ids it targets —
+# otherwise the policy would apply to a null group or a null app.
+resource "terraform_data" "v_conditional_access_fields" {
+  input = "opencp-iac-tf input.yaml validation: conditional_access_fields"
+
+  lifecycle {
     precondition {
       condition     = !local.lifecycle_resolved["access"].create || try(local.access.conditionalAccess.enabled, false) != true || (try(local.access.conditionalAccess.includeGroupObjectId, "") != "" && try(local.access.conditionalAccess.targetAppId, "") != "" && try(local.access.conditionalAccess.policyName, "") != "")
       error_message = "access.conditionalAccess.enabled requires policyName, includeGroupObjectId, and targetAppId."
     }
+  }
+}
 
-    # ---- O-01 round-1 finding 5: two items cannot share an identity ---------------
-    #
-    # Item scope identifies an item by its CONTENT, so two byte-identical
-    # entries are one item written twice -- and the map that gives each item a
-    # stable address cannot hold both. Without this, HCL raises its own
-    # `Duplicate object key` against a line of `lifecycle.tf`, naming no config
-    # file, no key and no remedy. Under the old INDEX keys the same config
-    # planned, silently creating the resource twice over.
+# ---- O-01 round-1 finding 5: two items cannot share an identity ---------------
+#
+# Item scope identifies an item by its CONTENT, so two byte-identical
+# entries are one item written twice -- and the map that gives each item a
+# stable address cannot hold both. Without this, HCL raises its own
+# `Duplicate object key` against a line of `lifecycle.tf`, naming no config
+# file, no key and no remedy. Under the old INDEX keys the same config
+# planned, silently creating the resource twice over.
+resource "terraform_data" "v_items_unique" {
+  input = "opencp-iac-tf input.yaml validation: items_unique"
+
+  lifecycle {
     precondition {
       condition = alltrue([
         for lname, keys in local.item_duplicate_keys : length(keys) == 0
       ])
       error_message = "two or more items in the same list are identical, and item-scope `lifecycle` identifies an item by its CONTENT, so they cannot be told apart: ${jsonencode({ for lname, keys in local.item_duplicate_keys : lname => keys if length(keys) > 0 })}. For subnets the identity is the `name`; for `identity.roleAssignments` it is role|assignee|scope; for `access.aksRbacRoleAssignments` it is role|groupObjectId. Delete the duplicate, or make the entries differ."
     }
+  }
+}
 
-    # ---- O-01 / R-39: the ITEM tier admits TWO of DL-16's four states --------------
-    #
-    # `present` and `decommission` only. `retain` and `conflict` are REPORTED by
-    # `local.item_lifecycle_resolved` and REJECTED here.
-    #
-    # WHY RETAIN IS REJECTED RATHER THAN IMPLEMENTED, stated because it is a
-    # deliberate limit and not an oversight: at LEVEL scope `create: false`
-    # yields `count = 0`, which PLANS A DESTROY, and an entire path exists so
-    # that is never silent -- `task retain` (which runs `terraform state rm`),
-    # the RETAINED RESOURCES section of the report, and the plan-time advisory
-    # `check "retained_resources_unmanaged"`. Every one of those is
-    # LEVEL-addressed. An item resolving to retain would therefore be a destroy
-    # with no surface warning about it, which is the exact defect class this
-    # repo exists to catch. Failing closed costs an operator one error message;
-    # the alternative costs them a resource. Item-ADDRESSED retain is the
-    # item-scope analogue of O-03 and O-07 and belongs to its own row.
-    #
-    # CONFLICT is rejected for the same reason it is at level scope (O-02):
-    # `create` and `delete` both true states two incompatible intents.
+# ---- O-01 / R-39: the ITEM tier admits TWO of DL-16's four states --------------
+#
+# `present` and `decommission` only. `retain` and `conflict` are REPORTED by
+# `local.item_lifecycle_resolved` and REJECTED here.
+#
+# WHY RETAIN IS REJECTED RATHER THAN IMPLEMENTED, stated because it is a
+# deliberate limit and not an oversight: at LEVEL scope `create: false`
+# yields `count = 0`, which PLANS A DESTROY, and an entire path exists so
+# that is never silent -- `task retain` (which runs `terraform state rm`),
+# the RETAINED RESOURCES section of the report, and the plan-time advisory
+# `check "retained_resources_unmanaged"`. Every one of those is
+# LEVEL-addressed. An item resolving to retain would therefore be a destroy
+# with no surface warning about it, which is the exact defect class this
+# repo exists to catch. Failing closed costs an operator one error message;
+# the alternative costs them a resource. Item-ADDRESSED retain is the
+# item-scope analogue of O-03 and O-07 and belongs to its own row.
+#
+# CONFLICT is rejected for the same reason it is at level scope (O-02):
+# `create` and `delete` both true states two incompatible intents.
+resource "terraform_data" "v_item_lifecycle_keys" {
+  input = "opencp-iac-tf input.yaml validation: item_lifecycle_keys"
+
+  lifecycle {
     precondition {
       condition = alltrue([
         for lname, keys in local.item_lifecycle_unsupported : length(keys) == 0
       ])
       error_message = "item-scope `lifecycle` admits `create: true` (build it) and `create: false, delete: true` (do not build it) only. These items resolve to RETAIN or CONFLICT, which are supported at LEVEL scope and not at item scope: ${jsonencode({ for lname, keys in local.item_lifecycle_unsupported : lname => keys if length(keys) > 0 })}. RETAIN means \"it exists, stop managing it\" and is made safe by `task retain`, the RETAINED RESOURCES report section and the plan-time advisory -- all of which address LEVELS, so an item retain would be a SILENT DESTROY. Write `delete: true` if you want the item gone, or move the retain to the whole level."
     }
+  }
+}
 
-    # A `deployed` FACT at item scope would be a key `schema.cue` accepts and no
-    # code reads -- which is precisely what E-1 had to repair for
-    # `aks.outboundType`, an already-accepted key that `main.tf` ignored.
-    # Rejected rather than shipped as decoration.
+# A `deployed` FACT at item scope would be a key `schema.cue` accepts and no
+# code reads -- which is precisely what E-1 had to repair for
+# `aks.outboundType`, an already-accepted key that `main.tf` ignored.
+# Rejected rather than shipped as decoration.
+resource "terraform_data" "v_item_lifecycle_deployed" {
+  input = "opencp-iac-tf input.yaml validation: item_lifecycle_deployed"
+
+  lifecycle {
     precondition {
       condition = alltrue([
         for lname, keys in local.item_lifecycle_deployed_stated : length(keys) == 0
       ])
       error_message = "`lifecycle.deployed` is a LEVEL-scope fact and nothing reads it at item scope, so accepting it here would ship a key that silently does nothing. Stated on these items: ${jsonencode({ for lname, keys in local.item_lifecycle_deployed_stated : lname => keys if length(keys) > 0 })}. It exists to tell a retained-and-standing LEVEL from one that never existed (E-2); move it to the level's own `lifecycle` block."
     }
+  }
+}
 
+resource "terraform_data" "v_item_identity_fields" {
+  input = "opencp-iac-tf input.yaml validation: item_identity_fields"
+
+  lifecycle {
     precondition {
       # R-53(a). THE ITEM TIER KEYS ON CONTENT, so a missing or null field is a
       # KEY problem, and HCL reports key problems against a line of this repo
@@ -434,7 +518,13 @@ resource "terraform_data" "validation" {
       ])
       error_message = "every item in a lifecycle-aware list is identified by its CONTENT, so each field making up that identity has to be present and non-empty. These entries are missing one: ${jsonencode({ for lname, keys in local.item_incomplete_keys : lname => keys if length(keys) > 0 })}. Each is reported as `[index] partial-key`, counting from 0 in the order the entries appear in your file, and the EMPTY SEGMENT of the key is the missing field -- for `network.subnets` the identity is `name` alone, so a blank one reports as `[3] `; for `identity.roleAssignments` it is role|assignee|scope, so `[1] Reader||vnet` has lost its assignee; for `access.aksRbacRoleAssignments` it is role|groupObjectId. Fill the blank field in, or delete the entry."
     }
+  }
+}
 
+resource "terraform_data" "v_item_create_within_level" {
+  input = "opencp-iac-tf input.yaml validation: item_create_within_level"
+
+  lifecycle {
     precondition {
       # R-53(b). OPERATOR DECISION 2026-11-11: REJECT, rather than accept a key
       # that does nothing. An item's `create` decides membership WITHIN a level
@@ -447,8 +537,14 @@ resource "terraform_data" "validation" {
       ])
       error_message = "an item's `lifecycle.create: true` cannot build a level that is not being built -- the module's `count` is driven by the LEVEL, so the item would be accepted and do nothing. These items state `create: true` inside a level resolving `create: false`: ${jsonencode({ for lname, keys in local.item_create_true_under_unbuilt_level : lname => keys if length(keys) > 0 })}. Switch the level on (`enabled: true`, or `lifecycle.create: true` at LEVEL scope, which wins over `enabled` -- DL-16), or drop the item's `create: true`. If the level is being DECOMMISSIONED (`create: false, delete: true`) this is a conflict, not an oversight: the level is on its way out and the item cannot opt back in."
     }
+  }
+}
 
-    # ---- access -------------------------------------------------------------------
+# ---- access -------------------------------------------------------------------
+resource "terraform_data" "v_access_shape" {
+  input = "opencp-iac-tf input.yaml validation: access_shape"
+
+  lifecycle {
     precondition {
       # O-01/R-39: ITEM-RESOLVED (see the identity notes above). The explicit
       # null-normalisation that stood here now lives in
@@ -456,8 +552,14 @@ resource "terraform_data" "validation" {
       condition     = !local.lifecycle_resolved["access"].create || length(local.items_kept["access.aksRbacRoleAssignments"]) > 0
       error_message = "creating access requires a non-empty aksRbacRoleAssignments list. A level is CREATED when `enabled: true`, or when `lifecycle.create: true`, which WINS over `enabled` (DL-16)."
     }
+  }
+}
 
-    # ---- dnsResolver (optional) ------------------------------------------------------
+# ---- dnsResolver (optional) ------------------------------------------------------
+resource "terraform_data" "v_dns_resolver_shape" {
+  input = "opencp-iac-tf input.yaml validation: dns_resolver_shape"
+
+  lifecycle {
     precondition {
       condition = !local.lifecycle_resolved["remote_dns"].create || (
         can(local.dns_resolver.name) &&
@@ -466,14 +568,20 @@ resource "terraform_data" "validation" {
       )
       error_message = "creating dnsResolver requires name, inboundEndpointName, and inboundSubnet. A level is CREATED when `enabled: true`, or when `lifecycle.create: true`, which WINS over `enabled` (DL-16)."
     }
+  }
+}
 
-    # =========================================================================
-    # B-04 — CIDR validation (PRD §9). Ranges computed in locals.tf's
-    # "CIDR arithmetic helpers" block. Every check below is gated on the
-    # relevant level's `enabled` so a disabled/minimal config never trips it.
-    # =========================================================================
+# =========================================================================
+# B-04 — CIDR validation (PRD §9). Ranges computed in locals.tf's
+# "CIDR arithmetic helpers" block. Every check below is gated on the
+# relevant level's `enabled` so a disabled/minimal config never trips it.
+# =========================================================================
 
-    # ---- parse validity -----------------------------------------------------
+# ---- parse validity -----------------------------------------------------
+resource "terraform_data" "v_cidr_parse" {
+  input = "opencp-iac-tf input.yaml validation: cidr_parse"
+
+  lifecycle {
     precondition {
       condition = (
         (!local.lifecycle_resolved["network"].create || (
@@ -488,8 +596,14 @@ resource "terraform_data" "validation" {
       )
       error_message = "One or more CIDRs failed to parse as valid IPv4: check network.vnet.addressPrefixes, network.subnets[].addressPrefix, aks.podCidr, aks.serviceCidr, and aks.dnsServiceIp."
     }
+  }
+}
 
-    # ---- every subnet fits entirely inside a vnet address prefix ------------
+# ---- every subnet fits entirely inside a vnet address prefix ------------
+resource "terraform_data" "v_subnets_within_vnet" {
+  input = "opencp-iac-tf input.yaml validation: subnets_within_vnet"
+
+  lifecycle {
     precondition {
       condition = !local.lifecycle_resolved["network"].create || alltrue([
         for s in local.cidr_subnet_ranges : !s.valid || anytrue([
@@ -498,8 +612,14 @@ resource "terraform_data" "validation" {
       ])
       error_message = "Every network.subnets[].addressPrefix must fit entirely inside one of network.vnet.addressPrefixes."
     }
+  }
+}
 
-    # ---- no two subnets overlap (pairwise) -----------------------------------
+# ---- no two subnets overlap (pairwise) -----------------------------------
+resource "terraform_data" "v_subnets_no_overlap" {
+  input = "opencp-iac-tf input.yaml validation: subnets_no_overlap"
+
+  lifecycle {
     precondition {
       condition = !local.lifecycle_resolved["network"].create || alltrue(flatten([
         for i, a in local.cidr_subnet_ranges : [
@@ -510,44 +630,74 @@ resource "terraform_data" "validation" {
       ]))
       error_message = "network.subnets[] must not overlap each other."
     }
+  }
+}
 
-    # ---- podCidr and serviceCidr must not overlap each other ----------------
+# ---- podCidr and serviceCidr must not overlap each other ----------------
+resource "terraform_data" "v_podcidr_servicecidr_no_overlap" {
+  input = "opencp-iac-tf input.yaml validation: podcidr_servicecidr_no_overlap"
+
+  lifecycle {
     precondition {
       condition = !local.lifecycle_resolved["aks"].create || !local.cidr_pod_range.valid || !local.cidr_service_range.valid || (
         local.cidr_pod_range.end < local.cidr_service_range.start || local.cidr_service_range.end < local.cidr_pod_range.start
       )
       error_message = "aks.podCidr and aks.serviceCidr must not overlap each other."
     }
+  }
+}
 
-    # ---- podCidr must not overlap any vnet address prefix --------------------
+# ---- podCidr must not overlap any vnet address prefix --------------------
+resource "terraform_data" "v_podcidr_vnet_no_overlap" {
+  input = "opencp-iac-tf input.yaml validation: podcidr_vnet_no_overlap"
+
+  lifecycle {
     precondition {
       condition = !(local.lifecycle_resolved["aks"].create && local.lifecycle_resolved["network"].create) || !local.cidr_pod_range.valid || alltrue([
         for v in local.cidr_vnet_ranges : !v.valid || local.cidr_pod_range.end < v.start || v.end < local.cidr_pod_range.start
       ])
       error_message = "aks.podCidr must not overlap any network.vnet.addressPrefixes entry."
     }
+  }
+}
 
-    # ---- serviceCidr must not overlap any vnet address prefix ----------------
+# ---- serviceCidr must not overlap any vnet address prefix ----------------
+resource "terraform_data" "v_servicecidr_vnet_no_overlap" {
+  input = "opencp-iac-tf input.yaml validation: servicecidr_vnet_no_overlap"
+
+  lifecycle {
     precondition {
       condition = !(local.lifecycle_resolved["aks"].create && local.lifecycle_resolved["network"].create) || !local.cidr_service_range.valid || alltrue([
         for v in local.cidr_vnet_ranges : !v.valid || local.cidr_service_range.end < v.start || v.end < local.cidr_service_range.start
       ])
       error_message = "aks.serviceCidr must not overlap any network.vnet.addressPrefixes entry."
     }
+  }
+}
 
-    # ---- dnsServiceIp must lie inside serviceCidr -----------------------------
+# ---- dnsServiceIp must lie inside serviceCidr -----------------------------
+resource "terraform_data" "v_dns_service_ip_in_servicecidr" {
+  input = "opencp-iac-tf input.yaml validation: dns_service_ip_in_servicecidr"
+
+  lifecycle {
     precondition {
       condition = !local.lifecycle_resolved["aks"].create || !local.cidr_service_range.valid || !local.cidr_dns_service_ip_valid || (
         local.cidr_dns_service_ip_int >= local.cidr_service_range.start && local.cidr_dns_service_ip_int <= local.cidr_service_range.end
       )
       error_message = "aks.dnsServiceIp must lie inside aks.serviceCidr."
     }
+  }
+}
 
-    # =========================================================================
-    # B-05 — reserved subnet names (DL-1). Azure requires these two names
-    # verbatim; a rename shows up here as "the reserved name is missing from
-    # network.subnets", which also naturally catches the rename case.
-    # =========================================================================
+# =========================================================================
+# B-05 — reserved subnet names (DL-1). Azure requires these two names
+# verbatim; a rename shows up here as "the reserved name is missing from
+# network.subnets", which also naturally catches the rename case.
+# =========================================================================
+resource "terraform_data" "v_egress_firewall_subnet" {
+  input = "opencp-iac-tf input.yaml validation: egress_firewall_subnet"
+
+  lifecycle {
     precondition {
       # O-01 round-1 finding 1: the RESOLVED set, not the authored one. A
       # reserved subnet lifecycled away is NOT there, and this guard exists to
@@ -556,7 +706,13 @@ resource "terraform_data" "validation" {
       condition     = !local.lifecycle_resolved["egress"].create || contains(local.subnet_names_kept, "AzureFirewallSubnet")
       error_message = "creating egress requires a subnet named exactly \"AzureFirewallSubnet\" in network.subnets — this reserved name must not be renamed (DL-1)."
     }
+  }
+}
 
+resource "terraform_data" "v_bastion_subnet" {
+  input = "opencp-iac-tf input.yaml validation: bastion_subnet"
+
+  lifecycle {
     precondition {
       # O-01 round-1 finding 1: the RESOLVED set, not the authored one. A
       # reserved subnet lifecycled away is NOT there, and this guard exists to
@@ -565,26 +721,44 @@ resource "terraform_data" "validation" {
       condition     = !local.lifecycle_resolved["bastion"].create || contains(local.subnet_names_kept, "AzureBastionSubnet")
       error_message = "creating bastion requires a subnet named exactly \"AzureBastionSubnet\" in network.subnets — this reserved name must not be renamed (DL-1)."
     }
+  }
+}
 
-    # =========================================================================
-    # B-06 — cross-references + cross-level enablement + outbound coherence
-    # (PRD §9, DL-4/DL-5/DL-6).
-    # =========================================================================
+# =========================================================================
+# B-06 — cross-references + cross-level enablement + outbound coherence
+# (PRD §9, DL-4/DL-5/DL-6).
+# =========================================================================
 
-    # ---- cross-references: aks.nodeSubnet / apiServerSubnet must exist -------
+# ---- cross-references: aks.nodeSubnet / apiServerSubnet must exist -------
+resource "terraform_data" "v_aks_node_subnet_exists" {
+  input = "opencp-iac-tf input.yaml validation: aks_node_subnet_exists"
+
+  lifecycle {
     precondition {
       condition     = !local.lifecycle_resolved["aks"].create || contains(keys(local.subnet_cidrs), try(local.aks.nodeSubnet, ""))
       error_message = "aks.nodeSubnet must reference an existing entry in network.subnets."
     }
+  }
+}
 
+resource "terraform_data" "v_aks_apiserver_subnet_exists" {
+  input = "opencp-iac-tf input.yaml validation: aks_apiserver_subnet_exists"
+
+  lifecycle {
     precondition {
       # apiServerSubnet: "" deliberately disables VNet Integration (PRD §9) —
       # only a non-empty value is required to reference a real subnet.
       condition     = !local.lifecycle_resolved["aks"].create || try(local.aks.apiServerSubnet, "") == "" || contains(keys(local.subnet_cidrs), local.aks.apiServerSubnet)
       error_message = "aks.apiServerSubnet, when not \"\", must reference an existing entry in network.subnets."
     }
+  }
+}
 
-    # ---- cross-level enablement -----------------------------------------------
+# ---- cross-level enablement -----------------------------------------------
+resource "terraform_data" "v_aks_uami_requires_identity" {
+  input = "opencp-iac-tf input.yaml validation: aks_uami_requires_identity"
+
+  lifecycle {
     precondition {
       # R-24 (Epic-A-I-fixes): this guard is logically SUBSUMED by the DL-16
       # `_lifecycle_absent_requirements` gate, which carries the
@@ -603,41 +777,47 @@ resource "terraform_data" "validation" {
       condition     = !(local.lifecycle_resolved["aks"].create && try(local.aks.useUserAssignedIdentity, false)) || local.lifecycle_resolved["identity"].create
       error_message = "aks.useUserAssignedIdentity requires identity to be CREATED (DL-4)."
     }
+  }
+}
 
-    # ---- THE FIVE HAND-WRITTEN CROSS-LEVEL CLAUSES WERE DELETED HERE (R-43) ----
-    #
-    # They encoded identity->network, aks->network+identity, access->aks,
-    # bastion->network and egress->network by hand, duplicating the SAME edges
-    # that `_lifecycle_requires` above already carries and that the
-    # `_lifecycle_absent_requirements` precondition below already enforces.
-    #
-    # WHY DELETED RATHER THAN KEPT AS DEFENCE-IN-DEPTH. Two representations of
-    # one rule set, with nothing mechanical tying them, is the hazard the header
-    # comment above `_lifecycle_requires` already records as HAVING HAPPENED --
-    # the first version of that map silently omitted identity->network. Keeping
-    # both also made each edge UNFALSIFIABLE: deleting an edge from the table
-    # left the whole suite green, because the hand-written clause for the same
-    # edge still fired on the same fixture. Measured, do not re-derive from this
-    # comment: ~/.claude-bg/r43_red1.log (edge deleted from the table, suite
-    # stays green) and ~/.claude-bg/r43_edges3.log (per edge, which side catches
-    # which fixture).
-    #
-    # NOT deleted, and why:
-    #   * the aks.useUserAssignedIdentity clause ABOVE -- R-24 recorded it as
-    #     subsumed and deliberately unisolatable, kept for its error message.
-    #   * the remote_dns clause BELOW -- it also asserts dnsResolver.inboundSubnet
-    #     EXISTS, which the table cannot express, and r43_edges3 measured it as
-    #     the only side catching its own fixtures.
-    #   * `_lifecycle_requires` itself -- `_lifecycle_orphaned_dependents` reads
-    #     the same table, so it is load-bearing independently of this gate.
-    #
-    # KNOWN GAP, recorded rather than papered over: no fixture violates
-    # remote_dns->network as a PURE dependency (both its fixtures violate the
-    # inboundSubnet rule instead), so that edge is unproven in the
-    # ABSENT-REQUIREMENT direction only. It IS pinned in the ORPHAN direction, by
-    # `decommissioning_network_under_a_live_remote_dns_is_rejected` via
-    # `_lifecycle_orphaned_dependents` -- measured, ~/.claude-bg/r43_whichrun1.log.
+# ---- THE FIVE HAND-WRITTEN CROSS-LEVEL CLAUSES WERE DELETED HERE (R-43) ----
+#
+# They encoded identity->network, aks->network+identity, access->aks,
+# bastion->network and egress->network by hand, duplicating the SAME edges
+# that `_lifecycle_requires` above already carries and that the
+# `_lifecycle_absent_requirements` precondition below already enforces.
+#
+# WHY DELETED RATHER THAN KEPT AS DEFENCE-IN-DEPTH. Two representations of
+# one rule set, with nothing mechanical tying them, is the hazard the header
+# comment above `_lifecycle_requires` already records as HAVING HAPPENED --
+# the first version of that map silently omitted identity->network. Keeping
+# both also made each edge UNFALSIFIABLE: deleting an edge from the table
+# left the whole suite green, because the hand-written clause for the same
+# edge still fired on the same fixture. Measured, do not re-derive from this
+# comment: ~/.claude-bg/r43_red1.log (edge deleted from the table, suite
+# stays green) and ~/.claude-bg/r43_edges3.log (per edge, which side catches
+# which fixture).
+#
+# NOT deleted, and why:
+#   * the aks.useUserAssignedIdentity clause ABOVE -- R-24 recorded it as
+#     subsumed and deliberately unisolatable, kept for its error message.
+#   * the remote_dns clause BELOW -- it also asserts dnsResolver.inboundSubnet
+#     EXISTS, which the table cannot express, and r43_edges3 measured it as
+#     the only side catching its own fixtures.
+#   * `_lifecycle_requires` itself -- `_lifecycle_orphaned_dependents` reads
+#     the same table, so it is load-bearing independently of this gate.
+#
+# KNOWN GAP, recorded rather than papered over: no fixture violates
+# remote_dns->network as a PURE dependency (both its fixtures violate the
+# inboundSubnet rule instead), so that edge is unproven in the
+# ABSENT-REQUIREMENT direction only. It IS pinned in the ORPHAN direction, by
+# `decommissioning_network_under_a_live_remote_dns_is_rejected` via
+# `_lifecycle_orphaned_dependents` -- measured, ~/.claude-bg/r43_whichrun1.log.
 
+resource "terraform_data" "v_dns_resolver_requires_network" {
+  input = "opencp-iac-tf input.yaml validation: dns_resolver_requires_network"
+
+  lifecycle {
     precondition {
       condition = !local.lifecycle_resolved["remote_dns"].create || (
         local.lifecycle_resolved["network"].create &&
@@ -645,27 +825,33 @@ resource "terraform_data" "validation" {
       )
       error_message = "creating dnsResolver requires network to be created and dnsResolver.inboundSubnet to reference an existing network.subnets entry (DL-9)."
     }
+  }
+}
 
-    # ---- R-32: DL-9 inbound-subnet FITNESS, not just existence ---------------
-    #
-    # An amendment to B-05/B-06 rather than a reopening: B-06 above proves the
-    # named subnet EXISTS, and nothing proved it was the RIGHT one. Two distinct
-    # failure modes, deliberately split into two preconditions so each fixture
-    # exercises exactly one axis (R-27/R-28: a shared `expect_failures` target is
-    # satisfied by ANY precondition firing, so an aggregate check would let one
-    # axis pass via the other's guard).
-    #
-    # Why this is NOT a copy of B-05. `AzureFirewallSubnet`/`AzureBastionSubnet`
-    # are Azure-MANDATED literal names — Azure rejects anything else, so B-05
-    # merely moves that failure to plan. `...-resolver-inbound` is a PROJECT
-    # convention: PRD §9's reserved-name list (PRD.md:235) does not include it,
-    # and DL-9 (PRD.md:280) says the reserved inbound subnet "already exists",
-    # so it may be pre-existing and named by someone else. Azure's REAL
-    # requirement is the delegation, which is what the first check enforces.
+# ---- R-32: DL-9 inbound-subnet FITNESS, not just existence ---------------
+#
+# An amendment to B-05/B-06 rather than a reopening: B-06 above proves the
+# named subnet EXISTS, and nothing proved it was the RIGHT one. Two distinct
+# failure modes, deliberately split into two preconditions so each fixture
+# exercises exactly one axis (R-27/R-28: a shared `expect_failures` target is
+# satisfied by ANY precondition firing, so an aggregate check would let one
+# axis pass via the other's guard).
+#
+# Why this is NOT a copy of B-05. `AzureFirewallSubnet`/`AzureBastionSubnet`
+# are Azure-MANDATED literal names — Azure rejects anything else, so B-05
+# merely moves that failure to plan. `...-resolver-inbound` is a PROJECT
+# convention: PRD §9's reserved-name list (PRD.md:235) does not include it,
+# and DL-9 (PRD.md:280) says the reserved inbound subnet "already exists",
+# so it may be pre-existing and named by someone else. Azure's REAL
+# requirement is the delegation, which is what the first check enforces.
 
-    # (1) The delegation — Azure's actual constraint. Skipped when the subnet is
-    # absent, because B-06 above already reports that and a second error on the
-    # same input would only muddy the message.
+# (1) The delegation — Azure's actual constraint. Skipped when the subnet is
+# absent, because B-06 above already reports that and a second error on the
+# same input would only muddy the message.
+resource "terraform_data" "v_dns_inbound_subnet_delegated" {
+  input = "opencp-iac-tf input.yaml validation: dns_inbound_subnet_delegated"
+
+  lifecycle {
     precondition {
       condition = !local.lifecycle_resolved["remote_dns"].create || (
         !contains(keys(local.subnet_delegations), try(local.dns_resolver.inboundSubnet, "")) ||
@@ -673,144 +859,269 @@ resource "terraform_data" "validation" {
       )
       error_message = "dnsResolver.inboundSubnet must name a subnet delegated to \"Microsoft.Network/dnsResolvers\" — Azure requires the DNS Private Resolver inbound endpoint's subnet to carry that delegation, and would reject this at APPLY (R-32, DL-9)."
     }
+  }
+}
 
-    # (2) The reserved OUTBOUND subnet — the only genuinely SILENT mistake here.
-    # That subnet exists AND is delegated to Microsoft.Network/dnsResolvers, so
-    # B-06 and check (1) both pass and real Azure ACCEPTS it; the inbound
-    # endpoint then lands in the subnet PRD §8.7 reserves for the outbound
-    # endpoint, which is out of scope only FOR NOW. Phrased as a NEGATIVE
-    # (reject the known-wrong name) rather than requiring the known-right one,
-    # so it imposes no naming scheme on an operator whose inbound subnet
-    # pre-dates this project.
+# (2) The reserved OUTBOUND subnet — the only genuinely SILENT mistake here.
+# That subnet exists AND is delegated to Microsoft.Network/dnsResolvers, so
+# B-06 and check (1) both pass and real Azure ACCEPTS it; the inbound
+# endpoint then lands in the subnet PRD §8.7 reserves for the outbound
+# endpoint, which is out of scope only FOR NOW. Phrased as a NEGATIVE
+# (reject the known-wrong name) rather than requiring the known-right one,
+# so it imposes no naming scheme on an operator whose inbound subnet
+# pre-dates this project.
+resource "terraform_data" "v_dns_inbound_subnet_not_reserved" {
+  input = "opencp-iac-tf input.yaml validation: dns_inbound_subnet_not_reserved"
+
+  lifecycle {
     precondition {
       condition     = !local.lifecycle_resolved["remote_dns"].create || !endswith(try(local.dns_resolver.inboundSubnet, ""), "-resolver-outbound")
       error_message = "dnsResolver.inboundSubnet must not name the reserved outbound subnet — PRD §8.7 builds ONLY the inbound endpoint, and that subnet is reserved for an outbound endpoint that is out of scope. Azure would accept this silently (R-32, DL-9)."
     }
+  }
+}
 
-    # ---- egress / outbound-type coherence (E-1) -------------------------------
-    # THE SIX-CASE MATRIX, AS TWO REJECTIONS. `outbound_type` is derived from
-    # `local.egress_present`; an AUTHORED `aks.outboundType` is a CROSS-CHECK
-    # against that derivation, never an override. Agreement and silence both
-    # plan clean, so these two preconditions are the whole matrix:
-    #   firewall will exist  + userDefinedRouting -> accept (agreement)
-    #   firewall will exist  + loadBalancer       -> REJECT  (second block)
-    #   firewall will exist  + nothing authored   -> derive userDefinedRouting
-    #   no firewall          + loadBalancer       -> accept (agreement)
-    #   no firewall          + nothing authored   -> derive loadBalancer
-    #   no firewall          + userDefinedRouting -> REJECT  (first block)
-    # Both are gated on the cluster being CREATED: `outbound_type` is a
-    # create-time property of a cluster, so with no cluster there is nothing to
-    # get wrong, and rejecting anyway would break every config that turns aks
-    # off while leaving an egress stanza in place.
-    #
-    # BOTH READ `local.outbound_type_conflict` RATHER THAN RE-DERIVING THE
-    # COMPARISON, and that local reads `local.egress_present` -- the same
-    # predicate locals.tf derives `outbound_type` from. These arms tested
-    # `lifecycle_resolved["egress"].create` for one round, which FALSELY
-    # REJECTED a retained-and-still-standing egress, the one case where UDR is
-    # the only correct value. Then they read `egress_present` directly, which
-    # was equivalent but left the conflict local declared and unused -- `tflint`
-    # rejected that and `tests/test_validate.sh` failed on it. The complaint was
-    # right for a better reason than the one it gave: "does the authored value
-    # contradict the config" is ONE question, and this file's history is a list
-    # of what happens when one question is answered in two places. Each arm now
-    # adds only WHICH direction it is, and the enumerator scores the same local
-    # the plan acts on.
-    #
-    # (Two adjacent paragraphs stood here, the older one describing the
-    # `egress_present` form the newer one had just replaced. Round-1 finding 6.)
+# ---- egress / outbound-type coherence (E-1) -------------------------------
+# THE SIX-CASE MATRIX, AS TWO REJECTIONS. `outbound_type` is derived from
+# `local.egress_present`; an AUTHORED `aks.outboundType` is a CROSS-CHECK
+# against that derivation, never an override. Agreement and silence both
+# plan clean, so these two preconditions are the whole matrix:
+#   firewall will exist  + userDefinedRouting -> accept (agreement)
+#   firewall will exist  + loadBalancer       -> REJECT  (second block)
+#   firewall will exist  + nothing authored   -> derive userDefinedRouting
+#   no firewall          + loadBalancer       -> accept (agreement)
+#   no firewall          + nothing authored   -> derive loadBalancer
+#   no firewall          + userDefinedRouting -> REJECT  (first block)
+# Both are gated on the cluster being CREATED: `outbound_type` is a
+# create-time property of a cluster, so with no cluster there is nothing to
+# get wrong, and rejecting anyway would break every config that turns aks
+# off while leaving an egress stanza in place.
+#
+# BOTH READ `local.outbound_type_conflict` RATHER THAN RE-DERIVING THE
+# COMPARISON, and that local reads `local.egress_present` -- the same
+# predicate locals.tf derives `outbound_type` from. These arms tested
+# `lifecycle_resolved["egress"].create` for one round, which FALSELY
+# REJECTED a retained-and-still-standing egress, the one case where UDR is
+# the only correct value. Then they read `egress_present` directly, which
+# was equivalent but left the conflict local declared and unused -- `tflint`
+# rejected that and `tests/test_validate.sh` failed on it. The complaint was
+# right for a better reason than the one it gave: "does the authored value
+# contradict the config" is ONE question, and this file's history is a list
+# of what happens when one question is answered in two places. Each arm now
+# adds only WHICH direction it is, and the enumerator scores the same local
+# the plan acts on.
+#
+# (Two adjacent paragraphs stood here, the older one describing the
+# `egress_present` form the newer one had just replaced. Round-1 finding 6.)
+resource "terraform_data" "v_outbound_udr_requires_firewall" {
+  input = "opencp-iac-tf input.yaml validation: outbound_udr_requires_firewall"
+
+  lifecycle {
     precondition {
       condition     = !local.lifecycle_resolved["aks"].create || !local.outbound_type_conflict || local.outbound_type_authored != "userDefinedRouting"
       error_message = "aks.outboundType: userDefinedRouting requires the egress firewall to EXIST after this apply (DL-6) — either it is being created, or it is RETAINED and still standing (`egress.enabled: true` with `lifecycle: {create: false, delete: false, deployed: true}`). There will be no firewall to route through, so either leave outboundType unset and let it derive, write loadBalancer, or state the firewall's existence with `egress.lifecycle.deployed: true`."
     }
+  }
+}
 
-    # THE OTHER HALF, ADDED AT E-1 -- AND IT IS THE DANGEROUS ONE. Before E-1
-    # this combination planned CLEAN: the authored value was never read in this
-    # direction, so `egress.enabled: true` plus `aks.outboundType: loadBalancer`
-    # built the firewall, associated a 0.0.0.0/0 route table to the node
-    # subnets, and created a cluster that does not route through it. Nothing
-    # failed, and `outbound_type` is create-time, so the cluster stayed broken
-    # until REPLACED. `tests/data/egress-enabled.yaml` carried exactly that
-    # contradiction as a PASSING fixture until this guard was written.
+# THE OTHER HALF, ADDED AT E-1 -- AND IT IS THE DANGEROUS ONE. Before E-1
+# this combination planned CLEAN: the authored value was never read in this
+# direction, so `egress.enabled: true` plus `aks.outboundType: loadBalancer`
+# built the firewall, associated a 0.0.0.0/0 route table to the node
+# subnets, and created a cluster that does not route through it. Nothing
+# failed, and `outbound_type` is create-time, so the cluster stayed broken
+# until REPLACED. `tests/data/egress-enabled.yaml` carried exactly that
+# contradiction as a PASSING fixture until this guard was written.
+resource "terraform_data" "v_outbound_lb_contradicts_firewall" {
+  input = "opencp-iac-tf input.yaml validation: outbound_lb_contradicts_firewall"
+
+  lifecycle {
     precondition {
       condition     = !local.lifecycle_resolved["aks"].create || !local.outbound_type_conflict || local.outbound_type_authored != "loadBalancer"
       error_message = "aks.outboundType: loadBalancer contradicts an egress firewall that WILL exist after this apply (DL-6, E-1) — `egress` associates a 0.0.0.0/0 route table to the node subnets, so a cluster created with loadBalancer has no working outbound path. Either let outboundType derive (omit it), write userDefinedRouting, or stop creating/retaining egress. outboundType is create-time: fixing it later REPLACES the cluster."
     }
+  }
+}
 
-    # THE ENUM. Azure names four outbound types; this stack maps two. An
-    # unknown value must fail HERE rather than at apply time, and `cue vet`
-    # rejects it too -- but the test suite feeds yaml straight to terraform and
-    # never runs cue, so the guard has to exist in both places. Same enum-guard
-    # precedent as backend.type and bastion.sku.
+# THE ENUM. Azure names four outbound types; this stack maps two. An
+# unknown value must fail HERE rather than at apply time, and `cue vet`
+# rejects it too -- but the test suite feeds yaml straight to terraform and
+# never runs cue, so the guard has to exist in both places. Same enum-guard
+# precedent as backend.type and bastion.sku.
+resource "terraform_data" "v_outbound_type_value" {
+  input = "opencp-iac-tf input.yaml validation: outbound_type_value"
+
+  lifecycle {
     precondition {
       condition     = local.outbound_type_authored == null || contains(["loadBalancer", "userDefinedRouting"], local.outbound_type_authored)
       error_message = "aks.outboundType must be \"loadBalancer\" or \"userDefinedRouting\" — this stack maps those two (DL-6); Azure's managedNATGateway and userAssignedNATGateway are not implemented here. Omit the key to let it derive from the egress intent."
     }
+  }
+}
 
-    # =========================================================================
-    # B-08 — sshPublicKeyPath readable + backend.type sanity. var.input_file's
-    # own exists/readable check lives on the variable itself (variables.tf).
-    # =========================================================================
+# =========================================================================
+# B-08 — sshPublicKeyPath readable + backend.type sanity. var.input_file's
+# own exists/readable check lives on the variable itself (variables.tf).
+# =========================================================================
+resource "terraform_data" "v_ssh_public_key_path" {
+  input = "opencp-iac-tf input.yaml validation: ssh_public_key_path"
+
+  lifecycle {
     precondition {
       condition     = try(local.config.sshPublicKeyPath, "") != "" && try(fileexists(pathexpand(local.config.sshPublicKeyPath)), false)
       error_message = "config.sshPublicKeyPath (\"${try(local.config.sshPublicKeyPath, "")}\") does not exist or is not readable — generate the keypair out-of-band first (PRD §16, DL-7)."
     }
+  }
+}
 
+resource "terraform_data" "v_backend_type" {
+  input = "opencp-iac-tf input.yaml validation: backend_type"
+
+  lifecycle {
     precondition {
       condition     = contains(["azurerm", "local"], try(local.backend_cfg.type, ""))
       error_message = "backend.type must be \"azurerm\" or \"local\" (DL-T2) — got \"${try(local.backend_cfg.type, "")}\"."
     }
+  }
+}
 
-    # ---- O-02: DL-16 lifecycle gates ---------------------------------------
-    # CONFLICT. `create` and `delete` both true is not a state an operator can
-    # have meant -- build it and destroy it in the same apply. O-01 resolves it
-    # to `intent = "conflict"` and REPORTS it; this is what rejects it.
-    # STRUCTURALLY over every level (a comprehension across the whole map), so a
-    # level added to `lifecycle.tf` is covered by construction. The TEST coverage
-    # is weaker than that reads, and the gap is stated rather than implied:
-    # excluding a SINGLE level (e.g. `&& name != "remote_dns"`) leaves the suite
-    # green, because no fixture resolves remote_dns to conflict and the
-    # network-conflict fixtures conflict on other levels too. What IS proven is
-    # that the gate cannot be narrowed TO one level -- see
-    # run "a_conflict_on_a_level_nothing_depends_on_is_rejected".
+# ---- O-02: DL-16 lifecycle gates ---------------------------------------
+# CONFLICT. `create` and `delete` both true is not a state an operator can
+# have meant -- build it and destroy it in the same apply. O-01 resolves it
+# to `intent = "conflict"` and REPORTS it; this is what rejects it.
+# STRUCTURALLY over every level (a comprehension across the whole map), so a
+# level added to `lifecycle.tf` is covered by construction. The TEST coverage
+# is weaker than that reads, and the gap is stated rather than implied:
+# excluding a SINGLE level (e.g. `&& name != "remote_dns"`) leaves the suite
+# green, because no fixture resolves remote_dns to conflict and the
+# network-conflict fixtures conflict on other levels too. What IS proven is
+# that the gate cannot be narrowed TO one level -- see
+# run "a_conflict_on_a_level_nothing_depends_on_is_rejected".
+resource "terraform_data" "v_lifecycle_conflict" {
+  input = "opencp-iac-tf input.yaml validation: lifecycle_conflict"
+
+  lifecycle {
     precondition {
       condition     = length(local._lifecycle_conflicts) == 0
       error_message = "lifecycle conflict (DL-16): ${join(", ", local._lifecycle_conflicts)} set BOTH create:true and delete:true, which would build and destroy the same level in one apply. Pick one — create:true/delete:false to keep it, create:false/delete:true to decommission it, or create:false/delete:false to retain it untouched."
     }
+  }
+}
 
-    # DECOMMISSION-DEPENDENTS. Destroying a level while a level that depends on
-    # it is still present leaves the dependent broken. RETAIN is deliberately
-    # ALLOWED: it leaves the resource in Azure, so the dependency still holds.
-    # O-03/R-40: a level being CREATED needs every level it depends on to be
-    # created too. For most edges that is a GRAPH fact -- main.tf reads the
-    # required level's module outputs, and a level with count 0 yields null.
-    # NOT SO FOR `aks -> egress`: main.tf contains NO `module.egress`
-    # reference (derived -- egress appears only in outputs.tf), so retaining
-    # egress under a live aks produces no null attribute. That edge is kept
-    # for the DL-6 reason instead: `outboundType` is derived from egress and
-    # is a CREATE-TIME attribute, so a cluster routing through a firewall
-    # that is no longer managed is still wrong -- just wrong for a different
-    # reason than the others. An earlier version of this comment and of the
-    # error message below asserted the module-output rationale for all eight
-    # edges, which was false for this one. Retain and
-    # decommission both give `count = 0`, hence a null output.
+# DECOMMISSION-DEPENDENTS. Destroying a level while a level that depends on
+# it is still present leaves the dependent broken. RETAIN is deliberately
+# ALLOWED: it leaves the resource in Azure, so the dependency still holds.
+# O-03/R-40: a level being CREATED needs every level it depends on to be
+# created too. For most edges that is a GRAPH fact -- main.tf reads the
+# required level's module outputs, and a level with count 0 yields null.
+# NOT SO FOR `aks -> egress`: main.tf contains NO `module.egress`
+# reference (derived -- egress appears only in outputs.tf), so retaining
+# egress under a live aks produces no null attribute. That edge is kept
+# for the DL-6 reason instead: `outboundType` is derived from egress and
+# is a CREATE-TIME attribute, so a cluster routing through a firewall
+# that is no longer managed is still wrong -- just wrong for a different
+# reason than the others. An earlier version of this comment and of the
+# error message below asserted the module-output rationale for all eight
+# edges, which was false for this one. Retain and
+# decommission both give `count = 0`, hence a null output.
+resource "terraform_data" "v_lifecycle_absent_requirement" {
+  input = "opencp-iac-tf input.yaml validation: lifecycle_absent_requirement"
+
+  lifecycle {
     precondition {
       condition     = length(local._lifecycle_absent_requirements) == 0
       error_message = "lifecycle: a level being created depends on one that will not be created (DL-16): ${join("; ", local._lifecycle_absent_requirements)}. Terraform reads the required level's module outputs, and a level that is not created has count 0 -- the dependent would be planned with null attributes. Retain or decommission the dependent as well, or set the required level back to create:true. Per-edge rationale, preserved from the clauses R-43 deleted: identity requires network because its Network Contributor assignment must scope to a real VNet (DL-4); aks requires both network and identity (DL-4/DL-5)."
     }
+  }
+}
 
-    # The dependency map may only name levels the resolver actually resolves.
-    # Without this, a typo deletes an edge instead of erroring.
+# The dependency map may only name levels the resolver actually resolves.
+# Without this, a typo deletes an edge instead of erroring.
+resource "terraform_data" "v_lifecycle_unknown_levels" {
+  input = "opencp-iac-tf input.yaml validation: lifecycle_unknown_levels"
+
+  lifecycle {
     precondition {
       condition     = length(local._lifecycle_unknown_levels) == 0
       error_message = "internal: _lifecycle_requires names level(s) that lifecycle.tf does not resolve: ${join(", ", local._lifecycle_unknown_levels)}. A misspelled key silently deletes a dependency edge rather than failing, so this is a hard error."
     }
+  }
+}
 
+resource "terraform_data" "v_lifecycle_orphaned_dependent" {
+  input = "opencp-iac-tf input.yaml validation: lifecycle_orphaned_dependent"
+
+  lifecycle {
     precondition {
       condition     = length(local._lifecycle_orphaned_dependents) == 0
       error_message = "lifecycle decommission would orphan a dependent (DL-16): ${join("; ", local._lifecycle_orphaned_dependents)}. Decommission the dependent in the same apply, or use retain (create:false, delete:false) to stop managing the required level without destroying it. If a listed dependent was NEVER DEPLOYED, `enabled: false` still counts as RETAIN (PRD AC-3) and so still blocks this — set `lifecycle: {create: false, delete: true}` on it to say it is genuinely gone."
     }
   }
+}
+
+# =============================================================================
+# THE AGGREGATOR (R-41). Every rule above is its own resource, because
+# `expect_failures` names a checkable OBJECT and never a condition: while all
+# of them hung off this one resource, a negative run asserted only "something
+# in there rejected this input", and O-02 twice had a run pass on a rule it was
+# not written for.
+#
+# This resource is KEPT, with no condition of its own, for two reasons:
+#   * every module block in main.tf depends on `terraform_data.validation`,
+#     and the ordering contract its own header block documents does not
+#     change -- `tests/test_r41_split.sh` asserts that edge module by module;
+#   * `depends_on` here makes every rule object a dependency of that contract,
+#     so each one is evaluated -- and, on failure, aborts the plan -- before a
+#     module is planned. A rule missing from this list is a rule that no longer
+#     gates anything; `tests/test_r41_split.sh` asserts the list is complete
+#     against the resources actually declared in this file.
+# =============================================================================
+resource "terraform_data" "validation" {
+  input = "opencp-iac-tf input.yaml validation"
+
+  depends_on = [
+    terraform_data.v_config_required,
+    terraform_data.v_network_shape,
+    terraform_data.v_identity_shape,
+    terraform_data.v_identity_network_contributor_grant,
+    terraform_data.v_egress_shape,
+    terraform_data.v_aks_shape,
+    terraform_data.v_bastion_shape,
+    terraform_data.v_bastion_sku,
+    terraform_data.v_conditional_access_state,
+    terraform_data.v_conditional_access_fields,
+    terraform_data.v_items_unique,
+    terraform_data.v_item_lifecycle_keys,
+    terraform_data.v_item_lifecycle_deployed,
+    terraform_data.v_item_identity_fields,
+    terraform_data.v_item_create_within_level,
+    terraform_data.v_access_shape,
+    terraform_data.v_dns_resolver_shape,
+    terraform_data.v_cidr_parse,
+    terraform_data.v_subnets_within_vnet,
+    terraform_data.v_subnets_no_overlap,
+    terraform_data.v_podcidr_servicecidr_no_overlap,
+    terraform_data.v_podcidr_vnet_no_overlap,
+    terraform_data.v_servicecidr_vnet_no_overlap,
+    terraform_data.v_dns_service_ip_in_servicecidr,
+    terraform_data.v_egress_firewall_subnet,
+    terraform_data.v_bastion_subnet,
+    terraform_data.v_aks_node_subnet_exists,
+    terraform_data.v_aks_apiserver_subnet_exists,
+    terraform_data.v_aks_uami_requires_identity,
+    terraform_data.v_dns_resolver_requires_network,
+    terraform_data.v_dns_inbound_subnet_delegated,
+    terraform_data.v_dns_inbound_subnet_not_reserved,
+    terraform_data.v_outbound_udr_requires_firewall,
+    terraform_data.v_outbound_lb_contradicts_firewall,
+    terraform_data.v_outbound_type_value,
+    terraform_data.v_ssh_public_key_path,
+    terraform_data.v_backend_type,
+    terraform_data.v_lifecycle_conflict,
+    terraform_data.v_lifecycle_absent_requirement,
+    terraform_data.v_lifecycle_unknown_levels,
+    terraform_data.v_lifecycle_orphaned_dependent,
+  ]
 }
 
 # =============================================================================

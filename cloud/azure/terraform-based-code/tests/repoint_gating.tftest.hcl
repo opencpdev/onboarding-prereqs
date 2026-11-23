@@ -44,7 +44,7 @@ run "network_shape_precondition_gates_on_RESOLVED_create_not_raw_enabled" {
   # which silenced it here and on 13 other committed fixtures -- a net
   # NARROWING of AC-8. The check now fires on the UNION of explicit and
   # deployed retains, so this explicit retain is warned about again.
-  expect_failures = [terraform_data.validation, check.retained_resources_unmanaged]
+  expect_failures = [terraform_data.v_network_shape, check.retained_resources_unmanaged]
 }
 
 run "identity_shape_precondition_gates_on_RESOLVED_create_not_raw_enabled" {
@@ -64,7 +64,7 @@ run "identity_shape_precondition_gates_on_RESOLVED_create_not_raw_enabled" {
   # which silenced it here and on 13 other committed fixtures -- a net
   # NARROWING of AC-8. The check now fires on the UNION of explicit and
   # deployed retains, so this explicit retain is warned about again.
-  expect_failures = [terraform_data.validation, check.retained_resources_unmanaged]
+  expect_failures = [terraform_data.v_identity_shape, check.retained_resources_unmanaged]
 }
 
 run "egress_shape_precondition_gates_on_RESOLVED_create_not_raw_enabled" {
@@ -77,7 +77,7 @@ run "egress_shape_precondition_gates_on_RESOLVED_create_not_raw_enabled" {
   # `egress` resolves create:true (explicit block beats `enabled:false`) with its
   # required keys blanked. The purpose-built precondition must fire. Revert this
   # level's predicates to `try(local.egress.enabled, false)` and it goes silent.
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.v_egress_shape, check.aks_apiserver_subnet_size]
 }
 
 run "aks_shape_precondition_gates_on_RESOLVED_create_not_raw_enabled" {
@@ -90,7 +90,11 @@ run "aks_shape_precondition_gates_on_RESOLVED_create_not_raw_enabled" {
   # `aks` resolves create:true (explicit block beats `enabled:false`) with its
   # required keys blanked. The purpose-built precondition must fire. Revert this
   # level's predicates to `try(local.aks.enabled, false)` and it goes silent.
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [
+    terraform_data.v_cidr_parse,
+    terraform_data.v_aks_node_subnet_exists,
+    check.aks_apiserver_subnet_size,
+  ]
 }
 
 run "bastion_shape_precondition_gates_on_RESOLVED_create_not_raw_enabled" {
@@ -103,7 +107,7 @@ run "bastion_shape_precondition_gates_on_RESOLVED_create_not_raw_enabled" {
   # `bastion` resolves create:true (explicit block beats `enabled:false`) with its
   # required keys blanked. The purpose-built precondition must fire. Revert this
   # level's predicates to `try(local.bastion.enabled, false)` and it goes silent.
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.v_bastion_sku, check.aks_apiserver_subnet_size]
 }
 
 run "access_shape_precondition_gates_on_RESOLVED_create_not_raw_enabled" {
@@ -116,7 +120,7 @@ run "access_shape_precondition_gates_on_RESOLVED_create_not_raw_enabled" {
   # `access` resolves create:true (explicit block beats `enabled:false`) with its
   # required keys blanked. The purpose-built precondition must fire. Revert this
   # level's predicates to `try(local.access.enabled, false)` and it goes silent.
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.v_access_shape, check.aks_apiserver_subnet_size]
 }
 
 run "remote_dns_shape_precondition_gates_on_RESOLVED_create_not_raw_enabled" {
@@ -129,5 +133,8 @@ run "remote_dns_shape_precondition_gates_on_RESOLVED_create_not_raw_enabled" {
   # `remote_dns` resolves create:true (explicit block beats `enabled:false`) with its
   # required keys blanked. The purpose-built precondition must fire. Revert this
   # level's predicates to `try(local.dns_resolver.enabled, false)` and it goes silent.
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [
+    terraform_data.v_dns_resolver_requires_network,
+    check.aks_apiserver_subnet_size,
+  ]
 }

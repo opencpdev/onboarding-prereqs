@@ -112,7 +112,11 @@ run "bad_cidr_overlap_fails" {
   }
   # + the same expected /28 advisory as the "clean" runs above — every
   # fixture here derives from valid.yaml, so it inherits that subnet size.
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
+  expect_failures = [
+    terraform_data.v_subnets_no_overlap,
+    check.aks_apiserver_subnet_size,
+    check.aks_oms_agent_requires_workspace,
+  ]
 }
 
 run "bad_podcidr_overlap_fails" {
@@ -123,7 +127,11 @@ run "bad_podcidr_overlap_fails" {
   }
   # + the same expected /28 advisory as the "clean" runs above — every
   # fixture here derives from valid.yaml, so it inherits that subnet size.
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
+  expect_failures = [
+    terraform_data.v_podcidr_servicecidr_no_overlap,
+    check.aks_apiserver_subnet_size,
+    check.aks_oms_agent_requires_workspace,
+  ]
 }
 
 run "bad_missing_identity_fails" {
@@ -134,7 +142,11 @@ run "bad_missing_identity_fails" {
   }
   # + the same expected /28 advisory as the "clean" runs above — every
   # fixture here derives from valid.yaml, so it inherits that subnet size.
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
+  expect_failures = [
+    terraform_data.v_identity_shape,
+    check.aks_apiserver_subnet_size,
+    check.aks_oms_agent_requires_workspace,
+  ]
 }
 
 run "bad_config_missing_location_fails" {
@@ -148,7 +160,11 @@ run "bad_config_missing_location_fails" {
   variables {
     input_file = "tests/data/bad-config-missing-location.yaml"
   }
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
+  expect_failures = [
+    terraform_data.v_config_required,
+    check.aks_apiserver_subnet_size,
+    check.aks_oms_agent_requires_workspace,
+  ]
 }
 
 run "bad_network_missing_vnetname_fails" {
@@ -159,7 +175,11 @@ run "bad_network_missing_vnetname_fails" {
   variables {
     input_file = "tests/data/bad-network-missing-vnetname.yaml"
   }
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
+  expect_failures = [
+    terraform_data.v_network_shape,
+    check.aks_apiserver_subnet_size,
+    check.aks_oms_agent_requires_workspace,
+  ]
 }
 
 run "bad_egress_missing_firewallname_fails" {
@@ -171,7 +191,11 @@ run "bad_egress_missing_firewallname_fails" {
   variables {
     input_file = "tests/data/bad-egress-missing-firewallname.yaml"
   }
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
+  expect_failures = [
+    terraform_data.v_egress_shape,
+    check.aks_apiserver_subnet_size,
+    check.aks_oms_agent_requires_workspace,
+  ]
 }
 
 run "bad_aks_missing_dnsprefix_fails" {
@@ -182,7 +206,11 @@ run "bad_aks_missing_dnsprefix_fails" {
   variables {
     input_file = "tests/data/bad-aks-missing-dnsprefix.yaml"
   }
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
+  expect_failures = [
+    terraform_data.v_aks_shape,
+    check.aks_apiserver_subnet_size,
+    check.aks_oms_agent_requires_workspace,
+  ]
 }
 
 run "bad_bastion_missing_sku_fails" {
@@ -193,7 +221,11 @@ run "bad_bastion_missing_sku_fails" {
   variables {
     input_file = "tests/data/bad-bastion-missing-sku.yaml"
   }
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
+  expect_failures = [
+    terraform_data.v_bastion_shape,
+    check.aks_apiserver_subnet_size,
+    check.aks_oms_agent_requires_workspace,
+  ]
 }
 
 run "bad_bastion_sku_not_standard_or_premium_fails" {
@@ -209,7 +241,7 @@ run "bad_bastion_sku_not_standard_or_premium_fails" {
   }
 
   # + the same expected /28 advisory as every other valid.yaml-derived fixture.
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.v_bastion_sku, check.aks_apiserver_subnet_size]
 }
 
 run "bad_access_empty_rbac_fails" {
@@ -220,7 +252,11 @@ run "bad_access_empty_rbac_fails" {
   variables {
     input_file = "tests/data/bad-access-empty-rbac.yaml"
   }
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
+  expect_failures = [
+    terraform_data.v_access_shape,
+    check.aks_apiserver_subnet_size,
+    check.aks_oms_agent_requires_workspace,
+  ]
 }
 
 run "bad_access_null_rbac_fails" {
@@ -240,7 +276,7 @@ run "bad_access_null_rbac_fails" {
   }
 
   # + the same expected /28 advisory as every other valid.yaml-derived fixture.
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.v_access_shape, check.aks_apiserver_subnet_size]
 }
 
 run "bad_ca_state_not_a_legal_value_fails" {
@@ -254,7 +290,7 @@ run "bad_ca_state_not_a_legal_value_fails" {
   }
 
   # + the same expected /28 advisory as every other valid.yaml-derived fixture.
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.v_conditional_access_state, check.aks_apiserver_subnet_size]
 }
 
 run "bad_ca_enabled_without_targetappid_fails" {
@@ -266,7 +302,7 @@ run "bad_ca_enabled_without_targetappid_fails" {
     input_file = "tests/data/bad-ca-missing-appid.yaml"
   }
 
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.v_conditional_access_fields, check.aks_apiserver_subnet_size]
 }
 
 # N-04 / R-5 — THE GRANT ITSELF, one fixture per clause of the precondition.
@@ -375,7 +411,13 @@ run "bad_roleassignment_wrong_role_fails" {
     input_file = "tests/data/bad-roleassignment-wrong-role.yaml"
   }
 
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [
+
+    terraform_data.v_identity_network_contributor_grant,
+
+    check.aks_apiserver_subnet_size,
+
+  ]
 }
 
 run "bad_roleassignment_wrong_scope_fails" {
@@ -385,7 +427,13 @@ run "bad_roleassignment_wrong_scope_fails" {
     input_file = "tests/data/bad-roleassignment-wrong-scope.yaml"
   }
 
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [
+
+    terraform_data.v_identity_network_contributor_grant,
+
+    check.aks_apiserver_subnet_size,
+
+  ]
 }
 
 run "bad_roleassignment_wrong_assignee_fails" {
@@ -395,7 +443,13 @@ run "bad_roleassignment_wrong_assignee_fails" {
     input_file = "tests/data/bad-roleassignment-wrong-assignee.yaml"
   }
 
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [
+
+    terraform_data.v_identity_network_contributor_grant,
+
+    check.aks_apiserver_subnet_size,
+
+  ]
 }
 
 run "bad_ca_enabled_without_group_fails" {
@@ -408,7 +462,7 @@ run "bad_ca_enabled_without_group_fails" {
     input_file = "tests/data/bad-ca-missing-group.yaml"
   }
 
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.v_conditional_access_fields, check.aks_apiserver_subnet_size]
 }
 
 run "bad_ca_enabled_without_policyname_fails" {
@@ -419,7 +473,7 @@ run "bad_ca_enabled_without_policyname_fails" {
     input_file = "tests/data/bad-ca-missing-policyname.yaml"
   }
 
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.v_conditional_access_fields, check.aks_apiserver_subnet_size]
 }
 
 run "bad_ca_enforcing_state_is_rejected" {
@@ -434,7 +488,7 @@ run "bad_ca_enforcing_state_is_rejected" {
     input_file = "tests/data/bad-ca-state-enabled.yaml"
   }
 
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size]
+  expect_failures = [terraform_data.v_conditional_access_state, check.aks_apiserver_subnet_size]
 }
 
 run "bad_dnsresolver_missing_inboundendpointname_fails" {
@@ -447,7 +501,11 @@ run "bad_dnsresolver_missing_inboundendpointname_fails" {
   variables {
     input_file = "tests/data/bad-dnsresolver-missing-inboundendpointname.yaml"
   }
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
+  expect_failures = [
+    terraform_data.v_dns_resolver_shape,
+    check.aks_apiserver_subnet_size,
+    check.aks_oms_agent_requires_workspace,
+  ]
 }
 
 run "bad_reserved_renamed_fails" {
@@ -458,7 +516,11 @@ run "bad_reserved_renamed_fails" {
   }
   # + the same expected /28 advisory as the "clean" runs above — every
   # fixture here derives from valid.yaml, so it inherits that subnet size.
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
+  expect_failures = [
+    terraform_data.v_bastion_subnet,
+    check.aks_apiserver_subnet_size,
+    check.aks_oms_agent_requires_workspace,
+  ]
 }
 
 run "bad_firewallsubnet_renamed_fails" {
@@ -477,7 +539,11 @@ run "bad_firewallsubnet_renamed_fails" {
   variables {
     input_file = "tests/data/bad-firewallsubnet-renamed.yaml"
   }
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
+  expect_failures = [
+    terraform_data.v_egress_firewall_subnet,
+    check.aks_apiserver_subnet_size,
+    check.aks_oms_agent_requires_workspace,
+  ]
 }
 
 run "bad_backend_pg_fails" {
@@ -488,7 +554,11 @@ run "bad_backend_pg_fails" {
   }
   # + the same expected /28 advisory as the "clean" runs above — every
   # fixture here derives from valid.yaml, so it inherits that subnet size.
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
+  expect_failures = [
+    terraform_data.v_backend_type,
+    check.aks_apiserver_subnet_size,
+    check.aks_oms_agent_requires_workspace,
+  ]
 }
 
 run "bad_cidr_parse_failure_fails" {
@@ -502,7 +572,11 @@ run "bad_cidr_parse_failure_fails" {
   variables {
     input_file = "tests/data/bad-cidr-parse-failure.yaml"
   }
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
+  expect_failures = [
+    terraform_data.v_cidr_parse,
+    check.aks_apiserver_subnet_size,
+    check.aks_oms_agent_requires_workspace,
+  ]
 }
 
 run "bad_vnet_containment_fails" {
@@ -515,7 +589,11 @@ run "bad_vnet_containment_fails" {
   variables {
     input_file = "tests/data/bad-vnet-containment.yaml"
   }
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
+  expect_failures = [
+    terraform_data.v_subnets_within_vnet,
+    check.aks_apiserver_subnet_size,
+    check.aks_oms_agent_requires_workspace,
+  ]
 }
 
 run "bad_cidr_pod_vnet_overlap_fails" {
@@ -527,7 +605,11 @@ run "bad_cidr_pod_vnet_overlap_fails" {
   variables {
     input_file = "tests/data/bad-cidr-pod-vnet-overlap.yaml"
   }
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
+  expect_failures = [
+    terraform_data.v_podcidr_vnet_no_overlap,
+    check.aks_apiserver_subnet_size,
+    check.aks_oms_agent_requires_workspace,
+  ]
 }
 
 run "bad_cidr_service_vnet_overlap_fails" {
@@ -541,7 +623,11 @@ run "bad_cidr_service_vnet_overlap_fails" {
   variables {
     input_file = "tests/data/bad-cidr-service-vnet-overlap.yaml"
   }
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
+  expect_failures = [
+    terraform_data.v_servicecidr_vnet_no_overlap,
+    check.aks_apiserver_subnet_size,
+    check.aks_oms_agent_requires_workspace,
+  ]
 }
 
 run "bad_dnsserviceip_out_of_range_fails" {
@@ -554,7 +640,11 @@ run "bad_dnsserviceip_out_of_range_fails" {
   variables {
     input_file = "tests/data/bad-dnsserviceip-out-of-range.yaml"
   }
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
+  expect_failures = [
+    terraform_data.v_dns_service_ip_in_servicecidr,
+    check.aks_apiserver_subnet_size,
+    check.aks_oms_agent_requires_workspace,
+  ]
 }
 
 run "bad_nodesubnet_missing_fails" {
@@ -568,7 +658,11 @@ run "bad_nodesubnet_missing_fails" {
   variables {
     input_file = "tests/data/bad-nodesubnet-missing.yaml"
   }
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
+  expect_failures = [
+    terraform_data.v_aks_node_subnet_exists,
+    check.aks_apiserver_subnet_size,
+    check.aks_oms_agent_requires_workspace,
+  ]
 }
 
 run "bad_apiserversubnet_missing_fails" {
@@ -592,7 +686,10 @@ run "bad_apiserversubnet_missing_fails" {
   variables {
     input_file = "tests/data/bad-apiserversubnet-missing.yaml"
   }
-  expect_failures = [terraform_data.validation, check.aks_oms_agent_requires_workspace]
+  expect_failures = [
+    terraform_data.v_aks_apiserver_subnet_exists,
+    check.aks_oms_agent_requires_workspace,
+  ]
 }
 
 run "bad_dnsresolver_subnet_missing_fails" {
@@ -606,7 +703,11 @@ run "bad_dnsresolver_subnet_missing_fails" {
   variables {
     input_file = "tests/data/bad-dnsresolver-subnet-missing.yaml"
   }
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
+  expect_failures = [
+    terraform_data.v_dns_resolver_requires_network,
+    check.aks_apiserver_subnet_size,
+    check.aks_oms_agent_requires_workspace,
+  ]
 }
 
 run "bad_dnsresolver_subnet_not_delegated_fails" {
@@ -623,7 +724,11 @@ run "bad_dnsresolver_subnet_not_delegated_fails" {
   variables {
     input_file = "tests/data/bad-dnsresolver-subnet-not-delegated.yaml"
   }
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
+  expect_failures = [
+    terraform_data.v_dns_inbound_subnet_delegated,
+    check.aks_apiserver_subnet_size,
+    check.aks_oms_agent_requires_workspace,
+  ]
 }
 
 run "bad_dnsresolver_subnet_is_outbound_fails" {
@@ -649,7 +754,11 @@ run "bad_dnsresolver_subnet_is_outbound_fails" {
   variables {
     input_file = "tests/data/bad-dnsresolver-subnet-is-outbound.yaml"
   }
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
+  expect_failures = [
+    terraform_data.v_dns_inbound_subnet_not_reserved,
+    check.aks_apiserver_subnet_size,
+    check.aks_oms_agent_requires_workspace,
+  ]
 }
 
 run "bad_sshkey_unreadable_fails" {
@@ -665,7 +774,11 @@ run "bad_sshkey_unreadable_fails" {
   }
   # + the same expected /28 advisory as the "clean" runs above — every
   # fixture here derives from valid.yaml, so it inherits that subnet size.
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
+  expect_failures = [
+    terraform_data.v_ssh_public_key_path,
+    check.aks_apiserver_subnet_size,
+    check.aks_oms_agent_requires_workspace,
+  ]
 }
 
 run "bad_outboundtype_fails" {
@@ -676,7 +789,11 @@ run "bad_outboundtype_fails" {
   }
   # + the same expected /28 advisory as the "clean" runs above — every
   # fixture here derives from valid.yaml, so it inherits that subnet size.
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
+  expect_failures = [
+    terraform_data.v_outbound_udr_requires_firewall,
+    check.aks_apiserver_subnet_size,
+    check.aks_oms_agent_requires_workspace,
+  ]
 }
 
 run "bad_cross_level_fails" {
@@ -690,7 +807,11 @@ run "bad_cross_level_fails" {
   }
   # + the same expected /28 advisory as the "clean" runs above — every
   # fixture here derives from valid.yaml, so it inherits that subnet size.
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
+  expect_failures = [
+    terraform_data.v_lifecycle_absent_requirement,
+    check.aks_apiserver_subnet_size,
+    check.aks_oms_agent_requires_workspace,
+  ]
 }
 
 run "bad_access_without_aks_fails" {
@@ -709,7 +830,7 @@ run "bad_access_without_aks_fails" {
   }
   # No advisory to expect: the B-07 check is `!lifecycle_resolved["aks"].create
   # || ...`, and aks is not created in this fixture, so it is trivially true.
-  expect_failures = [terraform_data.validation]
+  expect_failures = [terraform_data.v_lifecycle_absent_requirement]
 }
 
 run "bad_egress_without_network_fails" {
@@ -728,7 +849,7 @@ run "bad_egress_without_network_fails" {
     input_file = "tests/data/bad-egress-without-network.yaml"
   }
   # aks.enabled = false here too, same reasoning as the run above.
-  expect_failures = [terraform_data.validation]
+  expect_failures = [terraform_data.v_lifecycle_absent_requirement]
 }
 
 run "bad_identity_without_network_fails" {
@@ -750,7 +871,7 @@ run "bad_identity_without_network_fails" {
   }
   # No advisory to expect: the B-07 check is `!lifecycle_resolved["aks"].create
   # || ...`, and aks is not created in this fixture, so it is trivially true.
-  expect_failures = [terraform_data.validation]
+  expect_failures = [terraform_data.v_lifecycle_absent_requirement]
 }
 
 run "bad_aks_without_identity_fails" {
@@ -775,7 +896,11 @@ run "bad_aks_without_identity_fails" {
   }
   # aks.enabled stays true here with the unchanged /28 apiServerSubnet, so
   # this DOES still need the advisory, same as the rest of the suite.
-  expect_failures = [terraform_data.validation, check.aks_apiserver_subnet_size, check.aks_oms_agent_requires_workspace]
+  expect_failures = [
+    terraform_data.v_lifecycle_absent_requirement,
+    check.aks_apiserver_subnet_size,
+    check.aks_oms_agent_requires_workspace,
+  ]
 }
 
 run "bad_bastion_without_network_fails" {
@@ -793,7 +918,7 @@ run "bad_bastion_without_network_fails" {
     input_file = "tests/data/bad-bastion-without-network.yaml"
   }
   # aks.enabled = false here too, same reasoning as the identity run above.
-  expect_failures = [terraform_data.validation]
+  expect_failures = [terraform_data.v_lifecycle_absent_requirement]
 }
 
 run "bad_lifecycle_conflict_is_rejected" {
@@ -801,7 +926,9 @@ run "bad_lifecycle_conflict_is_rejected" {
   # deliberately pinned the UNGUARDED behaviour, with a comment saying it
   # "should start failing once O-02 lands, which is the signal to add
   # `expect_failures = [terraform_data.validation]` here". O-02 landed, it
-  # failed, and this is that edit.
+  # failed, and this is that edit. R-41 then split that one resource into a
+  # rule-per-object, so the list below names the rules this fixture actually
+  # trips; the quoted address above is history, not an instruction.
   # RENAMED at O-02, because the previous name asserted that this fixture plans
   # cleanly -- the opposite of what it now tests. A test name is a claim (R-30),
   # so it is corrected rather than left to mislead a reader scanning names. The
@@ -817,7 +944,8 @@ run "bad_lifecycle_conflict_is_rejected" {
   # + the I-09 oms_agent-without-workspace advisory (this fixture predates
   # the logAnalyticsWorkspaceId field and was never retrofitted).
   expect_failures = [
-    terraform_data.validation,
+    terraform_data.v_lifecycle_conflict,
+    terraform_data.v_lifecycle_orphaned_dependent,
     check.aks_apiserver_subnet_size,
     check.aks_oms_agent_requires_workspace,
   ]
@@ -867,8 +995,13 @@ run "a_lifecycle_conflict_is_rejected_on_any_level_not_just_the_first" {
   # NARROWING of AC-8. The check now fires on the UNION of explicit and
   # deployed retains, so this explicit retain is warned about again.
   expect_failures = [
-    terraform_data.validation,
-  check.aks_apiserver_subnet_size, check.retained_resources_unmanaged]
+    terraform_data.v_aks_uami_requires_identity,
+    terraform_data.v_lifecycle_conflict,
+    terraform_data.v_lifecycle_absent_requirement,
+    terraform_data.v_lifecycle_orphaned_dependent,
+    check.aks_apiserver_subnet_size,
+    check.retained_resources_unmanaged,
+  ]
 }
 
 run "decommissioning_a_level_a_present_level_depends_on_is_rejected" {
@@ -893,7 +1026,9 @@ run "decommissioning_a_level_a_present_level_depends_on_is_rejected" {
   # This run is kept for what it uniquely covers: a dependent in CREATE, with
   # both gates firing at once.
   expect_failures = [
-    terraform_data.validation,
+    terraform_data.v_aks_uami_requires_identity,
+    terraform_data.v_lifecycle_absent_requirement,
+    terraform_data.v_lifecycle_orphaned_dependent,
     check.aks_apiserver_subnet_size,
   ]
 }
@@ -933,8 +1068,11 @@ run "retaining_a_level_a_present_level_depends_on_is_REJECTED_since_O_03" {
   # NARROWING of AC-8. The check now fires on the UNION of explicit and
   # deployed retains, so this explicit retain is warned about again.
   expect_failures = [
-    terraform_data.validation,
-  check.aks_apiserver_subnet_size, check.retained_resources_unmanaged]
+    terraform_data.v_aks_uami_requires_identity,
+    terraform_data.v_lifecycle_absent_requirement,
+    check.aks_apiserver_subnet_size,
+    check.retained_resources_unmanaged,
+  ]
 }
 
 run "decommissioning_network_while_aks_is_present_is_rejected" {
@@ -954,7 +1092,8 @@ run "decommissioning_network_while_aks_is_present_is_rejected" {
   # exactly `aks -> network`: identity is always either live (identity->network
   # fires) or being destroyed (aks->identity fires).
   expect_failures = [
-    terraform_data.validation,
+    terraform_data.v_lifecycle_absent_requirement,
+    terraform_data.v_lifecycle_orphaned_dependent,
     check.aks_apiserver_subnet_size,
   ]
 }
@@ -975,7 +1114,10 @@ run "decommissioning_aks_while_access_is_present_is_rejected" {
   # `expect_failures` names the RESOURCE. Deleting access -> aks from the orphan
   # consumer leaves this run GREEN (~/.claude-bg/r42_orphan1.log). The pin is
   # `decommissioning_aks_under_a_retained_access_alone_is_rejected` (R-55).
-  expect_failures = [terraform_data.validation]
+  expect_failures = [
+    terraform_data.v_lifecycle_absent_requirement,
+    terraform_data.v_lifecycle_orphaned_dependent,
+  ]
 }
 
 run "decommissioning_a_whole_stack_together_is_ALLOWED" {
@@ -1020,7 +1162,11 @@ run "decommissioning_a_level_under_a_RETAINED_dependent_is_rejected" {
   # which silenced it here and on 13 other committed fixtures -- a net
   # NARROWING of AC-8. The check now fires on the UNION of explicit and
   # deployed retains, so this explicit retain is warned about again.
-  expect_failures = [terraform_data.validation, check.retained_resources_unmanaged]
+  expect_failures = [
+    terraform_data.v_lifecycle_absent_requirement,
+    terraform_data.v_lifecycle_orphaned_dependent,
+    check.retained_resources_unmanaged,
+  ]
 }
 
 # -----------------------------------------------------------------------------
@@ -1053,7 +1199,10 @@ run "decommissioning_network_under_a_live_identity_is_rejected" {
   # -- declared, not silenced" -- in the same diff that removed it from the list
   # below: the fourth instance in this item of a comment asserting the reverse of
   # its own code.
-  expect_failures = [terraform_data.validation]
+  expect_failures = [
+    terraform_data.v_lifecycle_absent_requirement,
+    terraform_data.v_lifecycle_orphaned_dependent,
+  ]
 }
 
 run "decommissioning_network_under_a_live_bastion_is_rejected" {
@@ -1068,7 +1217,10 @@ run "decommissioning_network_under_a_live_bastion_is_rejected" {
   # -- declared, not silenced" -- in the same diff that removed it from the list
   # below: the fourth instance in this item of a comment asserting the reverse of
   # its own code.
-  expect_failures = [terraform_data.validation]
+  expect_failures = [
+    terraform_data.v_lifecycle_absent_requirement,
+    terraform_data.v_lifecycle_orphaned_dependent,
+  ]
 }
 
 run "decommissioning_network_under_a_live_egress_is_rejected" {
@@ -1083,7 +1235,7 @@ run "decommissioning_network_under_a_live_egress_is_rejected" {
   # -- declared, not silenced" -- in the same diff that removed it from the list
   # below: the fourth instance in this item of a comment asserting the reverse of
   # its own code.
-  expect_failures = [terraform_data.validation]
+  expect_failures = [terraform_data.v_lifecycle_orphaned_dependent]
 }
 
 run "decommissioning_network_under_a_live_remote_dns_is_rejected" {
@@ -1098,7 +1250,7 @@ run "decommissioning_network_under_a_live_remote_dns_is_rejected" {
   # -- declared, not silenced" -- in the same diff that removed it from the list
   # below: the fourth instance in this item of a comment asserting the reverse of
   # its own code.
-  expect_failures = [terraform_data.validation]
+  expect_failures = [terraform_data.v_lifecycle_orphaned_dependent]
 }
 
 run "decommissioning_egress_under_a_UDR_cluster_is_rejected" {
@@ -1109,7 +1261,8 @@ run "decommissioning_egress_under_a_UDR_cluster_is_rejected" {
   # THE CONDITIONAL EDGE (DL-6). It exists only while egress is enabled, because
   # that is when locals.tf derives outboundType = userDefinedRouting.
   expect_failures = [
-    terraform_data.validation,
+    terraform_data.v_lifecycle_absent_requirement,
+    terraform_data.v_lifecycle_orphaned_dependent,
     check.aks_apiserver_subnet_size,
   ]
 }
@@ -1127,7 +1280,10 @@ run "decommissioning_under_an_EXPLICITLY_RETAINED_dependent_is_rejected" {
   # which silenced it here and on 13 other committed fixtures -- a net
   # NARROWING of AC-8. The check now fires on the UNION of explicit and
   # deployed retains, so this explicit retain is warned about again.
-  expect_failures = [terraform_data.validation, check.retained_resources_unmanaged]
+  expect_failures = [
+    terraform_data.v_lifecycle_orphaned_dependent,
+    check.retained_resources_unmanaged,
+  ]
 }
 
 run "decommissioning_under_a_DISABLED_dependent_is_REJECTED" {
@@ -1146,7 +1302,7 @@ run "decommissioning_under_a_DISABLED_dependent_is_REJECTED" {
   # spec violation is worse than no control: it makes restoring the spec look
   # like a regression, and it was written by the same hand that invented the
   # reading it defends.
-  expect_failures = [terraform_data.validation]
+  expect_failures = [terraform_data.v_lifecycle_orphaned_dependent]
 }
 
 run "decommissioning_network_under_a_retained_aks_alone_is_rejected" {
@@ -1170,7 +1326,10 @@ run "decommissioning_network_under_a_retained_aks_alone_is_rejected" {
   # which silenced it here and on 13 other committed fixtures -- a net
   # NARROWING of AC-8. The check now fires on the UNION of explicit and
   # deployed retains, so this explicit retain is warned about again.
-  expect_failures = [terraform_data.validation, check.retained_resources_unmanaged]
+  expect_failures = [
+    terraform_data.v_lifecycle_orphaned_dependent,
+    check.retained_resources_unmanaged,
+  ]
 }
 
 # -----------------------------------------------------------------------------
@@ -1210,7 +1369,7 @@ run "decommissioning_network_under_a_retained_identity_alone_is_rejected" {
   }
   # PINS identity -> network. Every other level is being destroyed, so identity is
   # the only live dependent and this edge is the only orphan.
-  expect_failures = [terraform_data.validation]
+  expect_failures = [terraform_data.v_lifecycle_orphaned_dependent]
 }
 
 run "decommissioning_network_under_a_retained_bastion_alone_is_rejected" {
@@ -1219,7 +1378,7 @@ run "decommissioning_network_under_a_retained_bastion_alone_is_rejected" {
     input_file = "tests/data/bad-lifecycle-orphan-retained-bastion-on-network.yaml"
   }
   # PINS bastion -> network, the same shape with the retained level moved.
-  expect_failures = [terraform_data.validation]
+  expect_failures = [terraform_data.v_lifecycle_orphaned_dependent]
 }
 
 run "decommissioning_identity_under_a_retained_aks_alone_is_rejected" {
@@ -1230,7 +1389,7 @@ run "decommissioning_identity_under_a_retained_aks_alone_is_rejected" {
   # PINS aks -> identity (DL-4/DL-5): the cluster outlives the identities it runs
   # on. Every level but identity is RETAINED, so no other edge has a destroyed
   # requirement.
-  expect_failures = [terraform_data.validation]
+  expect_failures = [terraform_data.v_lifecycle_orphaned_dependent]
 }
 
 run "decommissioning_egress_under_a_retained_aks_alone_is_rejected" {
@@ -1240,7 +1399,7 @@ run "decommissioning_egress_under_a_retained_aks_alone_is_rejected" {
   }
   # PINS aks -> egress, the CONDITIONAL edge (DL-6). It exists here because egress
   # is being destroyed, which is one of the two states that create it.
-  expect_failures = [terraform_data.validation]
+  expect_failures = [terraform_data.v_lifecycle_orphaned_dependent]
 }
 
 run "decommissioning_aks_under_a_retained_access_alone_is_rejected" {
@@ -1249,7 +1408,7 @@ run "decommissioning_aks_under_a_retained_access_alone_is_rejected" {
     input_file = "tests/data/bad-lifecycle-orphan-retained-access-on-aks.yaml"
   }
   # PINS access -> aks: role assignments outliving the cluster they are scoped to.
-  expect_failures = [terraform_data.validation]
+  expect_failures = [terraform_data.v_lifecycle_orphaned_dependent]
 }
 
 run "a_conflict_on_a_level_nothing_depends_on_is_rejected" {
@@ -1262,10 +1421,7 @@ run "a_conflict_on_a_level_nothing_depends_on_is_rejected" {
   # the only fixture in the repo where the conflict gate is the sole precondition
   # that fires. Without it, hardcoding the gate to any single level went
   # undetected by this whole file.
-  expect_failures = [
-    terraform_data.validation,
-    check.aks_apiserver_subnet_size,
-  ]
+  expect_failures = [terraform_data.v_lifecycle_conflict, check.aks_apiserver_subnet_size]
 }
 
 run "a_present_access_cannot_depend_on_a_retained_aks" {
@@ -1281,7 +1437,10 @@ run "a_present_access_cannot_depend_on_a_retained_aks" {
   # which silenced it here and on 13 other committed fixtures -- a net
   # NARROWING of AC-8. The check now fires on the UNION of explicit and
   # deployed retains, so this explicit retain is warned about again.
-  expect_failures = [terraform_data.validation, check.retained_resources_unmanaged]
+  expect_failures = [
+    terraform_data.v_lifecycle_absent_requirement,
+    check.retained_resources_unmanaged,
+  ]
 }
 
 run "a_present_bastion_cannot_depend_on_a_retained_network" {
@@ -1296,5 +1455,8 @@ run "a_present_bastion_cannot_depend_on_a_retained_network" {
   # which silenced it here and on 13 other committed fixtures -- a net
   # NARROWING of AC-8. The check now fires on the UNION of explicit and
   # deployed retains, so this explicit retain is warned about again.
-  expect_failures = [terraform_data.validation, check.retained_resources_unmanaged]
+  expect_failures = [
+    terraform_data.v_lifecycle_absent_requirement,
+    check.retained_resources_unmanaged,
+  ]
 }
