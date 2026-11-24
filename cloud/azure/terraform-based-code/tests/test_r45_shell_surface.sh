@@ -148,6 +148,41 @@ git -C "$SANDBOX" -c commit.gpgsign=false commit -qm "add sample"
 SAMPLE_OUT="$WORK/sample.out"
 ns_run "$NS" "$SANDBOX" "HEAD~1" "HEAD" > "$SAMPLE_OUT"
 
+# -----------------------------------------------------------------------------
+# THE CASE-4 SUBJECTS, NAMED ONCE FOR THE WHOLE FILE.
+# No GREP in this file spells one of these literally -- the fixture that must
+# carry the text, the prose and the check descriptions still do -- so the
+# disappearance assertion in CASE 4, the control that proves that assertion
+# can go RED, and the POSITIVE assertions in CASES 2, 3 and 6 all match the
+# SAME string. R-59 added the
+# control to this file but spelled every subject TWICE, once per side -- typo
+# only the three MUT-side copies, leave the CTL-side ones alone, and this suite
+# stayed fully green, because a disappearance assertion passes against any
+# output that fails to contain its string and a misspelled string is never
+# contained. The control went on gating the spelling it kept, not the one the
+# assertion used.
+#
+# Binding is only half the fix. R-60 measured the half-closed shape in the
+# python copy of this suite: bound but used by CASE 4 ALONE, a subject may be
+# any string the everything-mutant happens to emit -- a comment line will do,
+# since that mutant emits every added line -- and both halves stay green while
+# measuring nothing the tool derives. So the positives below use these same
+# names, and a subject the scanner does not really emit reddens there.
+# -----------------------------------------------------------------------------
+P_SHOW_RC='SHOW_RC'
+P_JQ_BRANCH='index("create")'
+P_RC_CLAUSE='OUT_RC'
+
+# The fourth subject, added in R-63's round 1 and for the same reason as the
+# other three. The negative assertion below -- neither neutered output may
+# say the surface was UNDERIVABLE -- was itself tied to nothing: this wording
+# is the tool's, and nothing in this repo required the tool to ever print it.
+# Review measured that appending a suffix to that one pattern left the suite
+# fully green, which is this row's own finding reappearing inside this row's
+# own fix. The third mutant below now has to PRINT this string, so the
+# negative is gated by a positive that uses the same name.
+P_UNDERIVABLE='COULD NOT DERIVE'
+
 # =============================================================================
 # CASE 1 — a shell diff produces a list at all.
 # =============================================================================
@@ -170,7 +205,7 @@ grep -qE '^new_surface: [0-9]+ item\(s\) added' "$O04_OUT" \
 # =============================================================================
 # These are not illustrative: they are the two the O-04 reviewer found by its
 # own sweep after this tool reported nothing, and they are why R-45 exists.
-grep -q 'SHOW_RC' "$O04_OUT" \
+grep -q "$P_SHOW_RC" "$O04_OUT" \
   && check "the SHOW_RC guard reaches the list" 0 \
   || check "the SHOW_RC guard reaches the list" 1
 
@@ -183,7 +218,7 @@ grep -q 'SHOW_JSON' "$O04_OUT" \
 
 # The create-before-destroy branch lives inside the embedded jq program, not in
 # shell. A scanner that reads only shell `if` sees none of it.
-grep -q 'index("create")' "$O04_OUT" \
+grep -q "$P_JQ_BRANCH" "$O04_OUT" \
   && check "the create-before-destroy branch inside the embedded jq reaches it" 0 \
   || check "the create-before-destroy branch inside the embedded jq reaches it" 1
 
@@ -191,7 +226,7 @@ grep -q 'index("create")' "$O04_OUT" \
 # CASE 3 — a compound condition is split into independently mutable clauses.
 # =============================================================================
 # In shell: `[ "$OUT_RC" -ne 0 ] || [ -z "$OUT" ]` is TWO guards.
-_rc_items=$(grep -c 'OUT_RC' "$SAMPLE_OUT")
+_rc_items=$(grep -c "$P_RC_CLAUSE" "$SAMPLE_OUT")
 _z_items=$(grep -c -- '-z "\$OUT"' "$SAMPLE_OUT")
 [ "$_rc_items" -ge 1 ] && [ "$_z_items" -ge 1 ] \
   && check "a shell || condition yields one item per clause" 0 \
@@ -199,9 +234,9 @@ _z_items=$(grep -c -- '-z "\$OUT"' "$SAMPLE_OUT")
        check "a shell || condition yields one item per clause" 1; }
 
 # Neither clause may arrive carrying the other, which is the single-item shape.
-grep -E 'OUT_RC' "$SAMPLE_OUT" | grep -- '-z' >/dev/null \
+grep -E "$P_RC_CLAUSE" "$SAMPLE_OUT" | grep -- '-z' >/dev/null \
   && { echo "   a clause was emitted with its sibling attached:"
-       grep -E 'OUT_RC' "$SAMPLE_OUT" | sed 's/^/     /'
+       grep -E "$P_RC_CLAUSE" "$SAMPLE_OUT" | sed 's/^/     /'
        check "and neither clause is emitted with its sibling attached" 1; } \
   || check "and neither clause is emitted with its sibling attached" 0
 
@@ -249,7 +284,8 @@ grep -q 'MODE:-plain' "$SAMPLE_OUT" \
 #   by any output that merely fails to contain three strings.
 MUTANT="$WORK/mutant.py"
 CONTROL="$WORK/control.py"
-python3 - "$NS" "$MUTANT" "$CONTROL" <<'MUT_EOF'
+UNDERIVABLE="$WORK/underivable.py"
+python3 - "$NS" "$MUTANT" "$CONTROL" "$UNDERIVABLE" <<'MUT_EOF'
 import sys
 src = open(sys.argv[1]).read()
 # The scanner's first statement, inside `_shell_items` and nowhere else.
@@ -261,11 +297,21 @@ neutered = src.replace(anchor, "    return []\n" + anchor)
 everything = src.replace(
     anchor, anchor + '    return [("branch clause", stripped)] if stripped else []\n'
 )
-if neutered == src or everything == src:
+# The THIRD mutant leaves the scanner alone and blinds the file-header reader,
+# so every `+++ b/<path>` line is unparseable: the run derives nothing, rather
+# than finding nothing. It is the probe that exposed the hole the negative
+# assertion closes, kept here as a permanent control instead of a one-off.
+header = 'r"^\\+\\+\\+ b/(.+)$"'
+if src.count(header) != 1:
+    sys.stderr.write("MUTANT: cannot locate the file-header pattern\n")
+    sys.exit(3)
+underivable = src.replace(header, 'r"^ZZZZ b/(.+)$"')
+if neutered == src or everything == src or underivable == src:
     sys.stderr.write("MUTANT: mutating the scanner changed nothing\n")
     sys.exit(3)
 open(sys.argv[2], "w").write(neutered)
 open(sys.argv[3], "w").write(everything)
+open(sys.argv[4], "w").write(underivable)
 MUT_EOF
 _mutant_built=$?
 [ "$_mutant_built" -eq 0 ] \
@@ -278,15 +324,15 @@ if [ "$_mutant_built" -eq 0 ]; then
   ns_run "$MUTANT" "$SELF_DIR" "$O04~1" "$O04" > "$MUT_O04"
   ns_run "$MUTANT" "$SANDBOX" "HEAD~1" "HEAD" > "$MUT_SAMPLE"
 
-  grep -q 'SHOW_RC' "$MUT_O04" \
+  grep -q "$P_SHOW_RC" "$MUT_O04" \
     && check "and with it neutered, the SHOW_RC item DISAPPEARS" 1 \
     || check "and with it neutered, the SHOW_RC item DISAPPEARS" 0
 
-  grep -q 'index("create")' "$MUT_O04" \
+  grep -q "$P_JQ_BRANCH" "$MUT_O04" \
     && check "and so does the embedded-jq branch" 1 \
     || check "and so does the embedded-jq branch" 0
 
-  grep -q 'OUT_RC' "$MUT_SAMPLE" \
+  grep -q "$P_RC_CLAUSE" "$MUT_SAMPLE" \
     && check "and so do the synthetic script's clauses" 1 \
     || check "and so do the synthetic script's clauses" 0
 
@@ -312,6 +358,45 @@ if [ "$_mutant_built" -eq 0 ]; then
     && check "and on the synthetic one" 0 \
     || check "and on the synthetic one" 1
 
+  # A COMPLETED run is still not a DERIVED one. The tool fails closed on a file
+  # it cannot read, and that run goes on to print the very marker required
+  # above, with an empty list -- so a mutant that leaves the scanner INTACT and
+  # blinds the `+++ b/<path>` header reader satisfies every check above it.
+  # Measured against this suite before this assertion existed, and again after:
+  # /home/ubuntu/.claude-bg/r63_probe_both.log. R-60 closed the same shape in
+  # the python copy by blinding `_new_source`; that route reaches PYTHON files
+  # only, so it is not the one that reaches these two diffs -- the header reader
+  # is, and R-63's row has been corrected to say so.
+  grep -q "$P_UNDERIVABLE" "$MUT_O04" "$MUT_SAMPLE" \
+    && { echo "   the neutered run derived no surface at all:"
+         grep -m1 -A2 "$P_UNDERIVABLE" "$MUT_O04" "$MUT_SAMPLE" | sed 's/^/     /'
+         check "and the shell surface was DERIVED and empty, not underivable" 1; } \
+    || check "and the shell surface was DERIVED and empty, not underivable" 0
+
+  # ...and that negative is gated by this positive, or it is one more string
+  # tied to nothing: the mutant that derives nothing must SAY so, in the words
+  # the check above greps for, and must fail closed while doing it. Without
+  # this, a suffix typed into the pattern above goes unnoticed -- which review
+  # measured, inside this row's own fix, as the finding this row exists to
+  # close. It also puts the vacuity on the record in BOTH directions: the same
+  # run prints the completion marker two checks above, which is exactly why
+  # that marker cannot stand alone.
+  UND_O04="$WORK/underivable_o04.out"
+  ns_run "$UNDERIVABLE" "$SELF_DIR" "$O04~1" "$O04" > "$UND_O04"
+  _und_rc=$?
+
+  grep -q "$P_UNDERIVABLE" "$UND_O04" \
+    && check "a run that derives nothing SAYS so, in the words that check greps for" 0 \
+    || check "a run that derives nothing SAYS so, in the words that check greps for" 1
+
+  [ "$_und_rc" -ne 0 ] \
+    && check "and it fails closed rather than exiting 0" 0 \
+    || check "and it fails closed rather than exiting 0" 1
+
+  grep -q 'no new falsifiable surface' "$UND_O04" \
+    && check "and it ALSO prints the completion marker, which is why that marker cannot stand alone" 0 \
+    || check "and it ALSO prints the completion marker, which is why that marker cannot stand alone" 1
+
   # The other direction. Each string below is the subject of one disappearance
   # assertion above; finding it in the EVERYTHING mutant's output is that
   # assertion measured RED, which is the only thing that distinguishes "the
@@ -321,15 +406,15 @@ if [ "$_mutant_built" -eq 0 ]; then
   ns_run "$CONTROL" "$SELF_DIR" "$O04~1" "$O04" > "$CTL_O04"
   ns_run "$CONTROL" "$SANDBOX" "HEAD~1" "HEAD" > "$CTL_SAMPLE"
 
-  grep -q 'SHOW_RC' "$CTL_O04" \
+  grep -q "$P_SHOW_RC" "$CTL_O04" \
     && check "and the SHOW_RC assertion goes RED against a scanner emitting everything" 0 \
     || check "and the SHOW_RC assertion goes RED against a scanner emitting everything" 1
 
-  grep -q 'index("create")' "$CTL_O04" \
+  grep -q "$P_JQ_BRANCH" "$CTL_O04" \
     && check "and so does the embedded-jq one" 0 \
     || check "and so does the embedded-jq one" 1
 
-  grep -q 'OUT_RC' "$CTL_SAMPLE" \
+  grep -q "$P_RC_CLAUSE" "$CTL_SAMPLE" \
     && check "and so does the synthetic script's" 0 \
     || check "and so does the synthetic script's" 1
 
@@ -345,6 +430,10 @@ else
   check "and it does so by emitting NOTHING, not by crashing" 1
   check "and the neutered run RAN TO COMPLETION on O-04's diff" 1
   check "and on the synthetic one" 1
+  check "and the shell surface was DERIVED and empty, not underivable" 1
+  check "a run that derives nothing SAYS so, in the words that check greps for" 1
+  check "and it fails closed rather than exiting 0" 1
+  check "and it ALSO prints the completion marker, which is why that marker cannot stand alone" 1
   check "and the SHOW_RC assertion goes RED against a scanner emitting everything" 1
   check "and so does the embedded-jq one" 1
   check "and so does the synthetic script's" 1
@@ -429,18 +518,19 @@ check "every shell item carries a path:line locator that resolves" $?
 # The locator must point at the line the item was READ FROM. Checked on one
 # item whose text is unique in the sample, so the assertion cannot pass by
 # landing on a coincidentally similar line.
-python3 - "$SAMPLE_OUT" "$SANDBOX" <<'EXACT_EOF'
+python3 - "$SAMPLE_OUT" "$SANDBOX" "$P_RC_CLAUSE" <<'EXACT_EOF'
 import re, sys
 out = open(sys.argv[1]).read()
 root = sys.argv[2]
-m = re.search(r"(scripts/sample\.sh):(\d+)\n\s*(.*OUT_RC.*)", out)
+subject = sys.argv[3]          # the same binding CASES 3 and 4 grep for
+m = re.search(r"(scripts/sample\.sh):(\d+)\n\s*(.*" + re.escape(subject) + r".*)", out)
 if not m:
-    print("   the OUT_RC item has no locator to check")
+    print(f"   the {subject} item has no locator to check")
     sys.exit(1)
 path, line, name = m.group(1), int(m.group(2)), m.group(3).strip()
 src = open(f"{root}/{path}").read().split("\n")
 target = src[line - 1]
-if "OUT_RC" not in target:
+if subject not in target:
     print(f"   {path}:{line} is {target!r}, which does not carry the item {name!r}")
     sys.exit(1)
 sys.exit(0)
