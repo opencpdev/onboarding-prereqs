@@ -244,12 +244,15 @@ not left to you.
 change straight from the plan JSON — no resource type is special-cased, so
 anything Terraform can plan, this can list:
 
-> **A first apply lists one `terraform_data` row per validation rule.** Those
-> are the config gates, not Azure resources: they create nothing in your
+> **A first apply lists one `terraform_data` row per validation rule, plus one
+> per aggregator** (`terraform_data.validation` and `terraform_data.naming`,
+> which assert nothing themselves and exist to order the rules ahead of the
+> modules). Those are the config gates, not Azure resources: they create nothing in your
 > subscription, cost nothing, and never appear again once created. Approve them
 > (`a` accepts the rest of the list in one keystroke). They are separate objects
-> so a test can name the exact rule that rejected a config (R-41); before that
-> they were a single row.
+> so a test can name the exact rule that rejected a config -- R-41 for the
+> `input.yaml` rules, R-62 for the two DL-1 naming rules; before that each
+> group was a single row.
 
 ```
 approve: 3 item(s) in tfplan (per-item review, U6):

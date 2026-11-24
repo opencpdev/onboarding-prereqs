@@ -59,18 +59,62 @@ locals {
   ]
 }
 
-resource "terraform_data" "naming" {
-  input = "opencp-iac-tf naming validation"
+# =============================================================================
+# ONE RULE, ONE CHECKABLE OBJECT (R-62, the same split R-41 made in
+# validation.tf). `expect_failures` names an OBJECT, never a condition. While
+# both DL-1 rules hung off `terraform_data.naming`, a run that named it
+# asserted only "one of the two prefix rules rejected this input" -- it could
+# not say which, and a fixture that stopped tripping the rule it was written
+# for would still pass on the other. R-27 counted the two rules on one object
+# and did not action it; R-41 split validation.tf and left this file for R-62.
+# The defect was LATENT rather than live only because
+# `tests/data/bad-naming-unprefixed.yaml` unprefixes `aks.name` alone, so
+# exactly one of the two could fire.
+# =============================================================================
+
+# ---- resource names ---------------------------------------------------------
+resource "terraform_data" "n_resource_names" {
+  input = "opencp-iac-tf naming validation: resource_names"
 
   lifecycle {
     precondition {
       condition     = length(local.naming_unprefixed_names) == 0
       error_message = "The following resource name(s) must carry the \"${local.naming_prefix}-\" prefix (DL-1): ${join(", ", local.naming_unprefixed_names)}."
     }
+  }
+}
 
+# ---- subnet names -----------------------------------------------------------
+resource "terraform_data" "n_subnet_names" {
+  input = "opencp-iac-tf naming validation: subnet_names"
+
+  lifecycle {
     precondition {
       condition     = length(local.naming_unprefixed_subnets) == 0
       error_message = "The following network.subnets[] name(s) must carry the \"${local.naming_prefix}-\" prefix, unless reserved (AzureFirewallSubnet/AzureBastionSubnet) (DL-1): ${join(", ", local.naming_unprefixed_subnets)}."
     }
   }
+}
+
+# =============================================================================
+# THE AGGREGATOR. Kept, with no condition of its own, for the same two reasons
+# `terraform_data.validation` is kept:
+#   * every module block in main.tf depends on `terraform_data.naming`, so the
+#     G-03 ordering contract -- a friendly DL-1 message ahead of a provider's
+#     raw error -- does not change; `tests/test_r41_split.sh` asserts that edge
+#     module by module, for every aggregator rather than just validation's;
+#   * `depends_on` here makes each rule object a dependency of that contract,
+#     so both are evaluated, and abort the plan on failure, before any module
+#     is planned. A rule missing from this list gates nothing; the same gate
+#     asserts the list is complete against the objects declared in this file.
+# No run may name this address in `expect_failures` any more: it carries no
+# condition, so Terraform would report `Missing expected failure`.
+# =============================================================================
+resource "terraform_data" "naming" {
+  input = "opencp-iac-tf naming validation"
+
+  depends_on = [
+    terraform_data.n_resource_names,
+    terraform_data.n_subnet_names,
+  ]
 }
