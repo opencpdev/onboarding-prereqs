@@ -85,6 +85,68 @@ ns_run() {
   ( cd "$repo" && python3 "$tool" "$@" 2>&1 )
 }
 
+# -----------------------------------------------------------------------------
+# A SUBJECT AND ITS RUN, NAMED ONCE -- R-64's clause (a).
+#
+# R-63 bound each subject's PATTERN once, which closed one axis and left the
+# other open: `grep -q "$P_SHOW_RC" "$MUT_O04"` and its control
+# `grep -q "$P_SHOW_RC" "$CTL_O04"` still named their outputs separately, so
+# pointing the first at "$MUT_SAMPLE" -- a different run, which naturally does
+# not contain the string -- left this suite fully green. Review measured that
+# on two pre-existing assertions and on one R-64 had just added.
+#
+# So the pairing is DERIVED here rather than written twice: each helper runs the
+# real tool and the mutated copies over the SAME repo and the SAME revisions,
+# and asserts both directions from those. Repointing means changing the repo or
+# the revisions in one call, which moves every half of the pairing together --
+# and then the POSITIVE half fails, because the real run of some other diff does
+# not emit this subject either.
+# -----------------------------------------------------------------------------
+
+# falsifiable <subject> <label> <repo> <rev> <rev>
+#   The subject must be EMITTED by the real run, ABSENT once the scanner is
+#   neutered, and PRESENT again when the scanner emits everything.
+falsifiable() {
+  local subj="$1" label="$2" repo="$3" r1="$4" r2="$5"
+  local real="$WORK/fp_real.$RANDOM" mut="$WORK/fp_mut.$RANDOM" ctl="$WORK/fp_ctl.$RANDOM"
+  ns_run "$NS"      "$repo" "$r1" "$r2" > "$real"
+  ns_run "$MUTANT"  "$repo" "$r1" "$r2" > "$mut"
+  ns_run "$CONTROL" "$repo" "$r1" "$r2" > "$ctl"
+
+  grep -qF "$subj" "$real" \
+    && check "$label: the real run EMITS it" 0 \
+    || check "$label: the real run EMITS it" 1
+
+  grep -qF "$subj" "$mut" \
+    && check "$label: and with the scanner neutered it DISAPPEARS" 1 \
+    || check "$label: and with the scanner neutered it DISAPPEARS" 0
+
+  grep -qF "$subj" "$ctl" \
+    && check "$label: and a scanner emitting everything brings it back, so that absence is measured" 0 \
+    || check "$label: and a scanner emitting everything brings it back, so that absence is measured" 1
+}
+
+# suppressed <subject> <label> <repo> <rev> <rev> <tool-that-must-emit-it>
+#   The mirror image, for what the tool must NEVER list: absent from the real
+#   run, and PRESENT in the named copy, which is what makes the absence a
+#   measurement rather than a string nothing produces.
+suppressed() {
+  local subj="$1" label="$2" repo="$3" r1="$4" r2="$5" tool="$6"
+  local real="$WORK/sp_real.$RANDOM" emit="$WORK/sp_emit.$RANDOM"
+  ns_run "$NS"    "$repo" "$r1" "$r2" > "$real"
+  ns_run "$tool"  "$repo" "$r1" "$r2" > "$emit"
+
+  grep -qF "$subj" "$real" \
+    && { echo "   it reached the real list:"
+         grep -m1 -F "$subj" "$real" | sed 's/^/     /'
+         check "$label: the real run does NOT emit it" 1; } \
+    || check "$label: the real run does NOT emit it" 0
+
+  grep -qF "$subj" "$emit" \
+    && check "$label: and the copy that should emit it DOES, so that absence is measured" 0 \
+    || check "$label: and the copy that should emit it DOES, so that absence is measured" 1
+}
+
 R45_OUT="$WORK/r45.out"
 ns_run "$NS" "$SELF_DIR" "$R45~1" "$R45" > "$R45_OUT"
 
@@ -215,6 +277,27 @@ P_BRANCH='in_case'
 P_CLAUSE='value is None'
 P_HANDLER='except ValueError'
 
+# -----------------------------------------------------------------------------
+# AND THE SUBJECTS THIS SUITE REQUIRES TO BE *ABSENT*, BOUND FOR THE SAME REASON.
+# R-64 derived them with `tests/negative_only.py`: every one was NEGATIVE-ONLY --
+# asserted never to appear, and required by nothing anywhere to ever appear. A
+# typo in any of them made its assertion pass permanently, and no reviewer had
+# looked for the shape because every earlier instance was found by looking at
+# one item. Each now has a POSITIVE beside it, naming what WOULD emit it.
+# -----------------------------------------------------------------------------
+P_NOISE_DOC='none of which are decision'
+P_COMMENT_SENTINEL='R57_COMMENT_SENTINEL'
+P_ASSIGN_SENTINEL='R57_ASSIGNMENT_SENTINEL'
+P_FIXTURE_SENTINEL='R57_FIXTURE_SENTINEL'
+P_UNDERIVABLE='COULD NOT DERIVE'
+# A LITERAL, not the anchored regex it was: the helpers below read every
+# subject as a fixed string, because the other subjects carry parentheses
+# that no single regex dialect reads the same way.
+P_UNCHANGED_RETURN='return 3'
+P_UNCHANGED_EXIT='sys.exit(5)'
+P_UNCHANGED_CLAUSE='alpha > 1'
+P_UNCHANGED_HANDLER='except (TypeError, OverflowError)'
+
 # =============================================================================
 # CASE 1 — a tests/*.py diff produces a list at all.
 # =============================================================================
@@ -342,8 +425,13 @@ _loose_items=$(grep -c "mode != 'loose'" "$SAMPLE_OUT")
 #   three patterns in a copy of this file and watching the suite stay green.
 MUTANT="$WORK/mutant.py"
 CONTROL="$WORK/control.py"
+# R-64's three: each one makes the tool EMIT a string this suite elsewhere
+# requires to be absent, so that absence becomes a measurement.
+UNDERIVABLE="$WORK/underivable.py"
+UNEXCLUDED="$WORK/unexcluded.py"
+UNTOUCHED="$WORK/untouched.py"
 
-python3 - "$NS" "$MUTANT" "$CONTROL" <<'MUT_EOF'
+python3 - "$NS" "$MUTANT" "$CONTROL" "$UNDERIVABLE" "$UNEXCLUDED" "$UNTOUCHED" <<'MUT_EOF'
 import sys
 src = open(sys.argv[1]).read()
 # The walk's entry point, inside `_python_items` and nowhere else. The insert
@@ -364,11 +452,40 @@ everything = src.replace(
     + "            for _n in sorted(added)\n"
     + "            if _n <= len(_lines) and _lines[_n - 1].strip()]\n",
 )
-if neutered == src or everything == src:
+# R-64's three, each the only honest control for an absence this suite asserts.
+# A file the tool cannot READ: it fails closed and names it, which is the one
+# route that makes `COULD NOT DERIVE` appear.
+und_anchor = "def _new_source(path, revs):\n"
+# The tests/data exclusion, whose whole proof is a sentinel that must stay unseen.
+exc_anchor = 'return path.endswith(".py") and "tests/data/" not in path'
+# The added-lines filter, which has TWO spellings: the `_py_touches` helper
+# that clauses, returns and calls go through, and an inline `node.lineno in
+# added` that the except-handler branch uses instead, because a handler is
+# pinned to its HEADER line. Neutering only the helper left the handler subject
+# with no control at all -- measured, after the first version of this mutant
+# did exactly that and the handler positive stayed red.
+touch_anchor = ('    end = getattr(node, "end_lineno", None) or node.lineno\n'
+                "    return any(n in added for n in range(node.lineno, end + 1))\n")
+handler_anchor = "            if node.lineno in added:\n"
+for name, a in (("_new_source", und_anchor), ("the tests/data exclusion", exc_anchor),
+                ("the added-lines filter", touch_anchor),
+                ("the handler's own added-lines test", handler_anchor)):
+    if src.count(a) != 1:
+        sys.stderr.write(f"MUTANT: cannot locate {name}\n")
+        sys.exit(3)
+underivable = src.replace(und_anchor, und_anchor + "    return None\n")
+unexcluded = src.replace(exc_anchor, 'return path.endswith(".py")')
+untouched = src.replace(touch_anchor, "    return True\n").replace(
+    handler_anchor, "            if True:\n")
+if (neutered == src or everything == src or underivable == src
+        or unexcluded == src or untouched == src):
     sys.stderr.write("MUTANT: mutating the walk changed nothing\n")
     sys.exit(3)
 open(sys.argv[2], "w").write(neutered)
 open(sys.argv[3], "w").write(everything)
+open(sys.argv[4], "w").write(underivable)
+open(sys.argv[5], "w").write(unexcluded)
+open(sys.argv[6], "w").write(untouched)
 MUT_EOF
 _mutant_built=$?
 [ "$_mutant_built" -eq 0 ] \
@@ -381,9 +498,12 @@ if [ "$_mutant_built" -eq 0 ]; then
   ns_run "$MUTANT" "$SELF_DIR" "$R45~1" "$R45" > "$MUT_R45"
   ns_run "$MUTANT" "$SANDBOX" "HEAD~1" "HEAD" > "$MUT_SAMPLE"
 
-  grep -q "$P_BRANCH" "$MUT_R45" \
-    && check "and with it neutered, R-45's own branch logic DISAPPEARS" 1 \
-    || check "and with it neutered, R-45's own branch logic DISAPPEARS" 0
+  # Each subject with its OWN run, both directions, named once -- R-64's
+  # clause (a). See the helper's header: naming the output files per side left
+  # every one of these repointable at another run's output.
+  falsifiable "$P_BRANCH"  "R-45's own branch logic"      "$SELF_DIR" "$R45~1" "$R45"
+  falsifiable "$P_CLAUSE"  "the synthetic module's clause" "$SANDBOX" "HEAD~1" "HEAD"
+  falsifiable "$P_HANDLER" "its except handler"            "$SANDBOX" "HEAD~1" "HEAD"
 
   # The mutation must produce an EMPTY LIST, not a crash. A traceback contains
   # none of the strings the three assertions look for, so it would satisfy all
@@ -394,13 +514,6 @@ if [ "$_mutant_built" -eq 0 ]; then
          check "and it does so by emitting NOTHING, not by crashing" 1; } \
     || check "and it does so by emitting NOTHING, not by crashing" 0
 
-  grep -q "$P_CLAUSE" "$MUT_SAMPLE" \
-    && check "and so do the synthetic module's clauses" 1 \
-    || check "and so do the synthetic module's clauses" 0
-
-  grep -q "$P_HANDLER" "$MUT_SAMPLE" \
-    && check "and so does its except handler" 1 \
-    || check "and so does its except handler" 0
 
   # Absence of a traceback is not completion: a bare `sys.exit("msg")` or an
   # empty file would clear the check above while leaving the three greps
@@ -429,9 +542,9 @@ if [ "$_mutant_built" -eq 0 ]; then
   # assertion above: R-60 round 1 built exactly that and measured the suite
   # green. That is the R-59 "absence is not completion" class one step further,
   # and it is why this assertion is NEGATIVE while the two above are positive.
-  grep -q 'COULD NOT DERIVE' "$MUT_R45" "$MUT_SAMPLE" \
+  grep -q "$P_UNDERIVABLE" "$MUT_R45" "$MUT_SAMPLE" \
     && { echo "   the mutant could not READ the python it was meant to walk:"
-         grep -m1 -A2 'COULD NOT DERIVE' "$MUT_R45" "$MUT_SAMPLE" | sed 's/^/     /'
+         grep -m1 -A2 "$P_UNDERIVABLE" "$MUT_R45" "$MUT_SAMPLE" | sed 's/^/     /'
          check "and the python surface was DERIVED and empty, not underivable" 1; } \
     || check "and the python surface was DERIVED and empty, not underivable" 0
 
@@ -444,35 +557,22 @@ if [ "$_mutant_built" -eq 0 ]; then
   ns_run "$CONTROL" "$SELF_DIR" "$R45~1" "$R45" > "$CTL_R45"
   ns_run "$CONTROL" "$SANDBOX" "HEAD~1" "HEAD" > "$CTL_SAMPLE"
 
-  grep -q "$P_BRANCH" "$CTL_R45" \
-    && check "and R-45's branch-logic assertion goes RED against a walk emitting everything" 0 \
-    || check "and R-45's branch-logic assertion goes RED against a walk emitting everything" 1
-
-  grep -q "$P_CLAUSE" "$CTL_SAMPLE" \
-    && check "and so does the synthetic module's clause assertion" 0 \
-    || check "and so does the synthetic module's clause assertion" 1
-
-  grep -q "$P_HANDLER" "$CTL_SAMPLE" \
-    && check "and so does its except-handler assertion" 0 \
-    || check "and so does its except-handler assertion" 1
-
   grep -q 'Traceback' "$CTL_R45" "$CTL_SAMPLE" \
     && { echo "   the control crashed, so its output proves nothing either:"
          grep -m1 -A2 'Traceback' "$CTL_R45" "$CTL_SAMPLE" | sed 's/^/     /'
          check "and the control emits that surface rather than crashing" 1; } \
     || check "and the control emits that surface rather than crashing" 0
 else
-  check "and with it neutered, R-45's own branch logic DISAPPEARS" 1
+  for _l in "R-45's own branch logic" "the synthetic module's clause" "its except handler"; do
+    check "$_l: the real run EMITS it" 1
+    check "$_l: and with the scanner neutered it DISAPPEARS" 1
+    check "$_l: and a scanner emitting everything brings it back, so that absence is measured" 1
+  done
   check "and it does so by emitting NOTHING, not by crashing" 1
-  check "and so do the synthetic module's clauses" 1
-  check "and so does its except handler" 1
   check "and the neutered run RAN TO COMPLETION on R-45's diff" 1
   check "and on the synthetic one" 1
   check "and only the PYTHON walk went quiet: the .tf item survives it" 1
   check "and the python surface was DERIVED and empty, not underivable" 1
-  check "and R-45's branch-logic assertion goes RED against a walk emitting everything" 1
-  check "and so does the synthetic module's clause assertion" 1
-  check "and so does its except-handler assertion" 1
   check "and the control emits that surface rather than crashing" 1
 fi
 
@@ -482,15 +582,7 @@ fi
 # A list nobody can work through is a list nobody works through. Python's
 # hazard is the DOCSTRING: executable-looking prose that this repo's modules
 # use to discuss the exact guards being listed.
-grep -q 'none of which are decision' "$SAMPLE_OUT" \
-  && { echo "   a docstring was emitted as surface"
-       check "a docstring is never a decision point" 1; } \
-  || check "a docstring is never a decision point" 0
 
-grep -q 'R57_COMMENT_SENTINEL' "$SAMPLE_OUT" \
-  && { echo "   a comment line was emitted as surface"
-       check "and neither is a comment" 1; } \
-  || check "and neither is a comment" 0
 
 # POSITIVELY, not by absence: the `.tf` must still arrive via the table that
 # owns it. Written as an absence first -- `grep -q A | grep -q B` -- which
@@ -501,21 +593,55 @@ grep -q 'infra.tf' "$SAMPLE_OUT" \
   && check "and a .tf file still reaches the list via its OWN table" 0 \
   || check "and a .tf file still reaches the list via its OWN table" 1
 
-grep -q 'COULD NOT DERIVE' "$SAMPLE_OUT" \
-  && { echo "   a file was reported underivable on a clean diff:"
-       sed -n '/COULD NOT DERIVE/,/^$/p' "$SAMPLE_OUT" | sed 's/^/     /'
-       check "and nothing on a clean diff is reported underivable" 1; } \
-  || check "and nothing on a clean diff is reported underivable" 0
 
-grep -q 'R57_FIXTURE_SENTINEL' "$SAMPLE_OUT" \
-  && { echo "   a tests/data fixture was scanned"
-       check "and tests/data/*.py is deliberately not scanned" 1; } \
-  || check "and tests/data/*.py is deliberately not scanned" 0
 
-grep -q 'R57_ASSIGNMENT_SENTINEL' "$SAMPLE_OUT" \
-  && { echo "   a module-level assignment was emitted as surface"
-       check "and neither is a plain assignment" 1; } \
-  || check "and neither is a plain assignment" 0
+
+# -----------------------------------------------------------------------------
+# WHAT THE TOOL MUST NEVER LIST -- each absence paired with the copy that DOES
+# list it, over the SAME run. Written as five `suppressed` calls rather than as
+# a negative here and a positive somewhere else: review measured that naming
+# the output files per side leaves either half repointable at another run,
+# which is R-64's clause (a).
+#   * docstring, comment, assignment: a scanner with no noise discipline at all
+#     emits every added line, so it must list them.
+#   * the tests/data sentinel: nothing emits it while the exclusion holds, so
+#     the control is a copy with the exclusion REMOVED.
+#   * COULD NOT DERIVE: printed only when the tool cannot READ a file, so the
+#     control is a copy whose reader returns None -- which also pins the exact
+#     wording CASE 4's negative greps for.
+# -----------------------------------------------------------------------------
+if [ "$_mutant_built" -eq 0 ]; then
+  suppressed "$P_NOISE_DOC"        "a docstring"            "$SANDBOX" "HEAD~1" "HEAD" "$CONTROL"
+  suppressed "$P_COMMENT_SENTINEL" "a comment"              "$SANDBOX" "HEAD~1" "HEAD" "$CONTROL"
+  suppressed "$P_ASSIGN_SENTINEL"  "a plain assignment"     "$SANDBOX" "HEAD~1" "HEAD" "$CONTROL"
+  suppressed "$P_FIXTURE_SENTINEL" "a tests/data fixture"   "$SANDBOX" "HEAD~1" "HEAD" "$UNEXCLUDED"
+  suppressed "$P_UNDERIVABLE"      "an underivable file"    "$SANDBOX" "HEAD~1" "HEAD" "$UNDERIVABLE"
+
+  UND_OUT="$WORK/underivable.out"
+  ns_run "$UNDERIVABLE" "$SANDBOX" "HEAD~1" "HEAD" > "$UND_OUT"
+  _und_rc=$?
+  [ "$_und_rc" -ne 0 ] \
+    && check "and the run that cannot READ a file fails closed while saying so" 0 \
+    || check "and the run that cannot READ a file fails closed while saying so" 1
+
+  # ...and the WORDING CASE 4's negative greps for is the tool's own, asserted
+  # here positively. The `suppressed` pairing above proves the absence is a
+  # measurement, but it passes the subject as an argument, so a sweep for
+  # negative-only strings cannot see the pairing -- and CASE 4's negative is
+  # then the only grep naming this wording. Measured: without this line the
+  # enumerator flags it, correctly.
+  grep -qF "$P_UNDERIVABLE" "$UND_OUT" \
+    && check "and that wording is the tool's own, not a string this suite invented" 0 \
+    || check "and that wording is the tool's own, not a string this suite invented" 1
+else
+  for _l in "a docstring" "a comment" "a plain assignment" "a tests/data fixture" \
+            "an underivable file"; do
+    check "$_l: the real run does NOT emit it" 1
+    check "$_l: and the copy that should emit it DOES, so that absence is measured" 1
+  done
+  check "and the run that cannot READ a file fails closed while saying so" 1
+  check "and that wording is the tool's own, not a string this suite invented" 1
+fi
 
 # A ZERO return is not a non-zero exit, and `sys.exit(main())` forwards a
 # status rather than stating one. Listing either would make the category
@@ -661,15 +787,7 @@ grep -q 'except ValueError' "$MOD_OUT" \
 # The same contract for the OTHER two categories. A clause-only assertion left
 # the return and call paths free to list the whole file, which the battery
 # measured rather than argued.
-grep -qE '^\s+return 3$' "$MOD_OUT" \
-  && { echo "   an UNCHANGED non-zero return was listed for a modified file"
-       check "and neither is its unchanged non-zero return" 1; } \
-  || check "and neither is its unchanged non-zero return" 0
 
-grep -q 'sys.exit(5)' "$MOD_OUT" \
-  && { echo "   an UNCHANGED sys.exit was listed for a modified file"
-       check "and neither is its unchanged sys.exit" 1; } \
-  || check "and neither is its unchanged sys.exit" 0
 
 # A clause SPANNING two lines, of which only the SECOND changed. Reached
 # through its later line as readily as its first, which is why the touch test
@@ -681,17 +799,35 @@ grep -q 'gamma + 1' "$MOD_OUT" \
        sed -n '1,4p' "$MOD_OUT" | sed 's/^/     /'
        check "a multi-line clause is reached through its LATER line" 1; }
 
-grep -q 'alpha > 1' "$MOD_OUT" \
-  && { echo "   the UNCHANGED first clause of that condition was listed too"
-       check "and its unchanged sibling clause is still not listed" 1; } \
-  || check "and its unchanged sibling clause is still not listed" 0
 
 # An edit INSIDE a handler's body is not a new handler. The header line is the
 # unit on purpose, and swapping it for the range test left the suite green.
-grep -q 'except (TypeError, OverflowError)' "$MOD_OUT" \
-  && { echo "   a handler was re-listed because its BODY changed"
-       check "and editing a handler's body does not re-list the handler" 1; } \
-  || check "and editing a handler's body does not re-list the handler" 0
+
+# -----------------------------------------------------------------------------
+# AN UNCHANGED GUARD IS NOT RE-LISTED -- and each of those four absences is
+# paired with the copy that DOES list it, over the same run. The control is the
+# added-lines filter REMOVED, which makes the walk list every guard in the
+# file; that is what attributes these absences to the filter rather than to a
+# typo or a reworded item.
+#
+# The filter has TWO spellings and both are neutered in that copy: the
+# `_py_touches` helper, and an inline `node.lineno in added` the except-handler
+# branch uses because a handler is pinned to its HEADER line. Neutering only
+# the first left the handler subject with no control at all -- measured, by
+# this positive staying red until both were done.
+# -----------------------------------------------------------------------------
+if [ "$_mutant_built" -eq 0 ]; then
+  suppressed "$P_UNCHANGED_RETURN"  "an unchanged non-zero return" "$SANDBOX" "HEAD~1" "HEAD" "$UNTOUCHED"
+  suppressed "$P_UNCHANGED_EXIT"    "an unchanged sys.exit"        "$SANDBOX" "HEAD~1" "HEAD" "$UNTOUCHED"
+  suppressed "$P_UNCHANGED_CLAUSE"  "an unchanged sibling clause"  "$SANDBOX" "HEAD~1" "HEAD" "$UNTOUCHED"
+  suppressed "$P_UNCHANGED_HANDLER" "an unchanged handler header"  "$SANDBOX" "HEAD~1" "HEAD" "$UNTOUCHED"
+else
+  for _l in "an unchanged non-zero return" "an unchanged sys.exit" \
+            "an unchanged sibling clause" "an unchanged handler header"; do
+    check "$_l: the real run does NOT emit it" 1
+    check "$_l: and the copy that should emit it DOES, so that absence is measured" 1
+  done
+fi
 
 # The WORKING-TREE form, which takes its source from disk rather than from a
 # rev. Every case above passes a rev pair, so this half of the read was

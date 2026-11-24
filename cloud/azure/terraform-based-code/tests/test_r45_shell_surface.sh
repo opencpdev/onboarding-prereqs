@@ -85,6 +85,68 @@ ns_run() {
   ( cd "$repo" && python3 "$tool" "$@" 2>&1 )
 }
 
+# -----------------------------------------------------------------------------
+# A SUBJECT AND ITS RUN, NAMED ONCE -- R-64's clause (a).
+#
+# R-63 bound each subject's PATTERN once, which closed one axis and left the
+# other open: `grep -q "$P_SHOW_RC" "$MUT_O04"` and its control
+# `grep -q "$P_SHOW_RC" "$CTL_O04"` still named their outputs separately, so
+# pointing the first at "$MUT_SAMPLE" -- a different run, which naturally does
+# not contain the string -- left this suite fully green. Review measured that
+# on two pre-existing assertions and on one R-64 had just added.
+#
+# So the pairing is DERIVED here rather than written twice: each helper runs the
+# real tool and the mutated copies over the SAME repo and the SAME revisions,
+# and asserts both directions from those. Repointing means changing the repo or
+# the revisions in one call, which moves every half of the pairing together --
+# and then the POSITIVE half fails, because the real run of some other diff does
+# not emit this subject either.
+# -----------------------------------------------------------------------------
+
+# falsifiable <subject> <label> <repo> <rev> <rev>
+#   The subject must be EMITTED by the real run, ABSENT once the scanner is
+#   neutered, and PRESENT again when the scanner emits everything.
+falsifiable() {
+  local subj="$1" label="$2" repo="$3" r1="$4" r2="$5"
+  local real="$WORK/fp_real.$RANDOM" mut="$WORK/fp_mut.$RANDOM" ctl="$WORK/fp_ctl.$RANDOM"
+  ns_run "$NS"      "$repo" "$r1" "$r2" > "$real"
+  ns_run "$MUTANT"  "$repo" "$r1" "$r2" > "$mut"
+  ns_run "$CONTROL" "$repo" "$r1" "$r2" > "$ctl"
+
+  grep -qF "$subj" "$real" \
+    && check "$label: the real run EMITS it" 0 \
+    || check "$label: the real run EMITS it" 1
+
+  grep -qF "$subj" "$mut" \
+    && check "$label: and with the scanner neutered it DISAPPEARS" 1 \
+    || check "$label: and with the scanner neutered it DISAPPEARS" 0
+
+  grep -qF "$subj" "$ctl" \
+    && check "$label: and a scanner emitting everything brings it back, so that absence is measured" 0 \
+    || check "$label: and a scanner emitting everything brings it back, so that absence is measured" 1
+}
+
+# suppressed <subject> <label> <repo> <rev> <rev> <tool-that-must-emit-it>
+#   The mirror image, for what the tool must NEVER list: absent from the real
+#   run, and PRESENT in the named copy, which is what makes the absence a
+#   measurement rather than a string nothing produces.
+suppressed() {
+  local subj="$1" label="$2" repo="$3" r1="$4" r2="$5" tool="$6"
+  local real="$WORK/sp_real.$RANDOM" emit="$WORK/sp_emit.$RANDOM"
+  ns_run "$NS"    "$repo" "$r1" "$r2" > "$real"
+  ns_run "$tool"  "$repo" "$r1" "$r2" > "$emit"
+
+  grep -qF "$subj" "$real" \
+    && { echo "   it reached the real list:"
+         grep -m1 -F "$subj" "$real" | sed 's/^/     /'
+         check "$label: the real run does NOT emit it" 1; } \
+    || check "$label: the real run does NOT emit it" 0
+
+  grep -qF "$subj" "$emit" \
+    && check "$label: and the copy that should emit it DOES, so that absence is measured" 0 \
+    || check "$label: and the copy that should emit it DOES, so that absence is measured" 1
+}
+
 O04_OUT="$WORK/o04.out"
 ns_run "$NS" "$SELF_DIR" "$O04~1" "$O04" > "$O04_OUT"
 
@@ -169,7 +231,14 @@ ns_run "$NS" "$SANDBOX" "HEAD~1" "HEAD" > "$SAMPLE_OUT"
 # measuring nothing the tool derives. So the positives below use these same
 # names, and a subject the scanner does not really emit reddens there.
 # -----------------------------------------------------------------------------
-P_SHOW_RC='SHOW_RC'
+# THE ITEM'S OWN TEXT, not the bare name. Bound as `SHOW_RC` this subject
+# was satisfied by the tool's ADVICE line -- which names the SHOW_RC guard
+# as the worked example for every clause item it prints -- so CASE 2's
+# positive passed whenever the list held ANY clause, guard or no guard.
+# MEASURED on O-04's real output: of the lines carrying `SHOW_RC`, all but
+# one are that advice. R-64's pairing surfaced it by pointing the same
+# subject at a diff that contains no such guard and watching it pass.
+P_SHOW_RC='[ "$SHOW_RC" -ne 0 ]'
 P_JQ_BRANCH='index("create")'
 P_RC_CLAUSE='OUT_RC'
 
@@ -182,6 +251,16 @@ P_RC_CLAUSE='OUT_RC'
 # own fix. The third mutant below now has to PRINT this string, so the
 # negative is gated by a positive that uses the same name.
 P_UNDERIVABLE='COULD NOT DERIVE'
+
+# R-64 bound these three and gave each a POSITIVE. Until then each was
+# NEGATIVE-ONLY: the suite required the tool never to print them and nothing
+# anywhere required it ever to print them, so a typo in any one of the three
+# made its assertion pass for good. `tests/negative_only.py` derives that
+# property mechanically now, which is how these were found rather than by a
+# reviewer happening to look.
+P_Z_CLAUSE='-z "$OUT"'
+P_NOISE_COMMENT='none of which are decision points'
+P_SUITE_SENTINEL='R45_SUITE_SENTINEL'
 
 # =============================================================================
 # CASE 1 — a shell diff produces a list at all.
@@ -205,7 +284,7 @@ grep -qE '^new_surface: [0-9]+ item\(s\) added' "$O04_OUT" \
 # =============================================================================
 # These are not illustrative: they are the two the O-04 reviewer found by its
 # own sweep after this tool reported nothing, and they are why R-45 exists.
-grep -q "$P_SHOW_RC" "$O04_OUT" \
+grep -qF "$P_SHOW_RC" "$O04_OUT" \
   && check "the SHOW_RC guard reaches the list" 0 \
   || check "the SHOW_RC guard reaches the list" 1
 
@@ -227,14 +306,14 @@ grep -q "$P_JQ_BRANCH" "$O04_OUT" \
 # =============================================================================
 # In shell: `[ "$OUT_RC" -ne 0 ] || [ -z "$OUT" ]` is TWO guards.
 _rc_items=$(grep -c "$P_RC_CLAUSE" "$SAMPLE_OUT")
-_z_items=$(grep -c -- '-z "\$OUT"' "$SAMPLE_OUT")
+_z_items=$(grep -c -- "$P_Z_CLAUSE" "$SAMPLE_OUT")
 [ "$_rc_items" -ge 1 ] && [ "$_z_items" -ge 1 ] \
   && check "a shell || condition yields one item per clause" 0 \
   || { echo "   rc-clause items=$_rc_items  -z-clause items=$_z_items"
        check "a shell || condition yields one item per clause" 1; }
 
 # Neither clause may arrive carrying the other, which is the single-item shape.
-grep -E "$P_RC_CLAUSE" "$SAMPLE_OUT" | grep -- '-z' >/dev/null \
+grep -E "$P_RC_CLAUSE" "$SAMPLE_OUT" | grep -- "$P_Z_CLAUSE" >/dev/null \
   && { echo "   a clause was emitted with its sibling attached:"
        grep -E "$P_RC_CLAUSE" "$SAMPLE_OUT" | sed 's/^/     /'
        check "and neither clause is emitted with its sibling attached" 1; } \
@@ -324,17 +403,12 @@ if [ "$_mutant_built" -eq 0 ]; then
   ns_run "$MUTANT" "$SELF_DIR" "$O04~1" "$O04" > "$MUT_O04"
   ns_run "$MUTANT" "$SANDBOX" "HEAD~1" "HEAD" > "$MUT_SAMPLE"
 
-  grep -q "$P_SHOW_RC" "$MUT_O04" \
-    && check "and with it neutered, the SHOW_RC item DISAPPEARS" 1 \
-    || check "and with it neutered, the SHOW_RC item DISAPPEARS" 0
-
-  grep -q "$P_JQ_BRANCH" "$MUT_O04" \
-    && check "and so does the embedded-jq branch" 1 \
-    || check "and so does the embedded-jq branch" 0
-
-  grep -q "$P_RC_CLAUSE" "$MUT_SAMPLE" \
-    && check "and so do the synthetic script's clauses" 1 \
-    || check "and so do the synthetic script's clauses" 0
+  # Each subject with its OWN run, both directions, named once. See the
+  # helper's header: writing the output files per side is what review
+  # measured as still repointable after R-63 bound the patterns.
+  falsifiable "$P_SHOW_RC"   "the SHOW_RC guard"           "$SELF_DIR" "$O04~1" "$O04"
+  falsifiable "$P_JQ_BRANCH" "the embedded-jq branch"      "$SELF_DIR" "$O04~1" "$O04"
+  falsifiable "$P_RC_CLAUSE" "the synthetic script's clause" "$SANDBOX" "HEAD~1" "HEAD"
 
   # The mutation must produce an EMPTY LIST, not a crash. A traceback contains
   # none of the strings the three assertions above look for, so it would
@@ -406,27 +480,17 @@ if [ "$_mutant_built" -eq 0 ]; then
   ns_run "$CONTROL" "$SELF_DIR" "$O04~1" "$O04" > "$CTL_O04"
   ns_run "$CONTROL" "$SANDBOX" "HEAD~1" "HEAD" > "$CTL_SAMPLE"
 
-  grep -q "$P_SHOW_RC" "$CTL_O04" \
-    && check "and the SHOW_RC assertion goes RED against a scanner emitting everything" 0 \
-    || check "and the SHOW_RC assertion goes RED against a scanner emitting everything" 1
-
-  grep -q "$P_JQ_BRANCH" "$CTL_O04" \
-    && check "and so does the embedded-jq one" 0 \
-    || check "and so does the embedded-jq one" 1
-
-  grep -q "$P_RC_CLAUSE" "$CTL_SAMPLE" \
-    && check "and so does the synthetic script's" 0 \
-    || check "and so does the synthetic script's" 1
-
   grep -q 'Traceback' "$CTL_O04" "$CTL_SAMPLE" \
     && { echo "   the control crashed, so its output proves nothing either:"
          grep -m1 -A2 'Traceback' "$CTL_O04" "$CTL_SAMPLE" | sed 's/^/     /'
          check "and the control emits that surface rather than crashing" 1; } \
     || check "and the control emits that surface rather than crashing" 0
 else
-  check "and with it neutered, the SHOW_RC item DISAPPEARS" 1
-  check "and so does the embedded-jq branch" 1
-  check "and so do the synthetic script's clauses" 1
+  for _l in "the SHOW_RC guard" "the embedded-jq branch" "the synthetic script's clause"; do
+    check "$_l: the real run EMITS it" 1
+    check "$_l: and with the scanner neutered it DISAPPEARS" 1
+    check "$_l: and a scanner emitting everything brings it back, so that absence is measured" 1
+  done
   check "and it does so by emitting NOTHING, not by crashing" 1
   check "and the neutered run RAN TO COMPLETION on O-04's diff" 1
   check "and on the synthetic one" 1
@@ -434,9 +498,6 @@ else
   check "a run that derives nothing SAYS so, in the words that check greps for" 1
   check "and it fails closed rather than exiting 0" 1
   check "and it ALSO prints the completion marker, which is why that marker cannot stand alone" 1
-  check "and the SHOW_RC assertion goes RED against a scanner emitting everything" 1
-  check "and so does the embedded-jq one" 1
-  check "and so does the synthetic script's" 1
   check "and the control emits that surface rather than crashing" 1
 fi
 
@@ -445,18 +506,51 @@ fi
 # =============================================================================
 # A list nobody can work through is a list nobody works through. The sample
 # file's comment carries a close paren, a ${VAR:-default} and the word elif.
-grep -q 'none of which are decision points' "$SAMPLE_OUT" \
-  && { echo "   a comment line was emitted as surface"
-       check "a comment line is never a decision point" 1; } \
-  || check "a comment line is never a decision point" 0
 
 # tests/*.sh is out of scope BY DECISION, and the sentinel proves it rather
 # than assuming it: the suite file committed above contains an `if` that would
 # be unmistakable in the output.
-grep -q 'R45_SUITE_SENTINEL' "$SAMPLE_OUT" \
-  && { echo "   a tests/*.sh condition was scanned"
-       check "tests/*.sh is deliberately not scanned" 1; } \
-  || check "tests/*.sh is deliberately not scanned" 0
+
+# -----------------------------------------------------------------------------
+# ...AND BOTH OF THOSE ABSENCES ARE MEASUREMENTS, NOT WISHES.
+# Each assertion above passes against any output lacking its string, so each
+# needs something that requires the string to be PRESENT somewhere, or a typo
+# in it is undetectable and the case silently stops testing. R-64 measured that
+# both of them had no such requirement anywhere in this repo.
+#   * the comment line: CASE 4's control emits one item per added line, so a
+#     scanner with no noise discipline at all WOULD list it.
+#   * the suite sentinel: nothing emits it while the exclusion holds, so the
+#     only honest control is a copy with the exclusion REMOVED.
+# -----------------------------------------------------------------------------
+if [ "$_mutant_built" -eq 0 ]; then
+  suppressed "$P_NOISE_COMMENT" "a comment line" "$SANDBOX" "HEAD~1" "HEAD" "$CONTROL"
+else
+  check "a comment line: the real run does NOT emit it" 1
+  check "a comment line: and the copy that should emit it DOES, so that absence is measured" 1
+fi
+
+EXCLUDED="$WORK/excluded.py"
+python3 - "$NS" "$EXCLUDED" <<'EXC_EOF'
+import sys
+src = open(sys.argv[1]).read()
+# `_is_shell`'s whole body: the exclusion this case exists to prove.
+anchor = 'return path.endswith(".sh") and "tests/" not in path'
+if src.count(anchor) != 1:
+    sys.stderr.write("MUTANT: cannot locate the tests/ exclusion\n")
+    sys.exit(3)
+open(sys.argv[2], "w").write(src.replace(anchor, 'return path.endswith(".sh")'))
+EXC_EOF
+_exc_built=$?
+[ "$_exc_built" -eq 0 ] \
+  && check "the tests/ exclusion can be dropped in a copy" 0 \
+  || check "the tests/ exclusion can be dropped in a copy" 1
+
+if [ "$_exc_built" -eq 0 ]; then
+  suppressed "$P_SUITE_SENTINEL" "a tests/*.sh condition" "$SANDBOX" "HEAD~1" "HEAD" "$EXCLUDED"
+else
+  check "a tests/*.sh condition: the real run does NOT emit it" 1
+  check "a tests/*.sh condition: and the copy that should emit it DOES, so that absence is measured" 1
+fi
 
 # A `)` that closes something is not a case arm. MEASURED: over O-04's diff
 # an ungated arm pattern claimed four, of which `end)` -- closing an embedded

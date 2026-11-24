@@ -169,3 +169,35 @@ repos:
         # did not run the gate. Same class R-31 closed for check_refs.py itself,
         # and the rationale R-33 used to add `.sh`.
         files: ^cloud/azure/terraform-based-code/(.*\.(tf|tftest\.hcl|md|sh)|tests/.*\.py|tests/data/.*\.ya?ml|\.pre-commit-config\.yaml)$
+
+      # R-64: the OTHER thing a comment-and-reference checker cannot see — an
+      # assertion whose string nothing requires the tool under test to emit.
+      # `grep -q 'X' "$MUT" && check "X disappears" 1 || check "X disappears" 0`
+      # passes against a traceback, an empty file, or a typo in its own pattern,
+      # and four separate items (R-57, R-59, R-60, R-63) each closed ONE instance
+      # because every one was found by a reviewer reading the item in front of
+      # them. This derives the shape instead. Same shape of entry as check_refs
+      # above, and for the same reason: --selftest first, output printed on
+      # failure, because a scanner that matches nothing reports the same "OK" as
+      # a clean tree.
+      - id: negative-only
+        name: negative_only — a suite must not assert a string that nothing requires the tool to emit
+        language: system
+        pass_filenames: false
+        # The selftest's STATUS is not enough: a truncated or zero-byte tool
+        # exits 0 printing nothing, which reads as a clean run. Require its
+        # summary line too, as tests/test_r64_negative_only.sh does and as
+        # scripts/lint.sh's gate [3/3] does for check_refs.
+        entry: >-
+          bash -c 'cd cloud/azure/terraform-based-code &&
+          { out=$(python3 tests/negative_only.py --selftest) ||
+          { printf "%s\\n" "$out"; exit 1; }; } &&
+          case "$out" in *"case(s), 0 failure(s)"*) ;;
+          *) printf "%s\\n" "$out";
+          echo "negative_only --selftest printed no summary line; refusing to vouch for a scan";
+          exit 1 ;; esac &&
+          python3 tests/negative_only.py'
+        # `.sh` because the suites are what it reads; `tests/.*\.py` so an edit to
+        # the enumerator itself re-fires it, which is the gap R-31 closed for
+        # check_refs.py; this config file for the reason stated above it.
+        files: ^cloud/azure/terraform-based-code/(tests/.*\.(sh|py)|\.pre-commit-config\.yaml)$
