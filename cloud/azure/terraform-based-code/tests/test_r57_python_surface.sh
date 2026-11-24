@@ -28,17 +28,22 @@
 #      walk rather than a regex sweep, which makes a string constant incapable
 #      of being a decision point by construction rather than by exclusion.
 #
-# WHY CASE 4 EXISTS. It neuters the WALK in a copy and requires the earlier
-# cases to go RED, so a green run means the walk did the work. It first emptied
-# `PYTHON_SURFACE` instead, which review showed earns nothing: that table feeds
-# only the advice dictionary, so emptying it raises `KeyError` and the three
-# assertions were then satisfied by a TRACEBACK rather than by an empty list --
-# a mutation that cannot tell a correct walk from a broken one. The banner also
-# claimed every assertion here would pass against a tool that emits one item
-# per line; review built that strawman and measured EIGHT failures. Both
-# sentences were wrong in the same direction, which is the direction prose
-# always goes. The mutant now returns no items and the output is required to
-# carry no traceback.
+# WHY CASE 4 EXISTS. It mutates the WALK in a copy, in BOTH directions, and
+# requires the earlier cases' subjects to react: they must vanish when the walk
+# emits nothing, and reappear when it emits one item per added line. It first
+# emptied `PYTHON_SURFACE` instead, which review showed earns nothing: that
+# table feeds only the advice dictionary, so emptying it raises `KeyError` and
+# the three assertions were then satisfied by a TRACEBACK rather than by an
+# empty list -- a mutation that cannot tell a correct walk from a broken one.
+# The banner also claimed every assertion here would pass against a tool that
+# emits one item per line; review built that strawman, ran the suite against it,
+# and the claim was FALSE. That sentence then carried a COUNT of the failures it
+# measured, which no check asserted; R-60 deletes the figure rather than retype
+# it, per the STOPPING RULE's "gated or gone". Both sentences were wrong in the
+# same direction, which is the direction prose always goes. The neutered mutant
+# now returns no items and its output is required to carry no traceback, and the
+# second mutant below is the control that makes the three disappearance
+# assertions measurable at all.
 #
 # CASES: 1-7 — see the banners below; check_refs.py asserts the banners equal
 # this declared set, and tests/check_refs.py's DECLARING_SUITES must name this
@@ -189,6 +194,27 @@ git -C "$SANDBOX" -c commit.gpgsign=false commit -qm "add sample"
 SAMPLE_OUT="$WORK/sample.out"
 ns_run "$NS" "$SANDBOX" "HEAD~1" "HEAD" > "$SAMPLE_OUT"
 
+# -----------------------------------------------------------------------------
+# THE THREE SUBJECTS, NAMED ONCE FOR THE WHOLE FILE.
+#
+# Each is used by a POSITIVE assertion below (the real tool emits it), by its
+# CASE 4 disappearance assertion (the neutered walk does not) and by that
+# assertion's CASE 4 control (a walk emitting everything does). Binding them
+# once is not tidiness. Written out at each site they drift, and then the
+# control gates a string the assertion does not use -- the vacuity CASE 4
+# exists to close, one step sideways.
+#
+# R-60 round 1 measured the half-closed version: bound inside CASE 4 only,
+# these were tied to nothing the tool emits, and setting the clause subject to
+# `none of which are decision` -- a string from the sample's DOCSTRING, which
+# CASE 5 asserts is never surface -- left the whole suite green. Tied to the
+# positive assertions as well, that substitution reddens CASE 2, because the
+# real tool must emit the subject before CASE 4 may reason about its absence.
+# -----------------------------------------------------------------------------
+P_BRANCH='in_case'
+P_CLAUSE='value is None'
+P_HANDLER='except ValueError'
+
 # =============================================================================
 # CASE 1 — a tests/*.py diff produces a list at all.
 # =============================================================================
@@ -209,7 +235,7 @@ grep -qE '^new_surface: [0-9]+ item\(s\) added' "$R45_OUT" \
 
 # The Acceptance says "must list THAT TABLE'S BRANCH LOGIC", so name the
 # conditions R-45 actually added rather than settling for a non-empty list.
-grep -q 'in_case' "$R45_OUT" \
+grep -q "$P_BRANCH" "$R45_OUT" \
   && check "and the shell table's own case-state guard reaches the list" 0 \
   || check "and the shell table's own case-state guard reaches the list" 1
 
@@ -220,11 +246,11 @@ grep -q '_NOT_A_PATTERN' "$R45_OUT" \
 # =============================================================================
 # CASE 2 — the three shapes the Acceptance names are each on the list.
 # =============================================================================
-grep -qE 'value is None' "$SAMPLE_OUT" \
+grep -qE "$P_CLAUSE" "$SAMPLE_OUT" \
   && check "an if condition is an item" 0 \
   || check "an if condition is an item" 1
 
-grep -qE 'except ValueError' "$SAMPLE_OUT" \
+grep -qE "$P_HANDLER" "$SAMPLE_OUT" \
   && check "and an except handler is an item" 0 \
   || check "and an except handler is an item" 1
 
@@ -293,26 +319,61 @@ _loose_items=$(grep -c "mode != 'loose'" "$SAMPLE_OUT")
        check "and a python 'and' condition yields one item per clause" 1; }
 
 # =============================================================================
-# CASE 4 — all of the above is FALSIFIABLE: emptying the python table goes RED.
+# CASE 4 — all of the above is FALSIFIABLE: mutating the python WALK goes RED.
 # =============================================================================
+# TWO mutants, because each proves one direction and neither proves both.
+#
+#   NEUTERED — `_python_items` returns nothing, so the three decision points
+#   CASES 1-3 name by hand must DISAPPEAR. This case emptied `PYTHON_SURFACE`
+#   instead until R-57: that table feeds only `_PY_HOW`, the advice lookup, so
+#   emptying it raised `KeyError` and the three assertions were satisfied by a
+#   TRACEBACK -- which contains none of the strings they grep for, and so passes
+#   against a correct walk and a broken one alike. R-59 found the identical
+#   shape in R-45's copy. THE BANNER HERE WENT ON DESCRIBING THE TABLE MUTANT
+#   AFTER R-57 REPLACED IT, so this case was read by its description and its
+#   description named code that no longer existed; that is R-60's (a), and the
+#   text now names the mutation the lines below actually build.
+#
+#   EVERYTHING — `_python_items` emits one item per added line. The same three
+#   assertions must go RED against it, which is the half R-59 added for shell
+#   and R-60 adds here. Without it, a disappearance assertion is satisfied by a
+#   grep PATTERN THAT MATCHES NOTHING exactly as well as by a walk that stopped
+#   working: R-60 measured that directly, appending a nonsense suffix to all
+#   three patterns in a copy of this file and watching the suite stay green.
 MUTANT="$WORK/mutant.py"
-python3 - "$NS" "$MUTANT" <<'MUT_EOF'
+CONTROL="$WORK/control.py"
+
+python3 - "$NS" "$MUTANT" "$CONTROL" <<'MUT_EOF'
 import sys
 src = open(sys.argv[1]).read()
-frm = "    tree = ast.parse(src)\n"
-if src.count(frm) != 1:
-    sys.stderr.write("MUTANT: cannot locate the walk's entry point\n")
+# The walk's entry point, inside `_python_items` and nowhere else. The insert
+# goes AFTER the parse in both mutants, so a file that does not parse still
+# raises SyntaxError and the caller still fails closed. That is GATED, not
+# asserted here: see the two checks beside the unparseable fixture below, which
+# run THIS mutant and go red if the insert is moved before the parse.
+anchor = "    tree = ast.parse(src)\n"
+if src.count(anchor) != 1:
+    sys.stderr.write("MUTANT: cannot locate the python walk's entry point\n")
     sys.exit(3)
-out = src.replace(frm, "    return []\n" + frm)
-if out == src:
-    sys.stderr.write("MUTANT: neutering the walk changed nothing\n")
+neutered = src.replace(anchor, anchor + "    return []\n")
+everything = src.replace(
+    anchor,
+    anchor
+    + "    _lines = src.splitlines()\n"
+    + '    return [("branch clause", _n, _lines[_n - 1].strip())\n'
+    + "            for _n in sorted(added)\n"
+    + "            if _n <= len(_lines) and _lines[_n - 1].strip()]\n",
+)
+if neutered == src or everything == src:
+    sys.stderr.write("MUTANT: mutating the walk changed nothing\n")
     sys.exit(3)
-open(sys.argv[2], "w").write(out)
+open(sys.argv[2], "w").write(neutered)
+open(sys.argv[3], "w").write(everything)
 MUT_EOF
 _mutant_built=$?
 [ "$_mutant_built" -eq 0 ] \
-  && check "the python walk can be neutered in a copy" 0 \
-  || check "the python walk can be neutered in a copy" 1
+  && check "the python walk can be mutated in a copy, both directions" 0 \
+  || check "the python walk can be mutated in a copy, both directions" 1
 
 if [ "$_mutant_built" -eq 0 ]; then
   MUT_R45="$WORK/mutant_r45.out"
@@ -320,7 +381,7 @@ if [ "$_mutant_built" -eq 0 ]; then
   ns_run "$MUTANT" "$SELF_DIR" "$R45~1" "$R45" > "$MUT_R45"
   ns_run "$MUTANT" "$SANDBOX" "HEAD~1" "HEAD" > "$MUT_SAMPLE"
 
-  grep -q 'in_case' "$MUT_R45" \
+  grep -q "$P_BRANCH" "$MUT_R45" \
     && check "and with it neutered, R-45's own branch logic DISAPPEARS" 1 \
     || check "and with it neutered, R-45's own branch logic DISAPPEARS" 0
 
@@ -333,18 +394,86 @@ if [ "$_mutant_built" -eq 0 ]; then
          check "and it does so by emitting NOTHING, not by crashing" 1; } \
     || check "and it does so by emitting NOTHING, not by crashing" 0
 
-  grep -q 'value is None' "$MUT_SAMPLE" \
+  grep -q "$P_CLAUSE" "$MUT_SAMPLE" \
     && check "and so do the synthetic module's clauses" 1 \
     || check "and so do the synthetic module's clauses" 0
 
-  grep -q 'except ValueError' "$MUT_SAMPLE" \
+  grep -q "$P_HANDLER" "$MUT_SAMPLE" \
     && check "and so does its except handler" 1 \
     || check "and so does its except handler" 0
+
+  # Absence of a traceback is not completion: a bare `sys.exit("msg")` or an
+  # empty file would clear the check above while leaving the three greps
+  # satisfied by nothing -- the R-59 vacuity one step sideways. So require, on
+  # each output, the marker only a COMPLETED run prints. The two markers DIFFER
+  # and are quoted from what each run was measured to print: R-45's diff goes
+  # fully quiet, while the sandbox still carries its `.tf` item, which is the
+  # same assertion doing double duty -- it proves the neutering was confined to
+  # the PYTHON walk and did not take the other tables down with it.
+  grep -q 'no new falsifiable surface' "$MUT_R45" \
+    && check "and the neutered run RAN TO COMPLETION on R-45's diff" 0 \
+    || check "and the neutered run RAN TO COMPLETION on R-45's diff" 1
+
+  grep -q 'item(s) added vs' "$MUT_SAMPLE" \
+    && check "and on the synthetic one" 0 \
+    || check "and on the synthetic one" 1
+
+  grep -q 'infra\.tf:' "$MUT_SAMPLE" \
+    && check "and only the PYTHON walk went quiet: the .tf item survives it" 0 \
+    || check "and only the PYTHON walk went quiet: the .tf item survives it" 1
+
+  # AND THE SURFACE WAS DERIVED, NOT MERELY ABSENT. The tool fails closed on a
+  # python file it cannot read, printing COULD NOT DERIVE and then, separately,
+  # the same "no new falsifiable surface" line the markers above accept. So a
+  # mutant that leaves the walk INTACT and blinds `_new_source` satisfies every
+  # assertion above: R-60 round 1 built exactly that and measured the suite
+  # green. That is the R-59 "absence is not completion" class one step further,
+  # and it is why this assertion is NEGATIVE while the two above are positive.
+  grep -q 'COULD NOT DERIVE' "$MUT_R45" "$MUT_SAMPLE" \
+    && { echo "   the mutant could not READ the python it was meant to walk:"
+         grep -m1 -A2 'COULD NOT DERIVE' "$MUT_R45" "$MUT_SAMPLE" | sed 's/^/     /'
+         check "and the python surface was DERIVED and empty, not underivable" 1; } \
+    || check "and the python surface was DERIVED and empty, not underivable" 0
+
+  # The other direction. Each string below is the subject of one disappearance
+  # assertion above; finding it in the EVERYTHING mutant's output is that
+  # assertion measured RED, which is the only thing that distinguishes "the
+  # walk stopped working" from "this grep pattern matches nothing anywhere".
+  CTL_R45="$WORK/control_r45.out"
+  CTL_SAMPLE="$WORK/control_sample.out"
+  ns_run "$CONTROL" "$SELF_DIR" "$R45~1" "$R45" > "$CTL_R45"
+  ns_run "$CONTROL" "$SANDBOX" "HEAD~1" "HEAD" > "$CTL_SAMPLE"
+
+  grep -q "$P_BRANCH" "$CTL_R45" \
+    && check "and R-45's branch-logic assertion goes RED against a walk emitting everything" 0 \
+    || check "and R-45's branch-logic assertion goes RED against a walk emitting everything" 1
+
+  grep -q "$P_CLAUSE" "$CTL_SAMPLE" \
+    && check "and so does the synthetic module's clause assertion" 0 \
+    || check "and so does the synthetic module's clause assertion" 1
+
+  grep -q "$P_HANDLER" "$CTL_SAMPLE" \
+    && check "and so does its except-handler assertion" 0 \
+    || check "and so does its except-handler assertion" 1
+
+  grep -q 'Traceback' "$CTL_R45" "$CTL_SAMPLE" \
+    && { echo "   the control crashed, so its output proves nothing either:"
+         grep -m1 -A2 'Traceback' "$CTL_R45" "$CTL_SAMPLE" | sed 's/^/     /'
+         check "and the control emits that surface rather than crashing" 1; } \
+    || check "and the control emits that surface rather than crashing" 0
 else
   check "and with it neutered, R-45's own branch logic DISAPPEARS" 1
   check "and it does so by emitting NOTHING, not by crashing" 1
   check "and so do the synthetic module's clauses" 1
   check "and so does its except handler" 1
+  check "and the neutered run RAN TO COMPLETION on R-45's diff" 1
+  check "and on the synthetic one" 1
+  check "and only the PYTHON walk went quiet: the .tf item survives it" 1
+  check "and the python surface was DERIVED and empty, not underivable" 1
+  check "and R-45's branch-logic assertion goes RED against a walk emitting everything" 1
+  check "and so does the synthetic module's clause assertion" 1
+  check "and so does its except-handler assertion" 1
+  check "and the control emits that surface rather than crashing" 1
 fi
 
 # =============================================================================
@@ -601,6 +730,29 @@ grep -q 'tests/broken.py' "$BROKEN_OUT" \
 [ "$_broken_rc" -ne 0 ] \
   && check "and the tool fails closed rather than reporting an empty surface" 0 \
   || check "and the tool fails closed rather than reporting an empty surface" 1
+
+# THE SAME TWO PROPERTIES, UNDER CASE 4's NEUTERED MUTANT. This is where the
+# mutant's insert POSITION is gated rather than described: it goes after
+# `ast.parse`, so silencing the walk does not also silence the parse, and a
+# file that cannot be read is still named and still exits non-zero. Move the
+# insert before the parse and both of these go red -- which is the whole claim
+# the CASE 4 comment makes about the placement.
+if [ "$_mutant_built" -eq 0 ]; then
+  MUT_BROKEN="$WORK/mutant_broken.out"
+  ns_run "$MUTANT" "$SANDBOX" "HEAD~1" "HEAD" > "$MUT_BROKEN"
+  _mut_broken_rc=$?
+
+  grep -q 'tests/broken.py' "$MUT_BROKEN" \
+    && check "and CASE 4's mutant silences the WALK, not the parse: it still names the file" 0 \
+    || check "and CASE 4's mutant silences the WALK, not the parse: it still names the file" 1
+
+  [ "$_mut_broken_rc" -ne 0 ] \
+    && check "and still fails closed on it" 0 \
+    || check "and still fails closed on it" 1
+else
+  check "and CASE 4's mutant silences the WALK, not the parse: it still names the file" 1
+  check "and still fails closed on it" 1
+fi
 
 # And a file whose BYTES cannot be decoded takes the same route. This is the
 # fixture that makes `_new_source`'s one remaining handler reachable: deriving
