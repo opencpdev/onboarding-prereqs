@@ -82,15 +82,26 @@ locals {
   # asserted empty by a precondition, so the map cannot reference a level that
   # `lifecycle.tf` does not resolve.
   #
-  # HONEST COVERAGE NOTE (R-30): this guard is an EQUIVALENT MUTANT TODAY.
-  # Disabling its precondition (`== 0` -> `>= 0`) leaves the suite green,
-  # because no fixture ever populates this set. And its original justification
-  # is now stale: with a typo'd key AND the guard disabled, the suite still goes
-  # red via the isolating run for that edge, so "without it a typo silently
-  # deletes an edge" is false for every edge that now HAS an isolating run.
-  # It is kept as defence for FUTURE edges added without one, and recorded here
-  # as untested rather than reported as mutation-caught -- which is what an
-  # earlier version of O-02's row claimed.
+  # COVERAGE (R-61). No FIXTURE can reach this guard: both its inputs are
+  # source -- this hand-written map, and the keys the resolver returns, which
+  # `lifecycle.tf` hardcodes -- so no `input.yaml` can make them disagree, and
+  # disabling its precondition leaves the suite green on an unmutated map. That
+  # is why R-41's battery scored it dead. It is proven from the only direction
+  # that exists, SOURCE mutation, by `tests/lifecycle_typo_battery.py`: run it,
+  # and the log is the record. Every mutation must fail with THIS rule's own
+  # message, and the battery's control re-runs each one with the guard
+  # neutralised and PRINTS what catches it instead -- which is where the
+  # per-edge coverage answer lives, rather than in a sentence here that goes
+  # stale. Each of today's edges has an isolating run; this guard is defence
+  # for FUTURE edges added without one.
+  #
+  # AN EARLIER VERSION OF THIS BLOCK SAID THE OPPOSITE AND WAS WRONG. It
+  # claimed a misspelled key goes unnoticed without this guard. That came from
+  # running ONE filtered test file and calling it "the suite"; over the whole
+  # suite a misspelled key reddens `bad_identity_without_network_fails`. The
+  # battery now runs the full suite for exactly this reason, and the claim is
+  # deleted rather than restated.
+
   _lifecycle_unknown_levels = setsubtract(
     toset(concat(keys(local._lifecycle_requires), flatten(values(local._lifecycle_requires)))),
     toset(keys(local.lifecycle_resolved)),
