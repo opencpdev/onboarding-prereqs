@@ -414,11 +414,25 @@ grep -B1 -A1 'INPUT=inputs/' "$GUIDE" | grep -i 'REQUIRED' >/dev/null \
   || bad 'REQUIRED appears next to the INPUT line' 'an operator will read it as optional'
 # a ROOT input.yaml is NOT gitignored; inputs/input.yaml is. Steering a
 # subscription id to the committable path violates "no secrets in git".
-if grep -qE '^\s*(cp|\$EDITOR|vim|nano)[^#]*[^/]input\.yaml' "$GUIDE"; then
+P_ROOT_INPUT='^\s*(cp|\$EDITOR|vim|nano)[^#]*[^/]input\.yaml'
+if grep -qE "$P_ROOT_INPUT" "$GUIDE"; then
   bad 'the guide never steers config to a ROOT input.yaml' 'root input.yaml is not gitignored'
 else
   ok 'the guide never steers config to a ROOT input.yaml (that path is not gitignored)'
 fi
+# PATTERN WITNESS, ONE SAMPLE PER ALTERNATIVE. A single sample would witness
+# only the branch it happens to match: with `cp` alone, `vim` could be
+# misspelled `vmi` and this suite would stay green while the guide steered an
+# operator to an ungitignored file. The alternation has four branches, so it
+# takes four samples, and each is written to exercise exactly one.
+for _alt in 'cp inputs/input.example.yaml input.yaml' \
+            '$EDITOR input.yaml' \
+            'vim input.yaml' \
+            'nano input.yaml'; do
+  grep -qE "$P_ROOT_INPUT" <<<"  $_alt" \
+    && ok "and the ROOT-input pattern still matches \`$_alt\`" \
+    || bad "and the ROOT-input pattern still matches \`$_alt\`" 'that alternative is misspelt, so this guard is blind to it'
+done
 
 # ---------------------------------------------------------------------------
 # CASE 11 — `task output` takes NO arguments (scripts/output.sh refuses them and
@@ -1438,11 +1452,24 @@ grep -qF -- "$REPORT_HEADER" <<<"$RETAIN_SECTION" \
 # could tell. Pinning the LABEL does not pin that sentence -- what it does is
 # make the third row kind undeletable, so the next rewrite cannot quietly go
 # back to a two-label world.
-for frag in 'deliberate' 'implied' 'RETAIN WAS' 'STATED DEPLOYED'; do
+# BOUND ONCE, READ TWICE (R-63's idiom, applied here by R-65). These two
+# strings are asserted PRESENT on a well-formed §8a below and ABSENT from the
+# malformed render further down. Spelling them separately in the two places is
+# what made the absence assertion vacuous: a typo in the negative copy left it
+# passing forever, and nothing compared the two spellings. `RETAIN WAS` is
+# pulled OUT of the loop below for this reason -- inside it the subject is
+# `$frag`, which no reader of this file, human or otherwise, can resolve.
+P_RETAIN_WAS='RETAIN WAS'
+P_LAST_APPLY='last apply'
+
+for frag in 'deliberate' 'implied' 'STATED DEPLOYED'; do
   grep -qF -- "$frag" <<<"$RETAIN_SECTION" \
     && ok "§8a carries \`$frag\`" \
     || bad "§8a carries \`$frag\`" 'without it the two row kinds are indistinguishable to a reader'
 done
+grep -qF -- "$P_RETAIN_WAS" <<<"$RETAIN_SECTION" \
+  && ok '§8a carries the RETAIN WAS label' \
+  || bad '§8a carries the RETAIN WAS label' 'without it the two row kinds are indistinguishable to a reader'
 
 # R-8'"'"'s actual harm, not merely the fact of retention.
 grep -qiE 'billing|costing money|cost' <<<"$RETAIN_SECTION" \
@@ -1452,7 +1479,7 @@ grep -qiE 'billing|costing money|cost' <<<"$RETAIN_SECTION" \
 # THE CAVEAT THAT CHANGES WHAT AN OPERATOR DOES. `terraform output` reads
 # STATE, so an unapplied edit does not appear. retain.sh had to switch to
 # `terraform console` for exactly this reason (O-03).
-grep -qiE 'last apply|LAST APPLY' <<<"$RETAIN_SECTION" \
+grep -qiE "$P_LAST_APPLY" <<<"$RETAIN_SECTION" \
   && ok '§8a warns the section reflects the LAST APPLY, not unapplied edits' \
   || bad '§8a warns the section reflects the LAST APPLY, not unapplied edits' 'operator would read a stale section as current'
 
@@ -1571,9 +1598,25 @@ MIN_CLAIMED="$(claimed_for 'input\.minimal\.yaml' ', so ')"
   && ok '§8a'"'"'s level set for input.minimal.yaml EQUALS the set derived from it' \
   || bad '§8a'"'"'s level set for input.minimal.yaml EQUALS the set derived from it' "guide says [$MIN_CLAIMED], file gives [$MIN_DERIVED]"
 
-grep -qiE 'you will never see it|never see it' <<<"$RETAIN_SECTION" \
+# THE DISJUNCTION WAS REDUNDANT, NOT MERELY UNWITNESSED. `never see it` is a
+# SUBSTRING of `you will never see it`, so the first alternative could never
+# match anything the second did not: no sample can exercise it alone, and a
+# per-alternative witness is therefore impossible to write for it. Deleting
+# the subsumed half is the honest fix -- one alternative, one witness, and the
+# assertion means exactly what it says.
+P_NEVER_SEE='never see it'
+grep -qiE "$P_NEVER_SEE" <<<"$RETAIN_SECTION" \
   && bad '§8a does NOT claim the operator will never see this section' 'both shipped inputs render it; that sentence was false' \
   || ok '§8a does NOT claim the operator will never see this section'
+# PATTERN WITNESS. Nothing can make the shipped guide emit this sentence --
+# that is the whole point of the assertion above -- so the only failure left to
+# close is a typo in the pattern itself, which would leave the check passing
+# against every input forever. This proves the SAME bound pattern still matches
+# the text it forbids. It is WEAKER than a positive and is labelled so.
+SAMPLE_NEVER_SEE='in practice you will never see it rendered'
+grep -qiE "$P_NEVER_SEE" <<<"$SAMPLE_NEVER_SEE" \
+  && ok 'and that pattern still matches the sentence it forbids' \
+  || bad 'and that pattern still matches the sentence it forbids' 'the assertion above is vacuous: mistype it and it passes forever'
 
 grep -qiE 'not the state of Azure|not Azure|intent' <<<"$RETAIN_SECTION" \
   && ok '§8a says the section reports CONFIG INTENT rather than the state of Azure' \
@@ -1766,9 +1809,16 @@ grep -qF 'RETAINED RESOURCES' <<< "$SIB_RENDER" \
 grep -qF 'RETAINED RESOURCES' <<< "$SHAPE_RENDER" \
   && bad 'the malformed render does NOT emit §8a'"'"'s own header' 'then the guide may describe it as part of that section' \
   || ok 'the malformed render does NOT emit §8a'"'"'s own header'
-grep -qiE 'RETAIN WAS|last apply' <<< "$SHAPE_RENDER" \
-  && bad 'the malformed render does NOT emit §8a'"'"'s table or footer' 'the guide would be describing a block that is absent' \
-  || ok 'the malformed render does NOT emit §8a'"'"'s table or footer'
+# SPLIT, and reading the SAME bindings the positives above read. As one
+# disjunction this asserted nothing: neither spelling was required anywhere,
+# so a typo in either half passed against any output at all. Split, each half
+# names a string this suite has already proven a well-formed §8a emits.
+grep -qiE "$P_RETAIN_WAS" <<< "$SHAPE_RENDER" \
+  && bad 'the malformed render does NOT emit §8a'"'"'s RETAIN WAS label' 'the guide would be describing a block that is absent' \
+  || ok 'the malformed render does NOT emit §8a'"'"'s RETAIN WAS label'
+grep -qiE "$P_LAST_APPLY" <<< "$SHAPE_RENDER" \
+  && bad 'the malformed render does NOT emit §8a'"'"'s last-apply footer' 'the guide would be describing a block that is absent' \
+  || ok 'the malformed render does NOT emit §8a'"'"'s last-apply footer'
 
 # CASE 18 — R-51 round-2 F5: THE TROUBLESHOOTING HEADING QUOTES A MESSAGE
 # scripts/up.sh ACTUALLY PRINTS. An operator finds that entry by pasting the

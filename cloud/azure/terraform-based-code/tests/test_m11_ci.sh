@@ -560,7 +560,18 @@ done
 # N-02's README says a saved plan holds resolved attribute values and is
 # gitignored for that reason; uploading it as an artifact hands it to anyone
 # with repo read access, and nothing consumes it (deploy re-plans).
-grep -q "upload-artifact" <<< "$CI_CODE" \
+# PATTERN WITNESS (R-65). Nothing can make the tool EMIT this string -- it is
+# the text the tool must never print -- so a disappearance assertion over it
+# can only rot one way: a typo in its own pattern, after which it passes
+# forever. The sample below is a literal of the forbidden text, and the SAME
+# bound pattern must still match it. Bind once, read twice: mistype the
+# pattern and this reddens.
+P_UPLOAD='upload-artifact'
+SAMPLE_UPLOAD='      - uses: actions/upload-artifact@v4'
+grep -q "$P_UPLOAD" <<< "$SAMPLE_UPLOAD" \
+  && check "the artifact-upload pattern still matches a real upload step, so the check below can fail" 0 \
+  || check "the artifact-upload pattern still matches a real upload step, so the check below can fail" 1
+grep -q "$P_UPLOAD" <<< "$CI_CODE" \
   && { echo "   the workflow publishes an artifact"; \
        check "no saved plan is published as a downloadable artifact" 1; } \
   || _gated "no saved plan is published as a downloadable artifact" 0
@@ -600,7 +611,18 @@ has "$README" "read-only token" || has "$README" "Fork pull requests" \
 # The workflow's own comment must not claim the `environment:` line is the
 # approval mechanism — it said exactly that, and it is false: gating comes
 # from the environment's protection rules.
-grep -qE "environment.*mechanism that makes a job wait" <<< "$CI" \
+# PATTERN WITNESS (R-65). Nothing can make the tool EMIT this string -- it is
+# the text the tool must never print -- so a disappearance assertion over it
+# can only rot one way: a typo in its own pattern, after which it passes
+# forever. The sample below is a literal of the forbidden text, and the SAME
+# bound pattern must still match it. Bind once, read twice: mistype the
+# pattern and this reddens.
+P_ENV_CLAIM='environment.*mechanism that makes a job wait'
+SAMPLE_ENV_CLAIM='    # environment: is the mechanism that makes a job wait for approval'
+grep -qE "$P_ENV_CLAIM" <<< "$SAMPLE_ENV_CLAIM" \
+  && check "the false-claim pattern still matches the sentence it forbids, so the check below can fail" 0 \
+  || check "the false-claim pattern still matches the sentence it forbids, so the check below can fail" 1
+grep -qE "$P_ENV_CLAIM" <<< "$CI" \
   && { echo "   the workflow still claims the environment: line gates"; \
        check "and the workflow does not claim that line is the gate" 1; } \
   || _gated "and the workflow does not claim that line is the gate" 0

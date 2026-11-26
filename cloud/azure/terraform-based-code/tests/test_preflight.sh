@@ -266,9 +266,25 @@ run_preflight "$WORK/bin10"
 grep -qE 'subscription[[:space:]]+skipped' <<< "$OUT" \
   && check "subscription DEGRADES to skipped when config.subscriptionId is unreadable" 0 \
   || check "subscription DEGRADES to skipped when config.subscriptionId is unreadable" 1
-grep -q 'export ARM_SUBSCRIPTION_ID=' <<< "$OUT" \
+# BOUND ONCE, READ TWICE (R-65). CASE 13 below requires preflight to EMIT this
+# very line when the id IS known, so a typo here reddens there instead of
+# quietly turning this disappearance assertion into decoration.
+#
+# THE ANCHOR NARROWED THIS ASSERTION, AND SAYING SO IS THE POINT (R-65 round-1
+# finding F9). Before the binding, CASE 10 asked whether the name appeared at
+# all; `^export ` asks only whether a line STARTS that way, so an indented or
+# otherwise-shaped emission of an empty id would now slip past the very check
+# written to forbid it. The anchor is still right for CASE 13 -- what preflight
+# must emit is a line that can be `eval`-ed -- so the fix is not to unanchor it
+# but to assert the WIDER absence alongside it. Both must hold.
+P_ARM_EXPORT='^export ARM_SUBSCRIPTION_ID='
+P_ARM_ASSIGN='ARM_SUBSCRIPTION_ID='
+grep -qE "$P_ARM_EXPORT" <<< "$OUT" \
   && check "ARM_SUBSCRIPTION_ID is OMITTED when the id is unknown (must not emit an empty export)" 1 \
   || check "ARM_SUBSCRIPTION_ID is OMITTED when the id is unknown (must not emit an empty export)" 0
+grep -qF "$P_ARM_ASSIGN" <<< "$OUT" \
+  && check "...and no ASSIGNMENT of it escapes under any indentation either" 1 \
+  || check "...and no ASSIGNMENT of it escapes under any indentation either" 0
 
 # =============================================================================
 # CASE 11 — provider-init WARN, and the rule that a warn must NOT fail the run.
@@ -321,7 +337,22 @@ grep -qE 'provider-init[[:space:]]+warn' <<< "$OUT" \
 # =============================================================================
 make_stubs "$WORK/bin13" terraform ok yes yes
 run_preflight "$WORK/bin13"
-EXPORT_LINE="$(grep  '^export ARM_SUBSCRIPTION_ID=' <<< "$OUT" || true)"
+# THE CONTROL FOR CASE 10's omission assertion: with the id KNOWN, the same
+# bound pattern must match something. Asserted, not merely used -- `$(grep ...
+# || true)` yields the empty string on no match and the eval below would then
+# be checking that an empty line fails to set the variable.
+grep -qE "$P_ARM_EXPORT" <<< "$OUT" \
+  && check "the export line IS emitted when the id is known (the control for CASE 10)" 0 \
+  || check "the export line IS emitted when the id is known (the control for CASE 10)" 1
+# ...and the WIDER pattern CASE 10 now also forbids needs its own control, or
+# that second assertion is decoration: nothing would require this spelling to
+# be emitted anywhere, and a typo in it would pass forever. tests/negative_only.py
+# reported exactly that the moment the assertion was added, which is the gate
+# doing its job on the author of the gate.
+grep -qF "$P_ARM_ASSIGN" <<< "$OUT" \
+  && check "...and the assignment spelling CASE 10 forbids is one preflight really emits" 0 \
+  || check "...and the assignment spelling CASE 10 forbids is one preflight really emits" 1
+EXPORT_LINE="$(grep -E "$P_ARM_EXPORT" <<< "$OUT" || true)"
 ( eval "$EXPORT_LINE" >/dev/null 2>&1; [ "${ARM_SUBSCRIPTION_ID:-}" = "$SUB_ID" ] ) \
   && check "the documented eval idiom RUNS and sets ARM_SUBSCRIPTION_ID to the configured id" 0 \
   || check "the documented eval idiom RUNS and sets ARM_SUBSCRIPTION_ID to the configured id" 1
@@ -493,9 +524,23 @@ PROJ3="$WORK/proj3"; mkdir -p "$PROJ3/scripts" "$PROJ3/.terraform"
 cp "$PREFLIGHT" "$PROJ3/scripts/preflight.sh"
 make_stubs "$WORK/bin20" terraform ok yes yes
 OUT="$(cd "$PROJ3/scripts" && env -i PATH="$WORK/bin20" HOME="$WORK" /bin/bash preflight.sh "$CONFIG" 2>&1)"; RC=$?
-grep -qE 'cd:|Not a directory|cannot resolve the project directory' <<< "$OUT" \
+# PATTERN WITNESS (R-65). Nothing can make the tool EMIT this string -- it is
+# the text the tool must never print -- so a disappearance assertion over it
+# can only rot one way: a typo in its own pattern, after which it passes
+# forever. The sample below is a literal of the forbidden text, and the SAME
+# bound pattern must still match it. Bind once, read twice: mistype the
+# pattern and this reddens.
+P_CD_ERROR='cd:|Not a directory|cannot resolve the project directory'
+SAMPLE_CD_ERROR='preflight.sh: line 12: cd: preflight.sh/..: Not a directory'
+grep -qE "$P_CD_ERROR" <<< "$OUT" \
   && check "basename invocation does NOT emit a cd error" 1 \
   || check "basename invocation does NOT emit a cd error" 0
+grep -qE "$P_CD_ERROR" "$SELF_DIR/scripts/preflight.sh" \
+  && check "...and its 'cannot resolve' branch still matches what preflight.sh really prints" 0 \
+  || check "...and its 'cannot resolve' branch still matches what preflight.sh really prints" 1
+grep -qE "$P_CD_ERROR" <<< "$SAMPLE_CD_ERROR" \
+  && check "...and that pattern still matches a real cd error, so the check can fail" 0 \
+  || check "...and that pattern still matches a real cd error, so the check can fail" 1
 grep -qE '^provider-init[[:space:]]+ok' <<< "$OUT" \
   && check "basename invocation still resolves PROJECT_DIR (finds .terraform/)" 0 \
   || check "basename invocation still resolves PROJECT_DIR (finds .terraform/)" 1

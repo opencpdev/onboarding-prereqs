@@ -229,9 +229,17 @@ check "a tflint issue FAILS the run" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
 grep -q 'terraform_unused_declarations' <<< "$OUT" \
   && check "tflint's own issue text is surfaced, not swallowed" 0 \
   || check "tflint's own issue text is surfaced, not swallowed" 1
-grep -qE 'issues in \.' <<< "$OUT" \
+# BOUND ONCE, READ TWICE (R-65). The CONFIG-problem case below requires this
+# same wording to be ABSENT; here a real lint failure requires it to be
+# PRESENT. One binding, both directions, so a typo cannot leave the absence
+# assertion passing against anything at all.
+P_ISSUES_IN='issues in'
+grep -qE "$P_ISSUES_IN" <<< "$OUT" \
   && check "the failure names the directory tflint objected to" 0 \
   || check "the failure names the directory tflint objected to" 1
+grep -qE 'issues in \.' <<< "$OUT" \
+  && check "...and names it as '.', the directory it actually linted" 0 \
+  || check "...and names it as '.', the directory it actually linted" 1
 # ---- F9: every directory is linted even after one fails, so the operator sees
 #          all of them in one run instead of re-running per module.
 [ "$(grep -c '| tflint' "$WORK/calls.log")" -ge 2 ] \
@@ -343,7 +351,21 @@ P11="$WORK/p11"; scratch_project "$P11" yes
 make_stubs "$WORK/bin11" terraform ok
 OUT="$(cd "$P11/scripts" && env -i PATH="$WORK/bin11" HOME="$WORK" /bin/bash validate.sh 2>&1)"; RC=$?
 check "basename invocation succeeds (PROJECT_DIR resolves)" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
-grep -qE 'Not a directory|cannot resolve the project directory' <<< "$OUT" \
+# PATTERN WITNESS (R-65). Nothing can make the tool EMIT this string -- it is
+# the text the tool must never print -- so a disappearance assertion over it
+# can only rot one way: a typo in its own pattern, after which it passes
+# forever. The sample below is a literal of the forbidden text, and the SAME
+# bound pattern must still match it. Bind once, read twice: mistype the
+# pattern and this reddens.
+P_CD_ERROR='Not a directory|cannot resolve the project directory'
+SAMPLE_CD_ERROR='validate.sh: line 11: cd: validate.sh/..: Not a directory'
+grep -qE "$P_CD_ERROR" "$SELF_DIR/scripts/validate.sh" \
+  && check "...and its 'cannot resolve' branch still matches what validate.sh really prints" 0 \
+  || check "...and its 'cannot resolve' branch still matches what validate.sh really prints" 1
+grep -qE "$P_CD_ERROR" <<< "$SAMPLE_CD_ERROR" \
+  && check "the cd-error pattern still matches a real cd error, so the check below can fail" 0 \
+  || check "the cd-error pattern still matches a real cd error, so the check below can fail" 1
+grep -qE "$P_CD_ERROR" <<< "$OUT" \
   && check "basename invocation emits no cd error" 1 \
   || check "basename invocation emits no cd error" 0
 
@@ -406,7 +428,7 @@ check "a missing .tflint.hcl FAILS (never silently lints with default rules)" "$
 grep -q 'tflint is installed but' <<< "$OUT" \
   && check "the failure is attributed to the missing CONFIG, not to lint issues" 0 \
   || check "the failure is attributed to the missing CONFIG, not to lint issues" 1
-grep -qE 'issues in' <<< "$OUT" \
+grep -qE "$P_ISSUES_IN" <<< "$OUT" \
   && check "it does NOT report 'issues in <dir>' for a config problem" 1 \
   || check "it does NOT report 'issues in <dir>' for a config problem" 0
 grep -q '| tflint' "$WORK/calls.log" \

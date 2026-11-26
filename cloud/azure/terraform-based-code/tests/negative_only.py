@@ -21,15 +21,39 @@ it instead: for every grep in a tracked suite, resolve the pattern (through the
 file-scope bindings R-63 introduced) and record whether its found-branch PASSES
 or FAILS. A pattern whose every occurrence fails on found is negative-only.
 
-SCOPE IS DELIBERATELY SPLIT. `ENFORCED` is the set of suites this gate FAILS
-on; everything else is REPORTED and nothing more. The report is the honest
-part: the two enforced files are where R-64 closed the family, and a tree-wide
-enforcement would have meant either a silent allowlist of everything else or an
-item that never ends.
+SCOPE IS THE WHOLE TREE (R-65). Every tracked suite fails this gate. R-64
+shipped a two-tier scope and its own round 1 found what that shape costs -- a
+list of enforced filenames is a thing that can be quietly shortened, and
+shortening it turned the gate green with a planted instance still in the tree.
+
+THERE ARE EXACTLY FOUR WAYS OUT, AND EVERY ONE IS COUNTED IN THE BANNER.
+An earlier version of this docstring said the ALLOWLIST was the only one. It
+was not: the PATTERN WITNESS was already in use and nothing recorded it, which
+R-65's round 1 raised as a finding (F4) -- an exemption route nobody counts is
+indistinguishable from a fail-open, and the sentence claiming there was only
+one made the second harder to notice, not easier. They are, from strongest
+cover to weakest:
+
+  1. ALLOWLIST -- a (file, pattern) pair with a reason saying why no positive
+     is POSSIBLE. The reason is a claim, held to the standard of code (R-30).
+  2. The INTERPRETER/OS DIAGNOSTIC rule -- one reason, written once, applied by
+     rule. A pattern qualifies only if EVERY alternative is a diagnostic this
+     repo does not own; mixing one with a repo-owned string does not qualify.
+  3. The PATTERN WITNESS -- deliberately the weakest, and named so it cannot be
+     mistaken for a positive. Where nothing can make the tool emit a forbidden
+     string, the pattern is bound once and the SAME bound pattern is asserted
+     to still match a hand-written SAMPLE_ literal. It closes the typo route
+     and NOTHING ELSE. For an ALTERNATION it takes ONE SAMPLE PER BRANCH: a
+     single sample witnesses the branch it happens to match and leaves every
+     other free to rot, which is the F3 finding of the same review.
+  4. DEFERRED -- not an exemption at all but an admission: the instances are
+     real and a named backlog row owns them. Bounded and self-liquidating by
+     assertion; see the table.
 
 Usage:
-  python3 tests/negative_only.py [--verbose]   # gate: rc 1 if an enforced file
-                                               # has an unallowlisted instance
+  python3 tests/negative_only.py [--verbose]   # gate: rc 1 on any unallowlisted
+                                               # instance in any tracked suite
+  python3 tests/negative_only.py --list-scanned  # the suites in scope, one per line
   python3 tests/negative_only.py --selftest    # prove THIS tool reacts
 """
 import re
@@ -37,12 +61,16 @@ import subprocess
 import sys
 from pathlib import Path
 
-# The suites whose negative-only patterns FAIL this gate. R-64 closed the
-# family in these two; the rest of the tree is reported, not enforced.
-ENFORCED = (
-    "tests/test_r45_shell_surface.sh",
-    "tests/test_r57_python_surface.sh",
-)
+# THERE IS NO `ENFORCED` LIST ANY MORE (R-65, operator decision 2026-11-24).
+# EVERY tracked suite fails this gate; the ALLOWLIST below is the only way out.
+#
+# R-64 shipped a two-tier scope -- two enforced suites, the rest reported --
+# and its OWN round 1 found the fail-open that shape creates: emptying the list
+# turned the gate green while a planted instance was demoted to a REPORTED
+# line, with the gate still exiting 0. A list of filenames is a thing that can
+# be quietly shortened. This has none, so there is nothing left to shorten, and
+# a suite added tomorrow is in scope the day it is written rather than silently
+# exempt until somebody remembers to add it.
 
 # (file, resolved pattern) -> why it is allowed to have no positive.
 # An entry here is a CLAIM, held to the same standard as code (R-30): it must
@@ -58,13 +86,282 @@ ALLOWLIST = {
         "Same reason as the shell copy's: python owns this spelling.",
 }
 
-_GREP = re.compile(r"\bgrep\b([^|;&]*)")
+# file -> the backlog row that OWNS its instances. NOT AN ALLOWLIST ENTRY, and
+# the difference is the whole reason this is a separate table with a separate
+# counter and a separate line in the banner. An ALLOWLIST entry claims no
+# positive is POSSIBLE. A DEFERRED entry claims nothing of the kind -- it says
+# the instances are real, unclosed, and owned by a named row.
+#
+# THIS IS A SECOND TIER, AND A SECOND TIER IS WHAT R-64 SHIPPED AND R-65 EXISTS
+# TO DELETE. It is tolerable here only because it is BOUNDED AND
+# SELF-LIQUIDATING, which R-64's was not: `tests/test_r64_negative_only.sh`
+# asserts this table's membership is EXACTLY these keys and that each names a
+# live row, so adding a second file reddens the gate immediately, and closing
+# R-66 without deleting the entry reddens it too. An unbounded version of this
+# dict would be R-64's fail-open with a new name, and no comment would make
+# that false.
+#
+# Operator decision, 2026-11-24: R-65 closes the scanner and the rest of the
+# tree; R-66 takes this suite, which carries 25 of the 30 instances the
+# repaired scanner first reported.
+# PINNED ON BOTH AXES. The first version pinned only MEMBERSHIP, which round 2
+# showed was half a guard: appending a brand-new negative-only assertion to the
+# deferred suite left the sweep at rc 0 and the gate at 16 passed, 0 failed.
+# A file that can absorb unlimited new instances is an amnesty zone, which is
+# R-64's two-tier fail-open narrowed to one file rather than abolished. So the
+# entry carries a CEILING: growth reddens, shrinkage is free, and the ceiling
+# is the count measured when the deferral was agreed.
+DEFERRED = {
+    "tests/test_o07_retained.sh": {
+        "row": "R-66",
+        "max": 25,
+        "why": "25 instances, at least three distinct causes (mixed "
+               "interpreter/repo-owned alternations, repo-owned strings with "
+               "no emitter, and patterns whose positive may sit in an idiom "
+               "polarity() still cannot read). Triage before fixing: R-65's "
+               "own first list of 8 was what a scanner blind to a third of "
+               "the tree could see.",
+    },
+}
+
+# Diagnostics whose SPELLING IS OWNED BY THE INTERPRETER OR THE OS, not by this
+# repo. R-64 allowlisted `Traceback` with exactly this reason -- requiring the
+# tool to EMIT one would mean shipping a mutant whose only purpose is to crash,
+# which proves nothing about the tool and whose wording this repo cannot change
+# anyway. R-65 found twenty-odd more of the same shape once the scanner could
+# read `tests/test_o07_retained.sh`, so the reason is written ONCE here and
+# applied by rule, with every exemption counted and printed.
+#
+# A pattern is exempt only if EVERY alternative is one of these: a pattern that
+# mixes a crash marker with a repo-owned string still needs cover for the
+# repo-owned half.
+CRASH_MARKERS = (
+    r"Traceback",
+    r"command not found",
+    r"unbound variable",
+    r"line \[0-9\]\+:",
+    r"No such file( or directory)?",
+    r"No such device",
+    r"Permission denied",
+    r"jq: error",
+    r"is a directory",
+    r"warning: command substitution",
+    r"ignored null byte",
+    r"stdin is closed",
+)
+_CRASH_RE = re.compile(r"^(?:%s)$" % "|".join(f"(?:{c})" for c in CRASH_MARKERS),
+                       re.IGNORECASE)
+
+
+def is_crash_marker(pat):
+    """True when every alternative of `pat` is an interpreter/OS diagnostic."""
+    parts = [a.strip() for a in re.split(r"(?<!\\)\|", pat) if a.strip()]
+    return bool(parts) and all(_CRASH_RE.match(a) for a in parts)
+
+
+# Suites whose ASSERTION IDIOM this scanner cannot classify at all. Listing one
+# here is a claim held to the same standard as code: it must say what the idiom
+# is, because the alternative -- silence -- is a suite that reads "enforced"
+# while nothing in it can ever be read.
+#
+# THIS TABLE WAS EMPTY AND THE GATE COULD NOT FILL IT (round-2 review, finding
+# 1). The blind test was `if found and classified == 0`, and the `found and`
+# conjunct meant a suite with NO VISIBLE GREPS never reached it at all. Round
+# 2's own SKIP rules -- the capture rule, the diagnostic-argument rule, the
+# command-position rule -- are what emptied these suites of visible greps, so
+# three of the four suites this item set out to un-blind left the BLIND list by
+# becoming INVISIBLE rather than by becoming readable. The claim that all four
+# were "taught, not exempted" was false for three of them.
+#
+# PROVEN, not argued. Planting `has "$OUT" "NEVER_EMITTED" && check "..." 1 ||
+# check "..." 0` in `tests/test_m12_lint_policy.sh`, and the `case ... in
+# *PAT*)` equivalent in `tests/test_o03_retain.sh`, left the sweep at rc 0 and
+# `tests/test_r64_negative_only.sh` at 16 passed, 0 failed. Two vacuous
+# assertions, both invisible, in suites the banner called enforced.
+#
+# So the conjunct is gone and every suite below is NAMED. The entries are an
+# admission of a LIMIT, not an exemption earned: this tool reads grep-shaped
+# assertions, and these suites asserted another way.
+UNREADABLE_IDIOM = {
+    "tests/test_m05_tasks.sh":
+        "Asserts with `[[ $x == *\"PAT\"* ]]` and `case ... in *PAT*)`, not with "
+        "grep. A substring match in a bracket test is the same vacuity family "
+        "-- an absence branch nothing requires the tool to satisfy -- but it is "
+        "a different LANGUAGE, and reading it is a scanner, not a patch.",
+    "tests/test_m06_plan.sh":
+        "Same idiom as tests/test_m05_tasks.sh: bracket substring tests.",
+    "tests/test_m08_output.sh":
+        "Same idiom as tests/test_m05_tasks.sh: bracket substring tests.",
+    "tests/test_m09_tasks.sh":
+        "Contains NO grep assertion at all. Its only occurrence of the word was "
+        "a binary name in a `for b in ... grep ...` shim list, which this tool "
+        "read as a call until the command-position rule was added.",
+    "tests/test_m12_lint_policy.sh":
+        "Routes every assertion through `has()`/`file_has()`, both of which are "
+        "`[[ $1 == *\"$2\"* ]]`. Its three real greps build FIXTURES (`grep -v "
+        "PAT file > tmp`) and assert nothing. Measured: 173 has/file_has "
+        "assertions this tool cannot see.",
+    "tests/test_o03_retain.sh":
+        "Asserts with `case \"$(...)\" in *PAT*) bad ...;; *) ok ...;; esac`. Its "
+        "only greps sit inside failure MESSAGES. Measured: 19 case-idiom "
+        "assertions this tool cannot see.",
+    "tests/test_report.sh":
+        "Carries no grep assertion the scanner can resolve.",
+}
+
+_GREP_WORD = re.compile(r"\bgrep\b")
+
+# The words that may legally precede a COMMAND. Anything else means the `grep`
+# is a bare word, not a call.
+_CMD_KEYWORDS = {"if", "then", "else", "elif", "while", "until", "do", "!",
+                 "time", "xargs", "exec", "command", "sudo", "-exec", "eval"}
+
+
+def _is_command_position(line, start):
+    """Is the `grep` at column `start` actually being INVOKED?
+
+    MEASURED DEFECT (R-65 round 2): `\bgrep\b` matched the WORD, so
+
+        for b in rm jq yq cat bash head sed grep sleep; do
+
+    -- a list of binaries a suite shims out -- read as a grep call with the
+    arguments ` sleep`. That single phantom was the ONLY `grep` in
+    `tests/test_m09_tasks.sh` and one of four in
+    `tests/test_m12_lint_policy.sh`, so both suites were reported as READ BUT
+    NOT UNDERSTOOD on the strength of a word in a `for` list. A scanner that
+    invents a call is worse than one that misses a real one: the first teaches
+    the reader to dismiss the report, which is the one failure an enumerator
+    cannot survive.
+
+    A command may open the line, or follow a separator (`|` `;` `&` `(` `{`
+    backtick), or follow one of the keywords above. A preceding bare WORD means
+    this is a list element, an argument, or prose.
+    """
+    before = line[:start].rstrip()
+    if not before:
+        return True
+    if before[-1] in "|;&({`":
+        return True
+    # Walk the preceding words RIGHT TO LEFT, stepping over options. Measured:
+    # `| xargs -0 grep -inH '...'` in tests/test_o07_retained.sh:1401 is a real
+    # call, and taking only the LAST word found `-0` and rejected it. `-exec`
+    # is itself a keyword, so it matches before the option skip can swallow it.
+    for word in reversed(before.split()):
+        if word in _CMD_KEYWORDS:
+            return True
+        if word.startswith("-"):
+            continue
+        return False
+    return False
+
+
+def _grep_calls(line):
+    """-> [(column, argument-string)] for each `grep` on the line.
+
+    THE ARGUMENTS END AT AN UNQUOTED `|`, `;` OR `&`, NOT AT THE FIRST ONE.
+    This was `re.compile(r"\\bgrep\\b([^|;&]*)")`, which truncates at any pipe
+    -- including one INSIDE the pattern. MEASURED at R-65:
+    `grep -qE 'Not a directory\u007ccannot resolve the project directory'` resolved to
+    the pattern `'Not`, an unterminated fragment that matches nothing anybody
+    wrote, and two suites were reported for it. A sweep that reports a string
+    its subject never contained teaches the reader to dismiss the report, which
+    is the one failure an enumerator cannot survive.
+    """
+    out = []
+    for m in _GREP_WORD.finditer(line):
+        if not _is_command_position(line, m.start()):
+            continue
+        i = m.end()
+        start = i
+        quote = None
+        esc = False
+        depth = 0            # `$( ... )` nesting, so its `)` does not read as text
+        while i < len(line):
+            ch = line[i]
+            if esc:
+                esc = False
+            elif quote == '"' and ch == "\\":
+                esc = True          # `\"` inside a double-quoted pattern
+            elif quote:
+                if ch == quote:
+                    quote = None
+            elif ch in "'\"":
+                quote = ch
+            elif ch == "(" and i and line[i - 1] == "$":
+                depth += 1
+            elif ch == ")":
+                if depth:
+                    depth -= 1
+                else:
+                    break           # this `)` closes an enclosing `$( grep ... )`
+            elif ch in "|;&":
+                break
+            i += 1
+        out.append((m.start(), line[start:i]))
+    return out
 # -q -qE -c -E -m1 -A2 -- and so on; the pattern is the first non-option word.
 _OPT = re.compile(r"^-")
-_CHECK = re.compile(r'\bcheck\s+(?:"[^"]*"|\'[^\']*\')\s+([01])\b')
+_DESC = r'(?:"[^"]*"|\'[^\']*\')'
+# `check "desc" 0|1` is ONE idiom of several, and reading only that one made the
+# tool blind to twelve suites (R-65 round 1). MEASURED over the tracked tree
+# BEFORE this was widened: 479 of 725 grep occurrences classified UNCLASSIFIED,
+# and 12 suites with greps had ZERO classified -- `tests/test_o07_retained.sh`
+# (201 occurrences) and `tests/test_n09_guide.sh` (88) among them. Those suites
+# were nominally "enforced" while nothing in them could ever be read, which is
+# worse than R-64's visible unenforced tier.
+_CHECK = re.compile(r'\bcheck\s+' + _DESC + r'\s+([01])\b')
+# `grep ...; check "desc" $?` -- the rc is the grep's, so the check PASSES on
+# found unless an absence test intervenes.
+_CHECK_RC = re.compile(r'\bcheck\s+' + _DESC + r'\s+"?\$\?"?')
+# `&& ok "desc"` / `|| bad "desc"` -- tests/test_n09_guide.sh's whole idiom.
+_OK = re.compile(r'\bok\s+' + _DESC)
+_BAD = re.compile(r'\bbad\s+' + _DESC)
 _BIND = re.compile(r"""^([A-Z_][A-Z0-9_]*)=(['"])(.*)\2\s*$""")
+_ECHO_PASS = re.compile(r'\becho\s+"PASS\b')
+_ECHO_FAIL = re.compile(r'\becho\s+"FAIL\b')
+# `grep ... > file` / `>> file`: the stdout is being CAPTURED, so this builds a
+# fixture and asserts nothing. Measured at R-65 round 2: all three greps in
+# `tests/test_m12_lint_policy.sh` are `grep -v PATTERN file > tmp && mv tmp
+# file`, stripping a declaration so a later run can prove lint catches its
+# absence. Calling those unreadable assertions reported that suite as READ BUT
+# NOT UNDERSTOOD on the strength of three lines that assert nothing at all.
+_REDIRECT = re.compile(r"""(?<![0-9<>])>>?\s*("[^"]*"|'[^']*'|\S+)""")
+
+
+def _is_capture(argstr):
+    """Does THIS grep's own argument list redirect stdout into a file?
+
+    Searching the rest of the LINE instead was wrong in both directions and the
+    selftest caught it: in `grep -E 'OUTER' f | grep 'FRAG' >/dev/null` the
+    redirect belongs to the second grep, and suppressing the first one lost a
+    real assertion. The argument string already ends at the unquoted separator,
+    so a redirect inside it is this grep's own.
+
+    Discarding output is NOT capturing it -- `>/dev/null` throws the text away
+    and leaves the exit status, which is exactly what an assertion reads."""
+    m = _REDIRECT.search(argstr)
+    if not m:
+        return False
+    return m.group(1).strip("\"'") not in ("/dev/null", "/dev/stderr", "/dev/stdout", "&2", "&1")
+# A failure MESSAGE that re-greps the subject to show the offending line. Same
+# family as the `&& { ... }` diagnostic block: it is printed BECAUSE the
+# assertion already failed, so it asserts nothing of its own.
+_DIAG_ARG = re.compile(r'\b(?:bad|die|fail|warn)\s+"')
 
 POSITIVE, NEGATIVE, UNCLASSIFIED = "POSITIVE", "NEGATIVE", "UNCLASSIFIED"
+# A POSITIVE whose subject is a hand-written `SAMPLE_*` literal rather than a
+# real artefact. It is COVER, but it is WEAKER cover and it is counted
+# separately, because an exemption nobody counts is an exemption nobody
+# reviews -- which is how R-64's enforced list came to be two files.
+WITNESS = "WITNESS"
+# A SELFTEST EXPECTATION, not a polarity: "this pattern must not be seen at
+# all". Three of the rules R-65 round 2 added -- the capture, the diagnostic
+# message and the unresolved wrapper variable -- are rules about what is NOT an
+# assertion, and until this existed the only expressible expectations were
+# about patterns the scanner DID find. A rule that removes something needs a
+# case that fails when the removal stops happening, or it is the tool's own
+# vacuity family: an assertion nothing can redden.
+ABSENT = "ABSENT"
 
 
 def bindings(text):
@@ -82,7 +379,7 @@ def bindings(text):
 
 def _tokens(argstr):
     """Split a grep argument string into words, keeping quoted runs whole."""
-    return re.findall(r"""'[^']*'|"[^"]*"|\S+""", argstr)
+    return re.findall(r"""'[^']*'|"(?:\\.|[^"\\])*"|\S+""", argstr)
 
 
 def pattern_of(argstr, binds):
@@ -95,10 +392,61 @@ def pattern_of(argstr, binds):
         raw = tok
         if raw[:1] in "'\"" and raw[-1:] == raw[:1]:
             raw = raw[1:-1]
-        m = re.fullmatch(r"\$\{?([A-Z_][A-Z0-9_]*)\}?", raw)
+        m = re.fullmatch(r"\$\{?([A-Za-z_][A-Za-z0-9_]*|[0-9]+)\}?", raw)
         if m:
-            return binds.get(m.group(1), raw)
+            # An unresolved WHOLE-variable pattern names no string, so it is
+            # not a subject. `"$pattern"` inside an assertion wrapper is the
+            # measured case: reading it as the literal pattern `$pattern`
+            # invented a subject no suite ever greps for. The wrapper's real
+            # subjects come from its CALL SITES -- see wrappers().
+            #
+            # POSITIONALS TOO (`"$5"`). `tests/test_o08_golden.sh`'s CASE 19
+            # helper takes a mutation-site anchor as its fifth argument, and
+            # this sweep reported the literal string `$5` as a negative-only
+            # assertion in three places -- a pattern no suite ever greps for,
+            # which is the report-you-learn-to-dismiss failure. Its real
+            # anchors need no cover from here: line 3326 of that suite already
+            # refuses any anchor that `matches nothing in approve.sh`, which is
+            # a stronger positive than anything this tool could ask for.
+            return binds.get(m.group(1))
         return raw
+    return None
+
+
+def subject_of(argstr):
+    """The SECOND non-option token: what the grep reads. `$SAMPLE_X` there
+    means the assertion is a pattern witness, not a reading of a real run.
+
+    A REDIRECTION OPERATOR IS NOT THE SUBJECT, and skipping it is not cosmetic.
+    `grep -qE "$P" <<< "$SAMPLE_X"` resolved to the literal `<<<`, which does
+    not match the SAMPLE_ prefix test, so a HERE-STRING witness was scored a full
+    POSITIVE and escaped the WITNESS tier entirely. Measured at round 2: four
+    patterns, THREE OF THEM CLOSED BY THIS VERY ITEM -- the banner said 17
+    witnesses where the derived figure was 21. That is F4's defect, an
+    exemption route nobody counts, recurring inside the fix for F3.
+    """
+    seen = 0
+    for tok in _tokens(argstr):
+        if tok == "--" or _OPT.match(tok):
+            continue
+        # ...and STRIP a leading redirection operator rather than matching the
+        # whole token. `<<<"$SAMPLE_X"` carries no space, so `_tokens` returns
+        # it as ONE word and an operator-equality test misses it -- which left
+        # the fourth of the four measured here-string witnesses still scored a
+        # full POSITIVE after the first attempt at this fix. Measured, not
+        # assumed: the witness count went 17 -> 20 -> 21.
+        for _op in ("<<<", "<<", "<"):
+            if tok.startswith(_op):
+                tok = tok[len(_op):]
+                break
+        if not tok:
+            continue
+        seen += 1
+        if seen == 2:
+            raw = tok
+            if raw[:1] in "'\"" and raw[-1:] == raw[:1]:
+                raw = raw[1:-1]
+            return raw
     return None
 
 
@@ -107,7 +455,79 @@ def pattern_of(argstr, binds):
 # so reading the check alone calls it a positive and, worse, masks a genuine
 # negative for the same string. Review measured exactly that. The condition is
 # what says which it is.
-_ABSENCE_TEST = re.compile(r"-eq\s+0\b|-lt\s+1\b|^\s*!\s*grep\b|\|\|\s*return\b")
+_ABSENCE_TEST = re.compile(r"-eq\s+0\b|-lt\s+1\b|^\s*!\s*grep\b"
+                           r"|\$\?\s+-ne\s+0\b")
+# THE PREDICATE-HELPER IDIOM: `grep PATTERN "$1" || return 1`. The string must
+# be PRESENT or the helper fails its caller, so this is a positive -- and a
+# strong one, since the caller treats a 1 as "this mutant was not built".
+#
+# `|| return` used to sit in _ABSENCE_TEST above, which read it as the exact
+# OPPOSITE. It was never reached there, because the construct carries no
+# `check`/`ok`/`bad` token for _branch_verdict to find, so the whole
+# construct classified UNCLASSIFIED and the misreading stayed invisible.
+# MEASURED at R-65 round 2: that left all 20 grep patterns in
+# `tests/test_o08_golden.sh` unclassified, a blindness that was itself hidden
+# because the one pattern the tool DID classify there was `$5` -- a positional
+# parameter it had mistaken for a string. Two defects, each concealing the
+# other, in the suite with the second-most greps in the tree.
+#
+# WHAT THIS RULE DID NOT DO, since the paragraph above reads as if it did: it
+# did not make that suite READABLE. Re-measured after the fix, 20 of its 23
+# grep occurrences are still UNCLASSIFIED; the suite clears the blind gate on
+# the strength of 3 classified greps. Clearing a gate is not the same as being
+# understood, and the difference is exactly what round 2 was convened to find.
+_PRED_REQUIRE = re.compile(r"\|\|\s*return\b")
+_PRED_REFUSE = re.compile(r"&&\s*return\b")
+
+
+def _branch_verdict(text):
+    """-> POSITIVE / NEGATIVE / None, from whichever pass-or-fail token the
+    branch carries. One place, so a new idiom is taught once."""
+    m = _CHECK.search(text)
+    if m:
+        return NEGATIVE if m.group(1) == "1" else POSITIVE
+    if _OK.search(text):
+        return POSITIVE
+    if _BAD.search(text):
+        return NEGATIVE
+    # `echo "PASS: $desc"` / `echo "FAIL: ..."` -- the idiom INSIDE an
+    # assertion wrapper, where the pass/fail token is printed rather than
+    # delegated to `check`. tests/test_backend.sh's `grep_check` is written
+    # this way, and reading it is what makes that suite classifiable at all.
+    if _ECHO_PASS.search(text):
+        return POSITIVE
+    if _ECHO_FAIL.search(text):
+        return NEGATIVE
+    return None
+
+
+def _predicate(lines, i):
+    """`grep PATTERN "$1" || return 1` -> (POSITIVE, last line), or None.
+
+    READ ON THE GREP'S OWN LOGICAL LINE ONLY. A `return` three lines down
+    belongs to a later test, and crediting it would be cover invented out of
+    proximity -- which is the same mistake as reading a `check`'s description
+    as its expected value.
+
+    THE ASSUMPTION, STATED BECAUSE IT IS NOT CHECKED (round-2 review, finding
+    5): crediting this as a POSITIVE assumes the CALLER requires the helper to
+    succeed. Nothing here verifies that. If a helper's non-zero return were
+    ignored, the string would not actually be required and this would be cover
+    that is not there. Measured at round 2: the rule fires 3 times, all in
+    tests/test_o08_golden.sh, all sound on inspection, and it is the sole
+    positive cover for NO pattern that also carries a NEGATIVE -- so nothing
+    is currently hidden by it. That is a measurement, not a guarantee, and it
+    is written down rather than assumed because the next helper may differ."""
+    own = lines[i]
+    j = i
+    while j + 1 < len(lines) and lines[j].rstrip().endswith("\\"):
+        j += 1
+        own += " " + lines[j].strip()
+    if _PRED_REQUIRE.search(own):
+        return (NEGATIVE if _ABSENCE_TEST.search(own.split("||")[0]) else POSITIVE), j
+    if _PRED_REFUSE.search(own):
+        return (POSITIVE if _ABSENCE_TEST.search(own.split("&&")[0]) else NEGATIVE), j
+    return None
 
 
 def polarity(lines, i):
@@ -144,9 +564,16 @@ def polarity(lines, i):
         after = text[m_and.end():]
         m_or = re.search(r"\|\|", after)
         branch = after[:m_or.start()] if m_or else after
-        m = _CHECK.search(branch)
-        if m:
-            verdict = NEGATIVE if m.group(1) == "1" else POSITIVE
+        verdict = _branch_verdict(branch)
+        if not verdict:
+            # `grep X f && return 1` has no check/ok/bad token, so the chain
+            # reader finds nothing and used to give up here -- which is how the
+            # `&&` half of the predicate idiom stayed invisible while the `||`
+            # half worked.
+            pred = _predicate(lines, i)
+            if pred:
+                return pred
+        if verdict:
             # ...unless the CONDITION is itself an absence test, in which case a
             # passing check means the string was NOT there.
             if _ABSENCE_TEST.search(text[:m_and.start()]):
@@ -157,55 +584,273 @@ def polarity(lines, i):
     # `if grep -q X f; then check "..." N`
     if re.search(r"\bif\b", lines[i]):
         for n, line in enumerate(lines[i:i + 14]):
-            m = _CHECK.search(line)
-            if m:
-                return (NEGATIVE if m.group(1) == "1" else POSITIVE), i + n
+            v = _branch_verdict(line)
+            if v:
+                return v, i + n
             if re.match(r"\s*(fi|else)\b", line):
                 break
-    return UNCLASSIFIED, end
+
+    # `grep ...; [ $? -ne 0 ]; check "..." $?` -- a SEQUENCE, not a chain. The
+    # rc flows from the grep, so the check passes on FOUND unless an absence
+    # test sits between them.
+    for n, line in enumerate(lines[i:i + 3]):
+        if _CHECK_RC.search(line):
+            head = "\n".join(lines[i:i + n + 1])
+            head = head[:_CHECK_RC.search(head).start()] if _CHECK_RC.search(head) else head
+            return (NEGATIVE if _ABSENCE_TEST.search(head) else POSITIVE), i + n
+        if n and re.search(r"\bgrep\b", line):
+            break        # the next assertion has started
+
+    return _predicate(lines, i) or (UNCLASSIFIED, end)
 
 
-def _braces(line):
-    """Brace balance of one line, ignoring `${VAR}` expansions, which are not
-    blocks and would otherwise leave the count permanently open."""
-    bare = re.sub(r"\$\{[^}]*\}", "", line)
-    return bare.count("{") - bare.count("}")
+def _mask_expansions(line):
+    """`${VAR}` with its braces blanked, POSITIONS PRESERVED. A `${...}` is an
+    expansion, not a block, and counting it would leave the brace stack
+    permanently open; the blanking keeps every other offset where it was so a
+    grep's position can still be compared against a brace's."""
+    return re.sub(r"\$\{[^}]*\}", lambda m: " " * len(m.group(0)), line)
+
+
+_DIAG_OPEN = re.compile(r"(?:&&|\|\|)\s*$")
+
+
+def _brace_events(line):
+    """-> [(column, '{' or '}')] over the expansion-masked line, SKIPPING
+    braces inside quotes.
+
+    An awk or jq program is a quoted argument full of `{`. Counting those left
+    the stack globally unbalanced -- MEASURED at R-65 round 1: residual depth 17
+    in `tests/test_r41_split.sh`, 4 in `tests/test_o07_retained.sh`, underflows
+    in eight more. Harmless while every residual entry was a non-diagnostic
+    brace, but one in-string `{` after a `&& {` would have suppressed every
+    grep to the end of that file, silently."""
+    bare = _mask_expansions(line)
+    out = []
+    quote = None
+    esc = False
+    for i, ch in enumerate(bare):
+        if esc:
+            esc = False
+            continue
+        if quote == '"' and ch == "\\":
+            esc = True
+            continue
+        if quote:
+            if ch == quote:
+                quote = None
+        elif ch in "'\"":
+            quote = ch
+        elif ch in "{}":
+            out.append((i, ch))
+    return out
+
+
+_FUNC_OPEN = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(\)\s*\{")
+_LOCAL_POS = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)=\"\$([0-9]+)\"")
+
+
+def wrappers(text):
+    """-> {function name: (argument index, polarity)} for ASSERTION WRAPPERS.
+
+    THE IDIOM, and why reading it is worth the machinery. A suite may route
+    every one of its assertions through one helper:
+
+        grep_check() {
+          local desc="$1" pattern="$2" file="$3"
+          if grep -qi "$pattern" "$file"; then echo "PASS: $desc"; ...
+          else echo "FAIL: $desc ..."; ...
+        }
+        grep_check "init(local) rewrites the backend" 'backend "local" {}' backend.tf
+
+    Line-locally there is exactly ONE grep in the file and its pattern is
+    `$pattern`, which resolves to nothing. That is how `tests/test_backend.sh`
+    came to be reported as READ BUT NOT UNDERSTOOD while carrying eight real
+    assertions whose patterns nothing checked. Reporting it as unreadable is
+    honest; reading it is better.
+
+    THE RULE IS DELIBERATELY NARROW -- exactly one grep in the body, its
+    pattern a local bound straight from a positional, and a branch verdict the
+    ordinary rules can already read. Anything looser would mean guessing which
+    argument of an arbitrary helper is a pattern, and a scanner that invents a
+    subject is worse than one that admits it cannot see.
+    """
+    out = {}
+    lines = text.split("\n")
+    i = 0
+    while i < len(lines):
+        m = _FUNC_OPEN.match(lines[i])
+        if not m:
+            i += 1
+            continue
+        depth, body, j = 0, [], i
+        while j < len(lines):
+            for _col, ch in _brace_events(lines[j]):
+                depth += 1 if ch == "{" else -1
+            body.append(lines[j])
+            if depth <= 0 and j > i:
+                break
+            j += 1
+        pos = {}
+        for line in body:
+            for name, idx in _LOCAL_POS.findall(line):
+                pos[name] = int(idx)
+        calls = [(n, args) for n, line in enumerate(body)
+                 for _c, args in _grep_calls(line)]
+        if len(calls) == 1:
+            n, args = calls[0]
+            toks = [t for t in _tokens(args) if not _OPT.match(t)]
+            if toks:
+                raw = toks[0].strip("\"'")
+                var = raw[1:].strip("{}") if raw.startswith("$") else None
+                if var in pos:
+                    verdict, _end = polarity(body, n)
+                    if verdict in (POSITIVE, NEGATIVE):
+                        out[m.group(1)] = (pos[var], verdict)
+        i = j + 1
+    return out
+
+
+def wrapper_calls(line, wraps):
+    """-> [(pattern, polarity)] for each call to a known assertion wrapper."""
+    out = []
+    for name, (idx, verdict) in wraps.items():
+        for m in re.finditer(r"(?<![A-Za-z0-9_])" + re.escape(name) + r"\s", line):
+            if not _is_command_position(line, m.start()):
+                continue
+            toks = _tokens(line[m.end():])
+            if len(toks) >= idx:
+                tok = toks[idx - 1]
+                if tok[:1] in "'\"" and tok[-1:] == tok[:1]:
+                    tok = tok[1:-1]
+                if tok and "$" not in tok:
+                    out.append((tok, verdict))
+    return out
+
+
+_CHECK_EQ = re.compile(
+    r"\bcheck\s+(?:\"[^\"]*\"|'[^']*')\s+(.+?)\s+(\"[^\"]*\"|'[^']*')\s*$")
+
+
+def _compared_to_literal(lines, i, pat):
+    """Is this grep's output COMPARED AGAINST A LITERAL that contains `pat`?
+
+        check "CASE 12c: in that order -- plan BEFORE up" \
+          "$(grep -n 'DELEGATED' "$CALL_LOG" | sed -n '1p' | cut -d: -f2-)" \
+          "DELEGATED plan.sh"
+
+    That is a POSITIVE and a strong one: if `DELEGATED` is never emitted the
+    substitution is empty, the comparison fails, and the case reddens. Nothing
+    here is optional, which is the whole definition of cover.
+
+    THE THIRD ARGUMENT IS THE ONLY ONE READ, and that restriction is the point.
+    A `check`'s FIRST argument is its description, and descriptions routinely
+    quote the very string under test -- treating one as the expected value
+    would manufacture cover out of prose, which is the family this tool exists
+    to find, committed by the tool itself.
+    """
+    # THE LOGICAL LINE ONLY. Joining a fixed window instead ran past the
+    # construct's end and anchored `$` on the NEXT assertion's description --
+    # cover manufactured from an unrelated line, three lines away.
+    start = i
+    while start > 0 and lines[start - 1].rstrip().endswith("\\"):
+        start -= 1
+    end = i
+    while end + 1 < len(lines) and lines[end].rstrip().endswith("\\"):
+        end += 1
+    blob = " ".join(l.rstrip().rstrip("\\").strip() for l in lines[start:end + 1])
+    m = _CHECK_EQ.search(blob)
+    if not m or "grep" not in m.group(1):
+        return False
+    return pat in m.group(2).strip("\"'")
 
 
 def scan(text):
     """-> {pattern: {polarity: [line numbers]}}. Pure, so --selftest needs no
-    real files."""
+    real files.
+
+    A grep inside a `&& { ... }` block is the construct's FAILURE DIAGNOSTIC,
+    not an assertion of its own: the braced form prints the offending lines by
+    grepping for the same string again. Counting those as occurrences made
+    every braced negative look covered.
+
+    **ONLY THAT BLOCK IS SKIPPED, and the distinction cost this tool a third of
+    the tree.** The first version skipped every grep at brace depth greater
+    than zero, which also hid every grep inside a shell FUNCTION BODY --
+    MEASURED 2026-11-24 over the tracked suites: 230 of 699 non-comment grep
+    lines were invisible, `tests/test_n04_ordering.sh` contributing all 16 of
+    its own. That is worse than a miss in both directions at once: a suite can
+    read CLEAN because nothing in it was ever read, and a pattern can be
+    REPORTED as negative-only while the occurrence that covers it sits in a
+    helper. MEASURED, because the first version of this sentence asserted the
+    cover was a POSITIVE and it is not: `'^-target='` in
+    `tests/test_m07_up.sh` resolves to {UNCLASSIFIED: [1561], NEGATIVE: [1654,
+    1698]} -- line 1561 is a grep in a pipeline feeding a variable that an
+    `if` later compares, which this scanner cannot read either way, so the
+    pattern is covered by the UNCLASSIFIED rule rather than by anything that
+    requires the string to be emitted. Both halves of that distinction matter:
+    the brace fix is what makes 1561 VISIBLE, and visibility alone is not
+    cover. So the stack records WHY each brace opened, and only a diagnostic
+    one suppresses.
+    """
     binds = bindings(text)
+    wraps = wrappers(text)
     lines = text.split("\n")
     found = {}
-    # A grep inside a `&& { ... }` block is the construct's FAILURE DIAGNOSTIC,
-    # not an assertion of its own: the braced form prints the offending lines by
-    # grepping for the same string again. Counting those as occurrences made
-    # every braced negative look covered.
-    #
-    # Brace DEPTH, not a line span. A span skipped too much: CASE 3 of the shell
-    # suite runs two `_x=$(grep -c ...)` assignments feeding ONE combined test,
-    # and the second sat inside the first's span, so a real negative-only
-    # fragment was hidden -- by this tool, in the file it had just swept. Depth
-    # answers the question actually being asked, which is whether this grep is
-    # inside a diagnostic block.
-    depth = 0
+    stack = []          # one bool per open brace: True if it opened a diagnostic
     for i, line in enumerate(lines):
-        stripped = line.strip()
-        if stripped.startswith("#"):
+        if line.strip().startswith("#"):
             continue
-        for m in _GREP.finditer(line):
-            pat = pattern_of(m.group(1), binds)
-            if not pat:
-                continue
-            if depth > 0:
-                continue      # inside a `&& { ... }` diagnostic, not an assertion
-            verdict, _end = polarity(lines, i)
+        for pat, verdict in wrapper_calls(line, wraps):
             found.setdefault(pat, {}).setdefault(verdict, []).append(i + 1)
-        depth += _braces(line)
-        if depth < 0:
-            depth = 0
+        bare = _mask_expansions(line)
+        events = [(col, ch, None) for col, ch in _brace_events(line)]
+        events += [(col, "grep", args) for col, args in _grep_calls(line)]
+        events.sort(key=lambda e: e[0])
+        for col, kind, payload in events:
+            if kind == "{":
+                stack.append(bool(_DIAG_OPEN.search(bare[:col].rstrip() + "")))
+            elif kind == "}":
+                if stack:
+                    stack.pop()
+            else:
+                if any(stack):
+                    continue    # inside a `&& { ... }` diagnostic, not an assertion
+                if _DIAG_ARG.search(bare[:col]):
+                    continue    # inside a failure MESSAGE, printed after the fact
+                if _is_capture(payload):
+                    continue    # output captured to a file: a fixture, not an assertion
+                pat = pattern_of(payload, binds)
+                if not pat:
+                    continue
+                verdict, _end = polarity(lines, i)
+                if verdict == UNCLASSIFIED and _compared_to_literal(lines, i, pat):
+                    verdict = POSITIVE
+                subj = subject_of(payload) or ""
+                if verdict == POSITIVE and re.match(r"^\$\{?SAMPLE_", subj):
+                    verdict = WITNESS
+                found.setdefault(pat, {}).setdefault(verdict, []).append(i + 1)
     return found
+
+
+def uncovered_by_unclassified(found):
+    """Patterns kept off the hit list ONLY by a line the tool could not read.
+
+    THE FIFTH EXEMPTION ROUTE, and it was uncounted until round 2 found it.
+    `negative_only()` treats an UNCLASSIFIED occurrence as cover, deliberately
+    and conservatively -- it refuses to call something a defect on the strength
+    of a line it could not read. But that is still an exemption, and the
+    Acceptance says every exemption is counted and printed. A route nobody
+    counts is indistinguishable from a fail-open: that is exactly finding F4,
+    and this is the same defect one table further down.
+
+    Measured at round 2: 2 patterns. Among them `'^-target='` in
+    tests/test_m07_up.sh, whose "positive at line 1561" this item had already
+    had to correct once (F5) -- 1561 is UNCLASSIFIED, so the pattern sits here
+    and not under any positive.
+    """
+    return sorted(p for p, pol in found.items()
+                  if set(pol) == {NEGATIVE, UNCLASSIFIED})
 
 
 def negative_only(found):
@@ -217,15 +862,42 @@ def negative_only(found):
     return sorted(p for p, pol in found.items() if set(pol) == {NEGATIVE})
 
 
-def verdict(enforced_hits, reported_hits, unreadable):
+def witnessed(found):
+    """Patterns whose ONLY cover is a pattern witness -- real, but weaker, and
+    therefore counted and printed rather than left to be discovered."""
+    return sorted(p for p, pol in found.items()
+                  if WITNESS in pol and POSITIVE not in pol)
+
+
+def verdict(hits, unreadable, blind=(), over=()):
     """-> exit status. Pure, so --selftest can drive it.
 
     Factored out because `main()` had NO standing coverage: `--selftest` drove
     the scanner and nothing else, so review flipped this `1` to a `0` and the
     tool printed its whole failure report and exited CLEAN, through the suite
     and the pre-commit hook alike, both of which read only the status.
+
+    `blind` is round 1's finding: a suite the scanner READ but could not
+    CLASSIFY is not a clean suite, it is an unanswered question, and
+    CLAUDE.md's rule for a log with no success marker applies -- "I cannot
+    tell", never "it succeeded". Twelve suites were in that state while the
+    banner said every suite was enforced.
+
+    It took TWO arguments as of R-65, not three. The dropped one was
+    `reported_hits`, the tier that did not count -- and dropping it from the
+    signature is deliberate: a tier that cannot fail cannot be passed by
+    accident either.
     """
-    return 1 if (enforced_hits or unreadable) else 0
+    return 1 if (hits or unreadable or blind or over) else 0
+
+
+def _runner_suites():
+    """What `scripts/test.sh` actually runs: `tests/test_*.sh`, tracked or not.
+    Scope is `git ls-files tests/*.sh`, so an UNTRACKED suite would be run by
+    the pipeline and never read by this gate while the banner claimed
+    otherwise. Measured at R-65: the two sets are equal today, 34 and 34 --
+    which is exactly why the difference has to be checked rather than assumed."""
+    return sorted(str(q) for q in Path("tests").glob("test_*.sh"))
 
 
 def tracked_suites():
@@ -236,8 +908,17 @@ def tracked_suites():
 
 def main():
     verbose = "--verbose" in sys.argv
-    enforced_hits, reported_hits, unreadable = [], [], []
+    hits, unreadable, allowed, crashes, weak = [], [], [], [], []
+    deferred, unread, uncover = [], [], []
+    enforced = []
+    blind = []
     scanned = tracked_suites()
+
+    if "--list-scanned" in sys.argv:
+        for path in scanned:
+            print(path)
+        return 0
+
     for path in scanned:
         try:
             text = Path(path).read_text()
@@ -246,47 +927,130 @@ def main():
             unreadable.append(path)
             continue
         found = scan(text)
+
+        classified = sum(len(v) for pol in found.values()
+                         for k, v in pol.items() if k != UNCLASSIFIED)
+        # NO `found and` CONJUNCT. A suite with zero VISIBLE greps is the
+        # worst case of this defect, not the exempt one: it is a file whose
+        # every assertion is written in an idiom this tool cannot read, and
+        # the old condition let exactly those through silently.
+        if classified == 0:
+            if path in UNREADABLE_IDIOM:
+                unread.append(path)
+            else:
+                blind.append(path)
+        else:
+            # ENFORCED MEANS READ. A suite whose every assertion is invisible
+            # to this tool is not enforced by it, and counting it as enforced
+            # is the precise overstatement round 2 found: the banner said
+            # "34 of 34" while two planted vacuous assertions sat in suites it
+            # had never been able to read.
+            enforced.append(path)
+
+        for pat in witnessed(found):
+            weak.append(f"{path}: {pat!r}")
+        for pat in uncovered_by_unclassified(found):
+            uncover.append(f"{path}: {pat!r}")
         for pat in negative_only(found):
             if (path, pat) in ALLOWLIST:
+                allowed.append((path, pat))
                 if verbose:
                     print(f"  allowed  {path}: {pat!r}\n           {ALLOWLIST[(path, pat)]}")
                 continue
+            if is_crash_marker(pat):
+                crashes.append(f"{path}: {pat!r}")
+                continue
             where = ", ".join(str(n) for n in found[pat][NEGATIVE])
-            (enforced_hits if path in ENFORCED else reported_hits).append(
-                f"{path}:{where}: {pat!r}")
+            if path in DEFERRED:
+                deferred.append(f"{path}:{where}: {pat!r}")
+                continue
+            hits.append(f"{path}:{where}: {pat!r}")
 
-    # THE INVENTORY, PRINTED EVERY RUN. A pathspec typo -- `tests/*.sh` ->
-    # `tests/*.bash` -- made this tool scan NOTHING and report "every asserted
-    # string is required by something. OK", which is the exact failure its own
-    # docstring claims to guard against. A count of files it did not read is
-    # not a clean tree. The ENFORCED names are printed from the VALUE, so a
-    # suite can assert on them instead of grepping this file's source text,
-    # where they also appear in the allowlist and the prose.
-    print(f"negative_only: scanned {len(scanned)} tracked suite(s); "
-          f"enforcing: {', '.join(ENFORCED) if ENFORCED else '(NOTHING)'}")
+    # THE INVENTORY, PRINTED EVERY RUN, AND EVERY FIGURE IN IT DERIVED.
+    #
+    # It used to print the literal `ALL OF THEM`. Round 1 of R-65's review broke
+    # that in one token: narrowing the pathspec to exclude a suite left the
+    # banner, the gate AND the suite that checks the banner all green with a
+    # planted instance in the tree. A sentence that stays true after the thing
+    # it describes shrinks is not a check. `enforcing N of M` is counted inside
+    # the loop, so N moves when the loop stops visiting a file.
+    print(f"negative_only: scanned {len(scanned)} tracked tests/*.sh; "
+          f"enforcing {len(enforced)} of {len(scanned)}; "
+          f"{len(unread)} assert in an idiom this tool cannot read; "
+          f"{len(allowed)} allowlisted, {len(crashes)} interpreter diagnostic(s), "
+          f"{len(weak)} covered by a pattern witness only, "
+          f"{len(uncover)} covered only by a line that could not be classified, "
+          f"{len(deferred)} deferred to another row")
+    if unread:
+        print("negative_only: NOT ENFORCED -- these suites assert in an idiom "
+              "this tool does not read, so it can prove NOTHING about them and "
+              "says so rather than counting them as clean:")
+        for u in unread:
+            print(f"  {u}  ->  {UNREADABLE_IDIOM[u]}")
     if not scanned:
         print("negative_only: NO SUITE WAS READ AT ALL, which is not a clean tree.")
         unreadable.append("<the tracked-suite pathspec matched nothing>")
 
-    if reported_hits:
-        print("negative_only: REPORTED (not enforced -- outside R-64's scope):")
-        for h in reported_hits:
-            print(f"  {h}")
-        print()
+    stray = sorted(set(_runner_suites()) - set(scanned))
+    if stray:
+        print("negative_only: these suites the runner RUNS are not tracked, so "
+              "this gate never read them:")
+        for t in stray:
+            print(f"  {t}")
+        unreadable.extend(stray)
 
-    if enforced_hits:
+    if verbose:
+        for c in crashes:
+            print(f"  interpreter diagnostic (exempt by rule): {c}")
+        for w in weak:
+            print(f"  pattern witness only: {w}")
+        for u in uncover:
+            print(f"  covered only by an UNCLASSIFIED line: {u}")
+
+    # THE CEILING IS A GATE, NOT A NOTE. Over it, the run FAILS.
+    over = []
+    for f in sorted(DEFERRED):
+        n_here = len([d for d in deferred if d.startswith(f + ":")])
+        if n_here > DEFERRED[f]["max"]:
+            over.append(f"{f}: {n_here} deferred instances, ceiling is "
+                        f"{DEFERRED[f]['max']} -- a deferral is a parking space, "
+                        f"not an amnesty: close them under {DEFERRED[f]['row']} "
+                        f"or raise the ceiling deliberately and say why")
+    if over:
+        print("negative_only: A DEFERRAL HAS GROWN PAST ITS CEILING:")
+        for o in over:
+            print(f"  {o}")
+
+    if deferred:
+        print("negative_only: DEFERRED -- these are REAL, UNCLOSED instances "
+              "that a named backlog row owns. This is a second tier and it is "
+              "printed every run so nobody has to go looking for it:")
+        for f in sorted(DEFERRED):
+            d = DEFERRED[f]
+            print(f"  {f}  ->  {d['row']} (ceiling {d['max']}) -- {d['why']}")
+        for d in deferred:
+            print(f"    {d}")
+
+    if blind:
+        print("negative_only: READ BUT NOT UNDERSTOOD -- every grep in these "
+              "suites classified UNCLASSIFIED, so 'enforced' means nothing for "
+              "them and this gate must not pretend otherwise:")
+        for b in blind:
+            print(f"  {b}")
+        print("Teach polarity() the idiom, or record the suite in "
+              "UNREADABLE_IDIOM with a reason.")
+
+    if hits:
         print("negative_only: NOTHING REQUIRES THE TOOL UNDER TEST TO EMIT THESE,")
         print("so each assertion below passes against any output that lacks the string:")
-        for h in enforced_hits:
+        for h in hits:
             print(f"  {h}")
         print("\nGive each a POSITIVE that requires the string to be emitted -- a real")
         print("run, or a control mutant built to print it -- or add it to ALLOWLIST")
         print("with a reason that says why no positive is possible.")
-    elif not reported_hits:
+    elif not blind and not unreadable:
         print("negative_only: every asserted string is required by something. OK")
-    else:
-        print("negative_only: enforced suites OK")
-    return verdict(enforced_hits, reported_hits, unreadable)
+    return verdict(hits, unreadable, blind, over)
 
 
 # -----------------------------------------------------------------------------
@@ -388,6 +1152,198 @@ grep -E 'OUTER' "$OUT" | grep -- 'FRAGMENT' >/dev/null \\
   || check "the fragment is absent" 0
 """, {"OUTER": NEGATIVE, "FRAGMENT": NEGATIVE}, ["FRAGMENT", "OUTER"]),
 
+    # THE THREE BELOW ARE R-65's, and they are the reason this tool can be
+    # trusted tree-wide. Until the brace rule learned WHY a brace opened, every
+    # grep in a helper was invisible: the first of these failed, the second
+    # falsely flagged, and the third is the one that must keep working.
+    ("a grep inside a FUNCTION BODY is read, not skipped", """
+_helper() {
+  grep -q 'INFUNC' "$1" \\
+    && check "it disappears" 1 \\
+    || check "it disappears" 0
+}
+""", {"INFUNC": NEGATIVE}, ["INFUNC"]),
+
+    ("...and a POSITIVE inside a function body COVERS a negative outside it", """
+_covers() {
+  grep -q 'HELPED' "$2" \\
+    && check "the control emits it" 0 \\
+    || check "the control emits it" 1
+}
+grep -q 'HELPED' "$MUT" \\
+  && check "it disappears" 1 \\
+  || check "it disappears" 0
+""", {"HELPED": None}, []),
+
+    ("a diagnostic nested INSIDE a function body still suppresses, and only itself", """
+_fn() {
+  grep -q 'NESTED' "$A" \\
+    && { echo "   bad:"
+         grep -m1 'NESTED' "$A" | sed 's/^/     /'
+         check "it is absent" 1; } \\
+    || check "it is absent" 0
+}
+""", {"NESTED": NEGATIVE}, ["NESTED"]),
+
+    ("an ALTERNATION in the pattern is not two commands", """
+grep -qE 'ALPHA|BETA' "$OUT" \\
+  && check "neither appears" 1 \\
+  || check "neither appears" 0
+""", {"ALPHA|BETA": NEGATIVE}, ["ALPHA|BETA"]),
+
+    # R-65 ROUND 2. Each of these is a shape the round-1 review proved the
+    # scanner got wrong, or a category it accepted without saying so.
+    ("the `grep ...; [ $? -ne 0 ]; check \"...\" $?` SEQUENCE is read", """
+grep -q 'SEQNEG' <<< "$OUT"; [ $? -ne 0 ]; check "the planted string is absent" $?
+""", {"SEQNEG": NEGATIVE}, ["SEQNEG"]),
+
+    ("...and the same sequence WITHOUT the absence test is a positive", """
+grep -q 'SEQPOS' <<< "$OUT"; check "it is emitted" $?
+""", {"SEQPOS": POSITIVE}, []),
+
+    ("the `&& ok` / `|| bad` idiom is read", """
+grep -qF 'OKBAD' <<< "$OUT" \\
+  && bad "it must not appear" \\
+  || ok "it must not appear"
+""", {"OKBAD": NEGATIVE}, ["OKBAD"]),
+
+    ("a SAMPLE_ subject is a WITNESS, not a positive -- weaker cover, counted", """
+P_FORBIDDEN='MUST NOT APPEAR'
+SAMPLE_FORBIDDEN='a line that MUST NOT APPEAR anywhere'
+grep -q "$P_FORBIDDEN" <<< "$OUT" \\
+  && check "it is absent" 1 \\
+  || check "it is absent" 0
+grep -q "$P_FORBIDDEN" <<< "$SAMPLE_FORBIDDEN" \\
+  && check "and the pattern still matches what it forbids" 0 \\
+  || check "and the pattern still matches what it forbids" 1
+""", {"MUST NOT APPEAR": None}, []),
+
+    ("a brace inside a QUOTED awk program does not open a block", """
+_x="$(awk '/^A/ {print} END {print "z"}' "$F")"
+grep -q 'AFTERAWK' "$OUT" \\
+  && check "it disappears" 1 \\
+  || check "it disappears" 0
+""", {"AFTERAWK": NEGATIVE}, ["AFTERAWK"]),
+
+    ("an escaped quote inside a double-quoted pattern does not truncate it", """
+grep -qE "say \\"HELLO\\" now" "$OUT" \\
+  && check "it disappears" 1 \\
+  || check "it disappears" 0
+""", {'say \\"HELLO\\" now': NEGATIVE}, ['say \\"HELLO\\" now']),
+
+    # BOTH DIRECTIONS of the command-position rule. One alone would let the
+    # other regress: accepting everything passes the first, rejecting
+    # everything passes the second.
+    ("the WORD grep in a `for ... in` list is not a call", """
+for b in rm jq yq cat bash head sed grep sleep; do
+  printf '#!/bin/sh\\n' > "$BIN/$b"
+done
+grep -q 'REALONE' "$OUT" \\
+  && check "x" 0 \\
+  || check "x" 1
+""", {"REALONE": POSITIVE, "sleep": ABSENT}, []),
+
+    # ...and the converse. This case carries NO other occurrence of the
+    # pattern on purpose: if the option-skipping walk rejected `xargs -0 grep`
+    # the way it first rejected it (taking only the last word, `-0`), there
+    # would be no occurrence at all and nothing would be flagged. Being
+    # flagged IS the proof the call was seen.
+    ("...but `xargs -0 grep` IS a call, options and all", """
+printf '%s\\0' "$F" | xargs -0 grep -q 'VIAXARGS' \\
+  && check "it disappears" 1 \\
+  || check "it disappears" 0
+""", {"VIAXARGS": NEGATIVE}, ["VIAXARGS"]),
+
+    # ---- the four idioms R-65 round 2 taught, each with its converse -------
+    ("an assertion WRAPPER's call sites carry the real subjects", """
+grep_check() {
+  local desc="$1" pattern="$2" file="$3"
+  if grep -qi "$pattern" "$file" 2>/dev/null; then
+    echo "PASS: $desc"
+  else
+    echo "FAIL: $desc"
+  fi
+}
+grep_check "the backend is rewritten" 'VIAWRAPPER' backend.tf
+""", {"VIAWRAPPER": POSITIVE, "$pattern": ABSENT}, []),
+
+    ("a grep that REDIRECTS its output to a file builds a fixture, not an assertion", """
+grep -v "^REMOVED$" "$F" > "$F.tmp" \\
+  && mv "$F.tmp" "$F"
+""", {"^REMOVED$": ABSENT}, []),
+
+    ("...but `>/dev/null` discards output and still asserts", """
+grep -q 'TODEVNULL' "$OUT" >/dev/null \\
+  && check "it disappears" 1 \\
+  || check "it disappears" 0
+""", {"TODEVNULL": NEGATIVE}, ["TODEVNULL"]),
+
+    ("a grep inside a failure MESSAGE is a diagnostic, not an assertion", """
+case "$(cat "$LOG")" in
+  *UNEXPECTED*) bad "CASE 12: it did something odd: $(grep INMESSAGE "$LOG")";;
+  *) ok "CASE 12: nothing odd";;
+esac
+""", {"INMESSAGE": ABSENT}, []),
+
+    ("a grep COMPARED against a literal containing the pattern is a positive", """
+check "CASE 12c: in that order" \\
+  "$(grep -n 'COMPARED' "$LOG" | sed -n '1p' | cut -d: -f2-)" "COMPARED plan.sh"
+""", {"COMPARED": POSITIVE}, []),
+
+    ("...but a pattern quoted only in the DESCRIPTION manufactures no cover", """
+grep -q 'INDESCONLY' "$OUT" \\
+  && check "the string INDESCONLY is absent" 1 \\
+  || check "the string INDESCONLY is absent" 0
+""", {"INDESCONLY": NEGATIVE}, ["INDESCONLY"]),
+
+    ("`grep ... || return 1` REQUIRES the string -- a predicate helper", """
+post_m14() {
+  grep -A1 'MUSTEXIST' "$1" >/dev/null || return 1
+  return 0
+}
+""", {"MUSTEXIST": POSITIVE}, []),
+
+    ("...and `grep ... && return 1` REFUSES it", """
+post_m15() {
+  grep -q 'MUSTNOTEXIST' "$1" && return 1
+  return 0
+}
+""", {"MUSTNOTEXIST": NEGATIVE}, ["MUSTNOTEXIST"]),
+
+    ("...but a `return` on a LATER line is not this grep's", """
+grep -q 'FARAWAY' "$OUT"
+printf 'something else\\n'
+[ -n "$x" ] || return 1
+""", {"FARAWAY": UNCLASSIFIED}, []),
+
+    ("a POSITIONAL parameter is not a pattern either", """
+site_check() {
+  grep -qE "$5" "$APPROVE" && return 1
+  grep -q 'REALANCHOR' "$APPROVE" && return 1
+  return 0
+}
+""", {"$5": ABSENT, "REALANCHOR": NEGATIVE}, ["REALANCHOR"]),
+
+    # A HERE-STRING WITNESS IS STILL A WITNESS, in both spacings. The existing
+    # witness case above passes even with this broken, because its pattern also
+    # carries a NEGATIVE and the `None` expectation accepts {POSITIVE,
+    # NEGATIVE}. These two pin the WITNESS class itself.
+    ("a here-string witness is a WITNESS, spaced", """
+P_HS='MUST NOT APPEAR'
+SAMPLE_HS='a line that MUST NOT APPEAR anywhere'
+grep -q "$P_HS" <<< "$SAMPLE_HS" \\
+  && check "and the pattern still matches what it forbids" 0 \\
+  || check "and the pattern still matches what it forbids" 1
+""", {"MUST NOT APPEAR": WITNESS}, []),
+
+    ("...and UNSPACED, which is how `_tokens` hands it back as one word", """
+P_HS2='MUST NOT APPEAR'
+SAMPLE_HS2='a line that MUST NOT APPEAR anywhere'
+grep -q "$P_HS2" <<<"$SAMPLE_HS2" \\
+  && check "and the pattern still matches what it forbids" 0 \\
+  || check "and the pattern still matches what it forbids" 1
+""", {"MUST NOT APPEAR": WITNESS}, []),
+
     ("a commented-out assertion is not an assertion", """
 # grep -q 'COMMENTED' "$OUT" \\
 #   && check "x" 1 \\
@@ -406,11 +1362,14 @@ def selftest():
     # its `1` to a `0` and watched the tool print a full failure report and
     # exit clean, through both the suite and the pre-commit hook.
     for name, args, want in (
-        ("an enforced hit fails", (["a hit"], [], []), 1),
-        ("a reported-only hit does not", ([], ["a hit"], []), 0),
-        ("nothing at all passes", ([], [], []), 0),
-        ("an unreadable suite fails", ([], [], ["tests/x.sh"]), 1),
-        ("a pathspec that matched nothing fails", ([], [], ["<nothing>"]), 1),
+        ("a hit fails, wherever it is", (["a hit"], []), 1),
+        ("nothing at all passes", ([], []), 0),
+        ("an unreadable suite fails", ([], ["tests/x.sh"]), 1),
+        ("a pathspec that matched nothing fails", ([], ["<nothing>"]), 1),
+        ("a suite read but not understood fails too", ([], [], ["tests/y.sh"]), 1),
+        ("...and an empty blind list does not", ([], [], []), 0),
+        ("a deferral over its ceiling fails", ([], [], [], ["tests/x.sh: 26 > 25"]), 1),
+        ("...and one within it does not", ([], [], [], []), 0),
     ):
         got = verdict(*args)
         if got != want:
@@ -420,8 +1379,12 @@ def selftest():
         found = scan(text)
         for pat, pol in expect.items():
             got = set(found.get(pat, {}))
-            if pol is None:
-                if got != {POSITIVE, NEGATIVE}:
+            if pol == ABSENT:
+                if got:
+                    failures.append(f"{name}: {pat!r} classified {got}, "
+                                    f"expected to be seen as no assertion at all")
+            elif pol is None:
+                if got not in ({POSITIVE, NEGATIVE}, {WITNESS, NEGATIVE}):
                     failures.append(f"{name}: {pat!r} classified {got or 'NOT FOUND'}, "
                                     f"expected both directions")
             elif got != {pol}:
@@ -429,6 +1392,39 @@ def selftest():
         got_flagged = negative_only(found)
         if got_flagged != want_flagged:
             failures.append(f"{name}: flagged {got_flagged}, expected {want_flagged}")
+
+    # EVERY EXEMPTION CARRIES A REASON, so an entry with no reason is a
+    # two-tier scope smuggled back in one line at a time. R-30
+    # holds a comment to the same standard as code; this holds the exemption's
+    # reason to it too, and fails rather than trusting the next author.
+    # A DEFERRED entry that names no row is the fail-open this table was
+    # bounded to prevent: "owned by a backlog row" is the entire claim, so an
+    # entry that cannot name one is an unexplained exemption wearing the word
+    # DEFERRED. Checked here rather than in prose for the reason R-30 gives.
+    # UNREADABLE_IDIOM exempts a whole SUITE from the blind gate. Until round
+    # 2 it had no counter, no banner line and no reason check, so an entry of
+    # `{"tests/x.sh": ""}` would have silenced a suite in total silence --
+    # a weaker standard than the one ALLOWLIST and DEFERRED are already held to.
+    for path, why in UNREADABLE_IDIOM.items():
+        if len(why) < 40:
+            failures.append(f"UNREADABLE_IDIOM[{path!r}]: the exemption has no "
+                            f"reason worth the name")
+
+    for path, d in DEFERRED.items():
+        if not re.match(r"^R-\d+$", d.get("row", "")):
+            failures.append(f"DEFERRED[{path!r}]: names no owning row")
+        if not isinstance(d.get("max"), int) or d["max"] < 0:
+            failures.append(f"DEFERRED[{path!r}]: carries no instance ceiling")
+        if len(d.get("why", "")) < 40:
+            failures.append(f"DEFERRED[{path!r}]: the deferral has no reason "
+                            f"worth the name")
+        if path in {k[0] for k in ALLOWLIST}:
+            failures.append(f"DEFERRED[{path!r}]: also allowlisted -- the two "
+                            f"tables make opposite claims about the same file")
+
+    for key, why in ALLOWLIST.items():
+        if not isinstance(why, str) or len(why.strip()) < 40:
+            failures.append(f"ALLOWLIST{key}: the exemption has no reason worth the name")
 
     # THE TWO DIRECTIONS. Neither case above can tell a scanner that flags
     # everything from one that flags the right thing, so these do.

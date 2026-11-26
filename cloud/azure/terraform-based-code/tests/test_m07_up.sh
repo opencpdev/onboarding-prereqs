@@ -1696,6 +1696,12 @@ has "$APPLY_LINE" "tfplan" && check "CASE 37b: ...which applies the SAVED PLAN" 
 # THE ONE THAT CATCHES THE MUTANT. Asserted on the apply's real argv rather
 # than on the printed line, because `${TARGET_ARGS[@]}` reaches argv directly.
 grep -q -- '^-target=' "$ARGV_LOG" && check "CASE 37c: ...and NO -target, whatever is in the file" 1 || check "CASE 37c: ...and NO -target, whatever is in the file" 0
+# THE CONTROL FOR CASE 36c (R-65). CASE 36c asserts `^=== apply$` is ABSENT,
+# which passes against an argv log the stub never wrote, against a run that
+# died before the apply, and against a typo in that pattern. Here the CI apply
+# DID run, so the same record must be PRESENT -- the pair breaks if the stub
+# stops recording applies or either spelling drifts.
+grep -q '^=== apply$' "$ARGV_LOG" && check "CASE 37d: ...and the apply really DID run (the control for CASE 36c)" 0 || check "CASE 37d: ...and the apply really DID run (the control for CASE 36c)" 1
 
 # CASE 30 — THE PARTIAL APPLY ITSELF: approve.sh present, a terminal, one item
 # approved and one skipped. The apply must carry -target and must NOT carry

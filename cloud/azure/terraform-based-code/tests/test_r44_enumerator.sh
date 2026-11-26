@@ -145,7 +145,17 @@ case "$TF_SRC" in
       check "enum:egress runs the enumerator" 0 ;;
   *)  check "enum:egress runs the enumerator" 1 ;;
 esac
-if grep -q -F 'enumerate_egress_spellings' "$SELF_DIR/scripts/test.sh"; then
+# BOUND ONCE, READ TWICE (R-65). The `case` above reads the Taskfile through a
+# glob, which this repo's enumerator cannot see at all -- so the only recorded
+# use of this name was the ABSENCE assertion below, which would pass against an
+# unreadable scripts/test.sh and against a typo in the name itself. This
+# requires the Taskfile to carry the very string, so the pair has both
+# directions and one spelling.
+P_ENUM_CALL='enumerate_egress_spellings'
+grep -qF "$P_ENUM_CALL" "$TASKFILE" \
+  && check "the Taskfile DOES name the enumerator (the control for the absence below)" 0 \
+  || check "the Taskfile DOES name the enumerator (the control for the absence below)" 1
+if grep -q -F "$P_ENUM_CALL" "$SELF_DIR/scripts/test.sh"; then
   check "the test pipeline does NOT run the enumeration" 1
 else
   check "the test pipeline does NOT run the enumeration" 0

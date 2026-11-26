@@ -296,7 +296,20 @@ for e in py yml yaml cue; do
     && check "and .$e is one of the governed extensions" 0 \
     || check "and .$e is one of the governed extensions" 1
 done
-grep -E '^CITE_EXTS=.*\bmd\b' "$WORK/cov.out" >/dev/null \
+# PATTERN WITNESS (R-65). Nothing can make the tool EMIT this string -- it is
+# the text the tool must never print -- so a disappearance assertion over it
+# can only rot one way: a typo in its own pattern, after which it passes
+# forever. The sample below is a literal of the forbidden text, and the SAME
+# bound pattern must still match it. Bind once, read twice: mistype the
+# pattern and this reddens.
+# The loop above asserts the PRESENT extensions through `$e`, which resolves to
+# a different string on every iteration and so ties nothing to this spelling.
+P_CITE_MD='^CITE_EXTS=.*\bmd\b'
+SAMPLE_CITE_MD='CITE_EXTS=sh,py,yml,yaml,cue,md'
+grep -E "$P_CITE_MD" <<< "$SAMPLE_CITE_MD" >/dev/null \
+  && check "the md pattern still matches a CITE_EXTS line that DOES govern markdown" 0 \
+  || check "the md pattern still matches a CITE_EXTS line that DOES govern markdown" 1
+grep -E "$P_CITE_MD" "$WORK/cov.out" >/dev/null \
   && check "and .md is deliberately NOT (R-50 owns markdown drift)" 1 \
   || check "and .md is deliberately NOT (R-50 owns markdown drift)" 0
 # ...and the branch CASE 4 never reaches: outside a work tree there is no git

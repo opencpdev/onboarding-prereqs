@@ -281,9 +281,26 @@ grep -q 'Provider dependency changes detected' <<< "$OUT" \
 # ...and the refusal must come from the FLAG, not from the post-install
 # comparison. That comparison is a fallback for a lock already rewritten; if it
 # is what fired, the flag was not doing its job.
-grep -q 'changed during install' <<< "$OUT" \
+# PATTERN WITNESS (R-65). Nothing can make the tool EMIT this string -- it is
+# the text the tool must never print -- so a disappearance assertion over it
+# can only rot one way: a typo in its own pattern, after which it passes
+# forever. The sample below is a literal of the forbidden text, and the SAME
+# bound pattern must still match it. Bind once, read twice: mistype the
+# pattern and this reddens.
+# The fallback at scripts/install.sh:121 fires only when the lock really is
+# rewritten mid-install, which the readonly flag exists to prevent -- so there
+# is no run in this suite that can legitimately produce it.
+P_FALLBACK='changed during install'
+SAMPLE_FALLBACK='install: FAILED — .terraform.lock.hcl changed during install, so this was NOT reproducible.'
+grep -q "$P_FALLBACK" <<< "$OUT" \
   && check "the refusal came from the flag, NOT from the post-install fallback" 1 \
   || check "the refusal came from the flag, NOT from the post-install fallback" 0
+grep -qF "$P_FALLBACK" "$SELF_DIR/scripts/install.sh" \
+  && check "...and scripts/install.sh STILL CARRIES that wording, so the check can fail" 0 \
+  || check "...and scripts/install.sh STILL CARRIES that wording, so the check can fail" 1
+grep -qF "$P_FALLBACK" <<< "$SAMPLE_FALLBACK" \
+  && check "...and it still matches the message as the fallback renders it" 0 \
+  || check "...and it still matches the message as the fallback renders it" 1
 rm -rf "$P7"
 fi
 
@@ -343,9 +360,30 @@ P10="$WORK/p10"; isolated_copy "$P10"
 make_stubs "$WORK/bin10" yes no
 OUT="$(cd "$P10/scripts" && env -i PATH="$WORK/bin10" HOME="$WORK" /bin/bash install.sh 2>&1)"; RC=$?
 check "basename invocation succeeds (PROJECT_DIR resolves)" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
-grep -qE 'Not a directory|cannot resolve the project directory' <<< "$OUT" \
+# PATTERN WITNESS (R-65). Nothing can make the tool EMIT this string -- it is
+# the text the tool must never print -- so a disappearance assertion over it
+# can only rot one way: a typo in its own pattern, after which it passes
+# forever. The sample below is a literal of the forbidden text, and the SAME
+# PATTERN WITNESS, ONE SAMPLE PER BRANCH (R-65 round-1 finding F3). The
+# comment that stood here said "mistype the pattern and this reddens", and for
+# an ALTERNATION that was false: a single sample witnesses only the branch it
+# happens to match, so `cannot resolve the project directory` could have been
+# misspelt and this stayed green. Each branch now has its own witness, and the
+# branch naming a string THIS REPO owns reads the REAL SOURCE rather than a
+# hand-written copy -- strictly stronger, since rewording scripts/install.sh
+# then reddens here too (round-1 finding F4; the idiom
+# tests/test_r44_enumerator.sh already uses with $TASKFILE).
+P_CD_ERROR='Not a directory|cannot resolve the project directory'
+SAMPLE_CD_ERROR='install.sh: line 9: cd: install.sh/..: Not a directory'
+grep -qE "$P_CD_ERROR" <<< "$OUT" \
   && check "basename invocation emits no cd error" 1 \
   || check "basename invocation emits no cd error" 0
+grep -qE "$P_CD_ERROR" <<< "$SAMPLE_CD_ERROR" \
+  && check "...and that pattern still matches bash's own 'Not a directory' wording" 0 \
+  || check "...and that pattern still matches bash's own 'Not a directory' wording" 1
+grep -qE "$P_CD_ERROR" "$SELF_DIR/scripts/install.sh" \
+  && check "...and its OTHER branch still matches the message install.sh really prints" 0 \
+  || check "...and its OTHER branch still matches the message install.sh really prints" 1
 rm -rf "$P10"
 
 # =============================================================================

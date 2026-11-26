@@ -57,6 +57,11 @@
 # =============================================================================
 set -uo pipefail
 
+# BOUND ONCE AT FILE SCOPE so the CASE 7b assertion and its pattern witness
+# cannot drift apart. Terraform owns this wording; this repo cannot make it
+# print, so the witness is all the cover there is -- see the witness itself.
+P_ADDR_COMPLAINT='Resource instance address|Module instance address'
+
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$SELF_DIR" || exit 99
 pass=0; fail=0
@@ -325,11 +330,23 @@ else
     # The earlier `Invalid|Unsupported` alternation also matched the 16 lowercase
     # `invalid value for scope` lines the de-indexed log already carries, so one
     # capitalisation change in a provider would have flipped it to a false red.
-    if grep -qE 'Resource instance address|Module instance address' "$WORK/ttest.log"; then
+    if grep -qE "$P_ADDR_COMPLAINT" "$WORK/ttest.log"; then
       bad 'terraform did NOT reject the address itself' 'a syntax complaint appeared — the silent-ignore claim is wrong'
     else
       ok 'terraform raised no address complaint at all — it accepted and ignored it'
     fi
+    # PATTERN WITNESS, ONE SAMPLE PER ALTERNATIVE. The assertion above is
+    # satisfied by ANY log that lacks the wording, an empty one included, and
+    # no run can be made to emit it on purpose: the spelling belongs to
+    # Terraform, not to this repo, so there is nothing here to make it print.
+    # What CAN be closed is a typo in the pattern -- and only per-alternative,
+    # since one sample witnesses the branch it matched and leaves the other
+    # free to rot.
+    for _alt in 'Resource instance address' 'Module instance address'; do
+      grep -qE "$P_ADDR_COMPLAINT" <<<"  Error: $_alt \"x\" is invalid" \
+        && ok "and the address-complaint pattern still matches \`$_alt\`" \
+        || bad "and the address-complaint pattern still matches \`$_alt\`" 'that alternative is misspelt, so the check above is blind to it'
+    done
   fi
 fi
 
