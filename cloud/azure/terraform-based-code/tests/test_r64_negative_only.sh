@@ -154,48 +154,78 @@ grep -qF 'REPORTED (not enforced' <<< "negative_only: REPORTED (not enforced -- 
   || check "...and that wording still matches a real two-tier banner" 1
 
 # -----------------------------------------------------------------------------
-# THE DEFERRAL. R-65 split its measured residual: this row closed the scanner
-# and the rest of the tree, and R-66 owns tests/test_o07_retained.sh.
+# THE DEFERRAL IS CLOSED. R-65 split its measured residual and parked 25
+# instances in tests/test_o07_retained.sh behind a DEFERRED entry naming R-66.
+# R-66 closed them, so the entry is GONE and this asserts the table is EMPTY.
 #
-# THAT IS A SECOND TIER, AND A SECOND TIER IS WHAT THE CHECKS ABOVE EXIST TO
-# FORBID. The difference is not the word DEFERRED -- it is that this one is
-# BOUNDED AND SELF-LIQUIDATING, and these assertions are what make that true
-# rather than merely claimed. Membership is pinned EXACTLY: a second file
-# cannot join it quietly, and when R-66 closes, deleting its instances without
-# deleting the entry reddens here.
+# THE R-65 FORM OF THIS BLOCK ASSERTED THE OPPOSITE -- that DEFERRED held
+# exactly that one file, that the sweep named R-66, and that it was still
+# carrying real instances. All three were SEEN RED once R-66's witnesses
+# landed and before the entry was deleted, which is the only reason the
+# assertion below is known to bite rather than assumed to: the staleness guard
+# printed "if R-66 is done, DELETE the entry" and this is that deletion.
+#
+# A SECOND TIER IS WHAT THIS SUITE EXISTS TO FORBID, so emptying the table
+# must not quietly retire the rules that BOUNDED it. The shape guard is
+# therefore proven to still bite against a planted entry, below.
 DEFER_FILES="$(cd "$SELF_DIR" && python3 - <<'EOF' 2>&1
 import sys; sys.path.insert(0, "tests")
 import negative_only
 print("\n".join(sorted(negative_only.DEFERRED)))
 EOF
 )"
-[ "$DEFER_FILES" = "tests/test_o07_retained.sh" ] \
-  && check "the DEFERRED table holds EXACTLY tests/test_o07_retained.sh, nothing more" 0 \
-  || { printf '     got: %s\n' "$DEFER_FILES"
-       check "the DEFERRED table holds EXACTLY tests/test_o07_retained.sh, nothing more" 1; }
+[ -z "$DEFER_FILES" ] \
+  && check "the DEFERRED table is EMPTY -- the second tier is closed, not renamed" 0 \
+  || { printf '     still parked: %s\n' "$DEFER_FILES"
+       check "the DEFERRED table is EMPTY -- the second tier is closed, not renamed" 1; }
 
-grep -qE 'R-66' <<< "$SWEEP_OUT" \
-  && check "and the sweep NAMES the row that owns it, every run, unasked" 0 \
-  || check "and the sweep NAMES the row that owns it, every run, unasked" 1
+# ...and the sweep must say nothing about a deferral, because there is none.
+# BOUND ONCE AND WITNESSED. Inverting this assertion is what turned it into a
+# negative-only instance of the very family this suite gates -- the sweep
+# reported it against this file within a minute of the edit -- and nothing can
+# make the tool emit the header now that the table is empty, so a typo here
+# would leave the check passing forever. The witness closes that route and
+# nothing else.
+P_DEFER_HDR='^negative_only: DEFERRED'
+grep -qE "$P_DEFER_HDR" <<< "$SWEEP_OUT" \
+  && { echo "     the sweep still prints a DEFERRED section with an empty table"
+       check "and the sweep prints no DEFERRED section at all" 1; } \
+  || check "and the sweep prints no DEFERRED section at all" 0
+SAMPLE_DEFER_HDR='negative_only: DEFERRED -- these are REAL, UNCLOSED instances'
+grep -qE "$P_DEFER_HDR" <<< "$SAMPLE_DEFER_HDR" \
+  && check "WITNESS: and that pattern still matches the header it looks for" 0 \
+  || check "WITNESS: and that pattern still matches the header it looks for" 1
 
-# ...and the deferral is pinned on the INSTANCE axis, not only the file axis.
-# Round 2 appended a fresh negative-only assertion to the deferred suite and
-# the gate stayed at 16 passed, 0 failed: a file that can absorb unlimited new
-# instances is an amnesty zone, which is R-64's fail-open narrowed rather than
-# abolished.
-grep -qE 'ceiling [0-9]+' <<< "$SWEEP_OUT" \
-  && check "and the deferral carries an INSTANCE CEILING, so new instances cannot be added free" 0 \
-  || check "and the deferral carries an INSTANCE CEILING, so new instances cannot be added free" 1
-
-# ...and the deferral must still be DOING something. An empty DEFERRED section
-# with the table still populated means R-66's instances are closed and the
-# entry is stale -- which must redden, not pass, or the second tier outlives
-# the work it was created to park.
-grep -qE '^negative_only: DEFERRED' <<< "$SWEEP_OUT" \
-  && check "and it is still carrying real instances, so the entry is not stale" 0 \
-  || { echo "     the DEFERRED table is populated but the sweep deferred nothing:"
-       echo "     if R-66 is done, DELETE the entry from tests/negative_only.py"
-       check "and it is still carrying real instances, so the entry is not stale" 1; }
+# THE BOUND MUST OUTLIVE THE ENTRY. An empty table makes every rule about
+# DEFERRED entries unreachable, so a regression in those rules would be
+# invisible until the next author parks something -- which is exactly when a
+# fail-open costs most. Plant a malformed entry in a COPY and require the
+# tool's own selftest to reject it: no owning row, a negative ceiling and a
+# reason too short to be one.
+R64_DEFER_TMP="$(mktemp -d)"
+cp "$SELF_DIR/tests/negative_only.py" "$R64_DEFER_TMP/negative_only.py"
+python3 - "$R64_DEFER_TMP/negative_only.py" <<'EOF'
+import sys
+path = sys.argv[1]
+src = open(path, encoding="utf-8").read()
+planted = 'DEFERRED = {\n    "tests/planted.sh": {"row": "nope", "max": -1, "why": "short"},'
+assert src.count("DEFERRED = {") == 1
+open(path, "w", encoding="utf-8").write(src.replace("DEFERRED = {", planted, 1))
+EOF
+# THE CONTROL FIRST. `[ $? -ne 0 ]` alone is satisfied by ANY non-zero exit --
+# a syntax error in the copy, a missing interpreter, a crash on an unrelated
+# rule -- which is the shape this suite exists to gate, written into the suite
+# itself (round-1 review of R-66, finding 7). So the UNMODIFIED copy must first
+# be seen to pass: then a failure afterwards is attributable to the plant.
+cp "$SELF_DIR/tests/negative_only.py" "$R64_DEFER_TMP/pristine.py"
+( cd "$R64_DEFER_TMP" && python3 pristine.py --selftest ) >/dev/null 2>&1 \
+  && check "CONTROL: the UNMODIFIED copy's selftest passes, so a later failure is the plant's" 0 \
+  || check "CONTROL: the UNMODIFIED copy's selftest passes, so a later failure is the plant's" 1
+( cd "$R64_DEFER_TMP" && python3 negative_only.py --selftest ) >/dev/null 2>&1
+[ $? -ne 0 ] \
+  && check "a malformed DEFERRED entry is STILL rejected, with the table empty" 0 \
+  || check "a malformed DEFERRED entry is STILL rejected, with the table empty" 1
+rm -rf "$R64_DEFER_TMP"
 
 # THE PATHSPEC MUST STILL REACH THE FILES. `scanned 34` proves a count, not a
 # membership: a pathspec that found 34 OTHER files would print the same line.

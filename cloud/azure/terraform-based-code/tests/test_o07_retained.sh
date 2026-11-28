@@ -143,11 +143,354 @@ BLOCK_SCALAR_EXPL="$(retained_section "$(after_json "$OUT_SCALAR_EXPL")")"
 BLOCK_INVERTED="$(retained_section "$(after_json "$OUT_INVERTED")")"
 BLOCK_MULTI="$(retained_section "$(after_json "$OUT_MULTI")")"
 
+# ---------------------------------------------------------------------------
+# PATTERN WITNESSES AND THEIR ABLATION CONTROLS -- R-66.
+#
+# Every assertion this block serves is an ABSENCE assertion: `grep ... ; [ $? -ne 0 ]`,
+# asserting that report.sh does NOT emit some string. Each one already has its
+# subject pinned by a POSITIVE on the same captured output a line or two away,
+# so a crash, an empty capture or a refusal reddens the positive rather than
+# passing the absence. Four of the five ways an assertion can be vacuous are
+# therefore already closed at every one of these sites.
+#
+# THE FIFTH IS NOT, and nothing in this suite closed it: a TYPO IN THE PATTERN
+# ITSELF. Misspell `Permission denied` and the assertion passes forever, against
+# every input, including one that really does leak it. No positive can close
+# that route here, because a positive would mean asserting that report.sh DOES
+# leak bash internals -- the bug the suite exists to forbid.
+#
+# So each pattern is BOUND ONCE below and read by its assertion through that
+# binding, and the SAME bound pattern is asserted to still match a hand-written
+# sample. For an ALTERNATION that takes ONE SAMPLE PER BRANCH -- a single sample
+# witnesses whichever branch it happens to hit and leaves the rest free to rot.
+#
+# AND PER-BRANCH ONLY MEANS SOMETHING IF EACH SAMPLE EXERCISES ONE BRANCH, so
+# every multi-branch witness is paired with an ABLATION CONTROL: the same sample
+# against the same pattern with that one branch REMOVED, asserted NOT to match.
+# Without it a sample that quietly matches two branches witnesses neither.
+# ---------------------------------------------------------------------------
+echo "R-66: pattern witnesses -- every forbidden string this suite names, proven still matched"
+
+# DROP ONE ALTERNATIVE FROM AN ERE, DERIVED -- NOT HAND-WRITTEN. Round-1 review
+# finding 1: the ablation controls below used to carry a hand-written copy of
+# the parent pattern with one branch removed, and NOTHING tied the copy to the
+# parent. Measured: setting `P_PERM_LEAK_NO1='ZZZNEVERMATCHES'` AND overlapping
+# `SAMPLE_PERM_DENIED` so it matched two branches left this suite at 440 passed,
+# 0 failed -- the control that exists to catch exactly that overlap had been
+# disarmed by corrupting its own pattern. That is the recursive vacuity R-59,
+# R-60, R-63 and R-64 each closed one instance of, re-introduced inside the fix
+# for it. Deriving the ablation from `$P_X` removes the copy, so it cannot drift.
+# `read -r -a` is used rather than word-splitting because these patterns contain
+# `*` and `[`, which globbing would eat.
+o7_drop_alt() {
+  local pat="$1" n="$2" i out=""
+  local -a parts
+  IFS='|' read -r -a parts <<< "$pat"
+  for ((i = 0; i < ${#parts[@]}; i++)); do
+    [ "$((i + 1))" -eq "$n" ] && continue
+    [ -n "$out" ] && out="$out|"
+    out="$out${parts[i]}"
+  done
+  printf '%s' "$out"
+}
+# SELF-PROOF of the helper, on hand-checked literals. A broken o7_drop_alt would
+# make every control below vacuous at once -- the same recursion one level up --
+# so it is proven by EQUALITY, which cannot pass against a derived-nothing run.
+[ "$(o7_drop_alt 'a|b|c' 2)" = "a|c" ]
+check "SELF-PROOF: o7_drop_alt removes the middle alternative" $?
+[ "$(o7_drop_alt 'a|b|c' 1)" = "b|c" ]
+check "SELF-PROOF: ...and the first" $?
+[ "$(o7_drop_alt 'a|b|c' 3)" = "a|b" ]
+check "SELF-PROOF: ...and the last" $?
+[ "$(o7_drop_alt 'solo' 1)" = "" ]
+check "SELF-PROOF: ...and dropping the only alternative leaves nothing" $?
+
+
+SAMPLE_ABSENT_ROW='  absent  explicit'
+SAMPLE_BASH_LINENO='scripts/report.sh: line 102: oops'
+SAMPLE_BASTION_ROW='  bastion  explicit'
+SAMPLE_COULD_NOT_OPEN='x.json: could not be opened'
+SAMPLE_COULD_NOT_READ='x.json: could not be read'
+SAMPLE_GARBLED_JSON='the document is a not JSON document'
+SAMPLE_IMPLIED_LABEL='implied'
+SAMPLE_IS_A_DIRECTORY='/tmp: is a directory, not a JSON document'
+SAMPLE_JSON_SENSITIVE='  "sensitive": false,'
+SAMPLE_LEFT_RUNNING='the levels are left running in Azure'
+SAMPLE_MISSING_UNREADABLE='x.json: is missing or not readable'
+SAMPLE_NO_SUCH_DEVICE='report.sh: No such device'
+SAMPLE_NO_SUCH_FILE='/nonexistent/x.json: No such file or directory'
+SAMPLE_PERM_DENIED='/x/noperm.json: Permission denied'
+SAMPLE_RC_ZERO='RC=0'
+SAMPLE_READS_CONFIG='reads the CONFIG, not Azure'
+SAMPLE_READ_ERROR='bash: read error'
+SAMPLE_RETAIN_NOSEP='run task retain --dry-run to preview'
+SAMPLE_STATED_DEPLOYED='  bastion  STATED DEPLOYED'
+SAMPLE_STDIN_CLOSED='report: stdin is closed'
+SAMPLE_STILL_RUNNING='the levels are still running in Azure'
+SAMPLE_UNBOUND_VAR='bash: VAR: unbound variable'
+SAMPLE_UNEXPECTED_SHAPE='RETAINED (unexpected shape)'
+SAMPLE_WRONLY_FD='stdin: not readable (opened write-only?)'
+
+P_JSON_SENSITIVE='"sensitive"'
+grep -q "$P_JSON_SENSITIVE" <<< "$SAMPLE_JSON_SENSITIVE"
+check "WITNESS: P_JSON_SENSITIVE still matches the string it forbids (SAMPLE_JSON_SENSITIVE)" $?
+
+P_SOCK_ARG_LEAK='No such device|line [0-9]+:|read error'
+grep -qE "$P_SOCK_ARG_LEAK" <<< "$SAMPLE_NO_SUCH_DEVICE"
+check "WITNESS: P_SOCK_ARG_LEAK still matches the string it forbids (SAMPLE_NO_SUCH_DEVICE)" $?
+_O7_ABL="$(o7_drop_alt "$P_SOCK_ARG_LEAK" 1)"
+grep -qE "$_O7_ABL" <<< "$SAMPLE_NO_SUCH_DEVICE"
+[ $? -ne 0 ]
+check "CONTROL: SAMPLE_NO_SUCH_DEVICE exercises alternative 1 of P_SOCK_ARG_LEAK ALONE" $?
+grep -qE "$P_SOCK_ARG_LEAK" <<< "$SAMPLE_BASH_LINENO"
+check "WITNESS: P_SOCK_ARG_LEAK still matches the string it forbids (SAMPLE_BASH_LINENO)" $?
+_O7_ABL="$(o7_drop_alt "$P_SOCK_ARG_LEAK" 2)"
+grep -qE "$_O7_ABL" <<< "$SAMPLE_BASH_LINENO"
+[ $? -ne 0 ]
+check "CONTROL: SAMPLE_BASH_LINENO exercises alternative 2 of P_SOCK_ARG_LEAK ALONE" $?
+grep -qE "$P_SOCK_ARG_LEAK" <<< "$SAMPLE_READ_ERROR"
+check "WITNESS: P_SOCK_ARG_LEAK still matches the string it forbids (SAMPLE_READ_ERROR)" $?
+_O7_ABL="$(o7_drop_alt "$P_SOCK_ARG_LEAK" 3)"
+grep -qE "$_O7_ABL" <<< "$SAMPLE_READ_ERROR"
+[ $? -ne 0 ]
+check "CONTROL: SAMPLE_READ_ERROR exercises alternative 3 of P_SOCK_ARG_LEAK ALONE" $?
+
+P_MISS_LEAK='No such file|read error|line [0-9]+:'
+grep -qE "$P_MISS_LEAK" <<< "$SAMPLE_NO_SUCH_FILE"
+check "WITNESS: P_MISS_LEAK still matches the string it forbids (SAMPLE_NO_SUCH_FILE)" $?
+_O7_ABL="$(o7_drop_alt "$P_MISS_LEAK" 1)"
+grep -qE "$_O7_ABL" <<< "$SAMPLE_NO_SUCH_FILE"
+[ $? -ne 0 ]
+check "CONTROL: SAMPLE_NO_SUCH_FILE exercises alternative 1 of P_MISS_LEAK ALONE" $?
+grep -qE "$P_MISS_LEAK" <<< "$SAMPLE_READ_ERROR"
+check "WITNESS: P_MISS_LEAK still matches the string it forbids (SAMPLE_READ_ERROR)" $?
+_O7_ABL="$(o7_drop_alt "$P_MISS_LEAK" 2)"
+grep -qE "$_O7_ABL" <<< "$SAMPLE_READ_ERROR"
+[ $? -ne 0 ]
+check "CONTROL: SAMPLE_READ_ERROR exercises alternative 2 of P_MISS_LEAK ALONE" $?
+grep -qE "$P_MISS_LEAK" <<< "$SAMPLE_BASH_LINENO"
+check "WITNESS: P_MISS_LEAK still matches the string it forbids (SAMPLE_BASH_LINENO)" $?
+_O7_ABL="$(o7_drop_alt "$P_MISS_LEAK" 3)"
+grep -qE "$_O7_ABL" <<< "$SAMPLE_BASH_LINENO"
+[ $? -ne 0 ]
+check "CONTROL: SAMPLE_BASH_LINENO exercises alternative 3 of P_MISS_LEAK ALONE" $?
+
+P_PERM_LEAK='Permission denied|read error|line [0-9]+:'
+grep -qE "$P_PERM_LEAK" <<< "$SAMPLE_PERM_DENIED"
+check "WITNESS: P_PERM_LEAK still matches the string it forbids (SAMPLE_PERM_DENIED)" $?
+_O7_ABL="$(o7_drop_alt "$P_PERM_LEAK" 1)"
+grep -qE "$_O7_ABL" <<< "$SAMPLE_PERM_DENIED"
+[ $? -ne 0 ]
+check "CONTROL: SAMPLE_PERM_DENIED exercises alternative 1 of P_PERM_LEAK ALONE" $?
+grep -qE "$P_PERM_LEAK" <<< "$SAMPLE_READ_ERROR"
+check "WITNESS: P_PERM_LEAK still matches the string it forbids (SAMPLE_READ_ERROR)" $?
+_O7_ABL="$(o7_drop_alt "$P_PERM_LEAK" 2)"
+grep -qE "$_O7_ABL" <<< "$SAMPLE_READ_ERROR"
+[ $? -ne 0 ]
+check "CONTROL: SAMPLE_READ_ERROR exercises alternative 2 of P_PERM_LEAK ALONE" $?
+grep -qE "$P_PERM_LEAK" <<< "$SAMPLE_BASH_LINENO"
+check "WITNESS: P_PERM_LEAK still matches the string it forbids (SAMPLE_BASH_LINENO)" $?
+_O7_ABL="$(o7_drop_alt "$P_PERM_LEAK" 3)"
+grep -qE "$_O7_ABL" <<< "$SAMPLE_BASH_LINENO"
+[ $? -ne 0 ]
+check "CONTROL: SAMPLE_BASH_LINENO exercises alternative 3 of P_PERM_LEAK ALONE" $?
+
+P_UNEXPECTED_SHAPE='RETAINED (unexpected shape)'
+grep -q "$P_UNEXPECTED_SHAPE" <<< "$SAMPLE_UNEXPECTED_SHAPE"
+check "WITNESS: P_UNEXPECTED_SHAPE still matches the string it forbids (SAMPLE_UNEXPECTED_SHAPE)" $?
+
+P_STATED_DEPLOYED='STATED DEPLOYED'
+grep -q "$P_STATED_DEPLOYED" <<< "$SAMPLE_STATED_DEPLOYED"
+check "WITNESS: P_STATED_DEPLOYED still matches the string it forbids (SAMPLE_STATED_DEPLOYED)" $?
+
+P_ABSENT_ROW='^ *absent '
+grep -qE "$P_ABSENT_ROW" <<< "$SAMPLE_ABSENT_ROW"
+check "WITNESS: P_ABSENT_ROW still matches the string it forbids (SAMPLE_ABSENT_ROW)" $?
+
+P_BASTION_ANY='^ *bastion'
+grep -qE "$P_BASTION_ANY" <<< "$SAMPLE_BASTION_ROW"
+check "WITNESS: P_BASTION_ANY still matches the string it forbids (SAMPLE_BASTION_ROW)" $?
+
+P_BASTION_ROW='^ *bastion '
+grep -qE "$P_BASTION_ROW" <<< "$SAMPLE_BASTION_ROW"
+check "WITNESS: P_BASTION_ROW still matches the string it forbids (SAMPLE_BASTION_ROW)" $?
+
+P_RC_ZERO='^RC=0'
+grep -q "$P_RC_ZERO" <<< "$SAMPLE_RC_ZERO"
+check "WITNESS: P_RC_ZERO still matches the string it forbids (SAMPLE_RC_ZERO)" $?
+
+P_EMPTYFILE_LEAK='could not be read|read error|line [0-9]+:'
+grep -qE "$P_EMPTYFILE_LEAK" <<< "$SAMPLE_COULD_NOT_READ"
+check "WITNESS: P_EMPTYFILE_LEAK still matches the string it forbids (SAMPLE_COULD_NOT_READ)" $?
+_O7_ABL="$(o7_drop_alt "$P_EMPTYFILE_LEAK" 1)"
+grep -qE "$_O7_ABL" <<< "$SAMPLE_COULD_NOT_READ"
+[ $? -ne 0 ]
+check "CONTROL: SAMPLE_COULD_NOT_READ exercises alternative 1 of P_EMPTYFILE_LEAK ALONE" $?
+grep -qE "$P_EMPTYFILE_LEAK" <<< "$SAMPLE_READ_ERROR"
+check "WITNESS: P_EMPTYFILE_LEAK still matches the string it forbids (SAMPLE_READ_ERROR)" $?
+_O7_ABL="$(o7_drop_alt "$P_EMPTYFILE_LEAK" 2)"
+grep -qE "$_O7_ABL" <<< "$SAMPLE_READ_ERROR"
+[ $? -ne 0 ]
+check "CONTROL: SAMPLE_READ_ERROR exercises alternative 2 of P_EMPTYFILE_LEAK ALONE" $?
+grep -qE "$P_EMPTYFILE_LEAK" <<< "$SAMPLE_BASH_LINENO"
+check "WITNESS: P_EMPTYFILE_LEAK still matches the string it forbids (SAMPLE_BASH_LINENO)" $?
+_O7_ABL="$(o7_drop_alt "$P_EMPTYFILE_LEAK" 3)"
+grep -qE "$_O7_ABL" <<< "$SAMPLE_BASH_LINENO"
+[ $? -ne 0 ]
+check "CONTROL: SAMPLE_BASH_LINENO exercises alternative 3 of P_EMPTYFILE_LEAK ALONE" $?
+
+P_IMPLIED_LABEL='implied'
+grep -qx "$P_IMPLIED_LABEL" <<< "$SAMPLE_IMPLIED_LABEL"
+check "WITNESS: P_IMPLIED_LABEL still matches the string it forbids (SAMPLE_IMPLIED_LABEL)" $?
+
+P_PATH_GUARD='is a directory|could not be read|could not be opened|is missing or not readable'
+grep -qE "$P_PATH_GUARD" <<< "$SAMPLE_IS_A_DIRECTORY"
+check "WITNESS: P_PATH_GUARD still matches the string it forbids (SAMPLE_IS_A_DIRECTORY)" $?
+_O7_ABL="$(o7_drop_alt "$P_PATH_GUARD" 1)"
+grep -qE "$_O7_ABL" <<< "$SAMPLE_IS_A_DIRECTORY"
+[ $? -ne 0 ]
+check "CONTROL: SAMPLE_IS_A_DIRECTORY exercises alternative 1 of P_PATH_GUARD ALONE" $?
+grep -qE "$P_PATH_GUARD" <<< "$SAMPLE_COULD_NOT_READ"
+check "WITNESS: P_PATH_GUARD still matches the string it forbids (SAMPLE_COULD_NOT_READ)" $?
+_O7_ABL="$(o7_drop_alt "$P_PATH_GUARD" 2)"
+grep -qE "$_O7_ABL" <<< "$SAMPLE_COULD_NOT_READ"
+[ $? -ne 0 ]
+check "CONTROL: SAMPLE_COULD_NOT_READ exercises alternative 2 of P_PATH_GUARD ALONE" $?
+grep -qE "$P_PATH_GUARD" <<< "$SAMPLE_COULD_NOT_OPEN"
+check "WITNESS: P_PATH_GUARD still matches the string it forbids (SAMPLE_COULD_NOT_OPEN)" $?
+_O7_ABL="$(o7_drop_alt "$P_PATH_GUARD" 3)"
+grep -qE "$_O7_ABL" <<< "$SAMPLE_COULD_NOT_OPEN"
+[ $? -ne 0 ]
+check "CONTROL: SAMPLE_COULD_NOT_OPEN exercises alternative 3 of P_PATH_GUARD ALONE" $?
+grep -qE "$P_PATH_GUARD" <<< "$SAMPLE_MISSING_UNREADABLE"
+check "WITNESS: P_PATH_GUARD still matches the string it forbids (SAMPLE_MISSING_UNREADABLE)" $?
+_O7_ABL="$(o7_drop_alt "$P_PATH_GUARD" 4)"
+grep -qE "$_O7_ABL" <<< "$SAMPLE_MISSING_UNREADABLE"
+[ $? -ne 0 ]
+check "CONTROL: SAMPLE_MISSING_UNREADABLE exercises alternative 4 of P_PATH_GUARD ALONE" $?
+
+P_GARBLED_JSON='is a not JSON'
+grep -q "$P_GARBLED_JSON" <<< "$SAMPLE_GARBLED_JSON"
+check "WITNESS: P_GARBLED_JSON still matches the string it forbids (SAMPLE_GARBLED_JSON)" $?
+
+P_LEFT_RUNNING='left running in Azure'
+grep -qi "$P_LEFT_RUNNING" <<< "$SAMPLE_LEFT_RUNNING"
+check "WITNESS: P_LEFT_RUNNING still matches the string it forbids (SAMPLE_LEFT_RUNNING)" $?
+
+P_EMPTYARG_LEAK='line [0-9]+:|unbound variable|read error'
+grep -qE "$P_EMPTYARG_LEAK" <<< "$SAMPLE_BASH_LINENO"
+check "WITNESS: P_EMPTYARG_LEAK still matches the string it forbids (SAMPLE_BASH_LINENO)" $?
+_O7_ABL="$(o7_drop_alt "$P_EMPTYARG_LEAK" 1)"
+grep -qE "$_O7_ABL" <<< "$SAMPLE_BASH_LINENO"
+[ $? -ne 0 ]
+check "CONTROL: SAMPLE_BASH_LINENO exercises alternative 1 of P_EMPTYARG_LEAK ALONE" $?
+grep -qE "$P_EMPTYARG_LEAK" <<< "$SAMPLE_UNBOUND_VAR"
+check "WITNESS: P_EMPTYARG_LEAK still matches the string it forbids (SAMPLE_UNBOUND_VAR)" $?
+_O7_ABL="$(o7_drop_alt "$P_EMPTYARG_LEAK" 2)"
+grep -qE "$_O7_ABL" <<< "$SAMPLE_UNBOUND_VAR"
+[ $? -ne 0 ]
+check "CONTROL: SAMPLE_UNBOUND_VAR exercises alternative 2 of P_EMPTYARG_LEAK ALONE" $?
+grep -qE "$P_EMPTYARG_LEAK" <<< "$SAMPLE_READ_ERROR"
+check "WITNESS: P_EMPTYARG_LEAK still matches the string it forbids (SAMPLE_READ_ERROR)" $?
+_O7_ABL="$(o7_drop_alt "$P_EMPTYARG_LEAK" 3)"
+grep -qE "$_O7_ABL" <<< "$SAMPLE_READ_ERROR"
+[ $? -ne 0 ]
+check "CONTROL: SAMPLE_READ_ERROR exercises alternative 3 of P_EMPTYARG_LEAK ALONE" $?
+
+P_READ_ERROR_BARE='read error'
+grep -q "$P_READ_ERROR_BARE" <<< "$SAMPLE_READ_ERROR"
+check "WITNESS: P_READ_ERROR_BARE still matches the string it forbids (SAMPLE_READ_ERROR)" $?
+
+P_STDIN_LEAK='read error|line [0-9]+:|unbound variable'
+grep -qE "$P_STDIN_LEAK" <<< "$SAMPLE_READ_ERROR"
+check "WITNESS: P_STDIN_LEAK still matches the string it forbids (SAMPLE_READ_ERROR)" $?
+_O7_ABL="$(o7_drop_alt "$P_STDIN_LEAK" 1)"
+grep -qE "$_O7_ABL" <<< "$SAMPLE_READ_ERROR"
+[ $? -ne 0 ]
+check "CONTROL: SAMPLE_READ_ERROR exercises alternative 1 of P_STDIN_LEAK ALONE" $?
+grep -qE "$P_STDIN_LEAK" <<< "$SAMPLE_BASH_LINENO"
+check "WITNESS: P_STDIN_LEAK still matches the string it forbids (SAMPLE_BASH_LINENO)" $?
+_O7_ABL="$(o7_drop_alt "$P_STDIN_LEAK" 2)"
+grep -qE "$_O7_ABL" <<< "$SAMPLE_BASH_LINENO"
+[ $? -ne 0 ]
+check "CONTROL: SAMPLE_BASH_LINENO exercises alternative 2 of P_STDIN_LEAK ALONE" $?
+grep -qE "$P_STDIN_LEAK" <<< "$SAMPLE_UNBOUND_VAR"
+check "WITNESS: P_STDIN_LEAK still matches the string it forbids (SAMPLE_UNBOUND_VAR)" $?
+_O7_ABL="$(o7_drop_alt "$P_STDIN_LEAK" 3)"
+grep -qE "$_O7_ABL" <<< "$SAMPLE_UNBOUND_VAR"
+[ $? -ne 0 ]
+check "CONTROL: SAMPLE_UNBOUND_VAR exercises alternative 3 of P_STDIN_LEAK ALONE" $?
+
+P_DIRFD_LEAK='read error|unbound variable'
+grep -qE "$P_DIRFD_LEAK" <<< "$SAMPLE_READ_ERROR"
+check "WITNESS: P_DIRFD_LEAK still matches the string it forbids (SAMPLE_READ_ERROR)" $?
+_O7_ABL="$(o7_drop_alt "$P_DIRFD_LEAK" 1)"
+grep -qE "$_O7_ABL" <<< "$SAMPLE_READ_ERROR"
+[ $? -ne 0 ]
+check "CONTROL: SAMPLE_READ_ERROR exercises alternative 1 of P_DIRFD_LEAK ALONE" $?
+grep -qE "$P_DIRFD_LEAK" <<< "$SAMPLE_UNBOUND_VAR"
+check "WITNESS: P_DIRFD_LEAK still matches the string it forbids (SAMPLE_UNBOUND_VAR)" $?
+_O7_ABL="$(o7_drop_alt "$P_DIRFD_LEAK" 2)"
+grep -qE "$_O7_ABL" <<< "$SAMPLE_UNBOUND_VAR"
+[ $? -ne 0 ]
+check "CONTROL: SAMPLE_UNBOUND_VAR exercises alternative 2 of P_DIRFD_LEAK ALONE" $?
+
+P_WRONLY_LEAK='read error|unbound variable|line [0-9]+:'
+grep -qE "$P_WRONLY_LEAK" <<< "$SAMPLE_READ_ERROR"
+check "WITNESS: P_WRONLY_LEAK still matches the string it forbids (SAMPLE_READ_ERROR)" $?
+_O7_ABL="$(o7_drop_alt "$P_WRONLY_LEAK" 1)"
+grep -qE "$_O7_ABL" <<< "$SAMPLE_READ_ERROR"
+[ $? -ne 0 ]
+check "CONTROL: SAMPLE_READ_ERROR exercises alternative 1 of P_WRONLY_LEAK ALONE" $?
+grep -qE "$P_WRONLY_LEAK" <<< "$SAMPLE_UNBOUND_VAR"
+check "WITNESS: P_WRONLY_LEAK still matches the string it forbids (SAMPLE_UNBOUND_VAR)" $?
+_O7_ABL="$(o7_drop_alt "$P_WRONLY_LEAK" 2)"
+grep -qE "$_O7_ABL" <<< "$SAMPLE_UNBOUND_VAR"
+[ $? -ne 0 ]
+check "CONTROL: SAMPLE_UNBOUND_VAR exercises alternative 2 of P_WRONLY_LEAK ALONE" $?
+grep -qE "$P_WRONLY_LEAK" <<< "$SAMPLE_BASH_LINENO"
+check "WITNESS: P_WRONLY_LEAK still matches the string it forbids (SAMPLE_BASH_LINENO)" $?
+_O7_ABL="$(o7_drop_alt "$P_WRONLY_LEAK" 3)"
+grep -qE "$_O7_ABL" <<< "$SAMPLE_BASH_LINENO"
+[ $? -ne 0 ]
+check "CONTROL: SAMPLE_BASH_LINENO exercises alternative 3 of P_WRONLY_LEAK ALONE" $?
+
+P_READS_CONFIG='reads the CONFIG, not Azure'
+grep -qF "$P_READS_CONFIG" <<< "$SAMPLE_READS_CONFIG"
+check "WITNESS: P_READS_CONFIG still matches the string it forbids (SAMPLE_READS_CONFIG)" $?
+
+P_CLOSED_FD_GUARD='stdin is closed|not readable \(opened write-only'
+grep -qE "$P_CLOSED_FD_GUARD" <<< "$SAMPLE_STDIN_CLOSED"
+check "WITNESS: P_CLOSED_FD_GUARD still matches the string it forbids (SAMPLE_STDIN_CLOSED)" $?
+_O7_ABL="$(o7_drop_alt "$P_CLOSED_FD_GUARD" 1)"
+grep -qE "$_O7_ABL" <<< "$SAMPLE_STDIN_CLOSED"
+[ $? -ne 0 ]
+check "CONTROL: SAMPLE_STDIN_CLOSED exercises alternative 1 of P_CLOSED_FD_GUARD ALONE" $?
+grep -qE "$P_CLOSED_FD_GUARD" <<< "$SAMPLE_WRONLY_FD"
+check "WITNESS: P_CLOSED_FD_GUARD still matches the string it forbids (SAMPLE_WRONLY_FD)" $?
+_O7_ABL="$(o7_drop_alt "$P_CLOSED_FD_GUARD" 2)"
+grep -qE "$_O7_ABL" <<< "$SAMPLE_WRONLY_FD"
+[ $? -ne 0 ]
+check "CONTROL: SAMPLE_WRONLY_FD exercises alternative 2 of P_CLOSED_FD_GUARD ALONE" $?
+
+P_STILL_RUNNING='still running in Azure'
+grep -qi "$P_STILL_RUNNING" <<< "$SAMPLE_STILL_RUNNING"
+check "WITNESS: P_STILL_RUNNING still matches the string it forbids (SAMPLE_STILL_RUNNING)" $?
+
+P_RETAIN_NOSEP='task retain --dry-run'
+grep -qE "$P_RETAIN_NOSEP" <<< "$SAMPLE_RETAIN_NOSEP"
+check "WITNESS: P_RETAIN_NOSEP still matches the string it forbids (SAMPLE_RETAIN_NOSEP)" $?
+
+P_WRITE_ONLY_WORD='write-only'
+grep -q "$P_WRITE_ONLY_WORD" <<< "$SAMPLE_WRONLY_FD"
+check "WITNESS: P_WRITE_ONLY_WORD still matches the string it forbids (SAMPLE_WRONLY_FD)" $?
+
+echo
 # Prove the splitter itself works before relying on it -- a splitter that
 # returned nothing would make every assertion below vacuous in a NEW way.
 grep -q 'opencp-dev-rg' <<< "$SEC_RETAINED"
 check "SELF-PROOF: the JSON splitter leaves the rendered report behind" $?
-grep -q '"sensitive"' <<< "$SEC_RETAINED"
+grep -q "$P_JSON_SENSITIVE" <<< "$SEC_RETAINED"
 [ $? -ne 0 ]
 check "SELF-PROOF: the JSON splitter removed the JSON pass-through" $?
 echo
@@ -231,7 +574,17 @@ check "rows are labelled UNKNOWN when the explicit list cannot be read" $?
 # split". The requirement is that no ROW IS LABELLED implied, not that the word
 # never appears -- a false positive in the opposite direction from this file's
 # other four, and the same root cause: matching text instead of structure.
-grep -qx 'implied' <<< "$(awk '/^ *(bastion|egress) /{print $2}' <<< "$BLOCK_NOEXPL")"
+# ROUND-1 REVIEW OF R-66, FINDING 4 -- THE ONE SITE WHERE THE "ALREADY PINNED"
+# CLAIM WAS FALSE. The subject here is not a captured output but a DERIVED
+# extraction, and the positives nearby pin `$BLOCK_NOEXPL`, not the awk's result.
+# Measured: neutering the awk program to `/^ZZZNOMATCH/` left both of these
+# assertions GREEN -- the derived-nothing route, wide open, in the two sites
+# the triage had counted as covered. The extraction is now bound and proven
+# non-empty before it is read.
+LABELS_NOEXPL="$(awk '/^ *(bastion|egress) /{print $2}' <<< "$BLOCK_NOEXPL")"
+[ -n "$LABELS_NOEXPL" ]
+check "SELF-PROOF: the label extraction for NOEXPL derives at least one row" $?
+grep -qx "$P_IMPLIED_LABEL" <<< "$LABELS_NOEXPL"
 [ $? -ne 0 ]
 check "and no ROW IS LABELLED implied (which would claim the advisory is silent on them)" $?
 [ "$RC_NOEXPL" -eq 0 ]; check "exit 0 with the sibling absent" $?
@@ -257,7 +610,7 @@ check "a scalar retained_resources still produces a SECTION (fail LOUD, not sile
 # to pass a flag through. The guide had it right; this did not.
 grep -qF 'task retain -- --dry-run' <<< "$(after_json "$OUT_SCALAR")"
 check "the recovery hint uses the RUNNABLE form (task retain -- --dry-run)" $?
-grep -qE 'task retain --dry-run' <<< "$(after_json "$OUT_SCALAR")"
+grep -qE "$P_RETAIN_NOSEP" <<< "$(after_json "$OUT_SCALAR")"
 [ $? -ne 0 ]
 check "and never the non-runnable form (task retain --dry-run)" $?
 [ "$RC_SCALAR" -eq 0 ]; check "exit 0 on the malformed-shape input" $?
@@ -283,7 +636,17 @@ echo
 echo "CASE 9: a MALFORMED retained_resources_explicit falls back to unknown, not implied"
 grep -q . <<< "$BLOCK_SCALAR_EXPL"
 check "the section still renders when the explicit sibling is a scalar" $?
-grep -qx 'implied' <<< "$(awk '/^ *(bastion|egress) /{print $2}' <<< "$BLOCK_SCALAR_EXPL")"
+# ROUND-1 REVIEW OF R-66, FINDING 4 -- THE ONE SITE WHERE THE "ALREADY PINNED"
+# CLAIM WAS FALSE. The subject here is not a captured output but a DERIVED
+# extraction, and the positives nearby pin `$BLOCK_SCALAR_EXPL`, not the awk's result.
+# Measured: neutering the awk program to `/^ZZZNOMATCH/` left both of these
+# assertions GREEN -- the derived-nothing route, wide open, in the two sites
+# the triage had counted as covered. The extraction is now bound and proven
+# non-empty before it is read.
+LABELS_SCALAR_EXPL="$(awk '/^ *(bastion|egress) /{print $2}' <<< "$BLOCK_SCALAR_EXPL")"
+[ -n "$LABELS_SCALAR_EXPL" ]
+check "SELF-PROOF: the label extraction for SCALAR_EXPL derives at least one row" $?
+grep -qx "$P_IMPLIED_LABEL" <<< "$LABELS_SCALAR_EXPL"
 [ $? -ne 0 ]
 check "no row is labelled implied on a malformed explicit sibling" $?
 grep -qi 'unknown' <<< "$BLOCK_SCALAR_EXPL"
@@ -509,7 +872,7 @@ check "a DIRECTORY does not render an empty report body" $?
 # never by a clause-3 assertion. Three arms, three pins.
 grep -q '^report: FAILED' <<< "$OUT_DIR"
 check "a DIRECTORY fails in report.sh's OWN voice (clause 3)" $?
-grep -qE 'read error|line [0-9]+:|unbound variable' <<< "$OUT_DIR"
+grep -qE "$P_STDIN_LEAK" <<< "$OUT_DIR"
 [ $? -ne 0 ]
 check "a DIRECTORY leaks NO bash internals (clause 3)" $?
 OUT_MISS="$(bash scripts/report.sh "$BADDIR/does-not-exist.json" 2>&1)"; RC_MISS=$?
@@ -529,7 +892,7 @@ check "a MISSING file exits non-zero (got $RC_MISS)" $?
 # round 11, one round after the sentence declared the branch closed.
 grep -q '^report: FAILED' <<< "$OUT_MISS"
 check "a MISSING file fails in report.sh's OWN voice (clause 3)" $?
-grep -qE 'No such file|read error|line [0-9]+:' <<< "$OUT_MISS"
+grep -qE "$P_MISS_LEAK" <<< "$OUT_MISS"
 [ $? -ne 0 ]
 check "a MISSING file leaks NO bash internals (clause 3)" $?
 UNREADABLE="$BADDIR/noperm.json"
@@ -545,7 +908,7 @@ else
   check "an UNREADABLE file exits non-zero (got $RC_PERM)" $?
   grep -q '^report: FAILED' <<< "$OUT_PERM"
   check "an UNREADABLE file fails in report.sh's OWN voice (clause 3)" $?
-  grep -qE 'Permission denied|read error|line [0-9]+:' <<< "$OUT_PERM"
+  grep -qE "$P_PERM_LEAK" <<< "$OUT_PERM"
   [ $? -ne 0 ]
   check "an UNREADABLE file leaks NO bash internals (clause 3)" $?
 fi
@@ -623,7 +986,7 @@ check "SELF-PROOF: a /dev/fd/N process-substitution path is NOT a regular file" 
 OUT_DEVNULL="$(bash scripts/report.sh /dev/null 2>&1)"; RC_DEVNULL=$?
 grep -q 'the document is empty' <<< "$OUT_DEVNULL"
 check "/dev/null is rejected for its CONTENT, with the empty-document message (rc $RC_DEVNULL)" $?
-grep -qE 'is a directory|could not be read|could not be opened|is missing or not readable' <<< "$OUT_DEVNULL"
+grep -qE "$P_PATH_GUARD" <<< "$OUT_DEVNULL"
 [ $? -ne 0 ]
 check "/dev/null is NOT rejected by any path or descriptor guard" $?
 
@@ -691,7 +1054,7 @@ check "a CLOSED fd 0 exits non-zero (got $RC_CLOSED)" $?
 grep -q 'unbound variable' <<< "$OUT_CLOSED"
 [ $? -ne 0 ]
 check "no 'unbound variable' leaks from the read loop" $?
-grep -q 'read error' <<< "$OUT_CLOSED"
+grep -q "$P_READ_ERROR_BARE" <<< "$OUT_CLOSED"
 [ $? -ne 0 ]
 check "no bare bash 'read error' leaks to the operator" $?
 grep -q '^report: FAILED' <<< "$OUT_CLOSED"
@@ -708,7 +1071,7 @@ check "the operator gets report.sh's own 'report: FAILED' line" $?
 OUT_EOF="$(bash scripts/report.sh < /dev/null 2>&1)"; RC_EOF=$?
 grep -q 'the document is empty' <<< "$OUT_EOF"
 check "SELF-PROOF: </dev/null (EOF) is rejected for CONTENT, not as a closed fd (rc $RC_EOF)" $?
-grep -qE 'stdin is closed|not readable \(opened write-only' <<< "$OUT_EOF"
+grep -qE "$P_CLOSED_FD_GUARD" <<< "$OUT_EOF"
 [ $? -ne 0 ]
 check "SELF-PROOF: an EOF stdin is NOT caught by the closed-fd guard" $?
 
@@ -728,7 +1091,7 @@ check "SELF-PROOF: an EOF stdin is NOT caught by the closed-fd guard" $?
 OUT_WO="$(bash scripts/report.sh 0>/dev/null 2>&1)"; RC_WO=$?
 [ "$RC_WO" -ne 0 ]
 check "a WRITE-ONLY fd 0 exits non-zero (got $RC_WO)" $?
-grep -qE 'read error|unbound variable|line [0-9]+:' <<< "$OUT_WO"
+grep -qE "$P_WRONLY_LEAK" <<< "$OUT_WO"
 [ $? -ne 0 ]
 check "a WRITE-ONLY fd 0 leaks NO bash internals (clause 3)" $?
 grep -q '^report: FAILED' <<< "$OUT_WO"
@@ -772,7 +1135,7 @@ if [ -r "$EIO_PATH" ] && ! { IFS= read -r -N 1 _p < "$EIO_PATH"; } 2>/dev/null; 
   OUT_EIO="$(bash scripts/report.sh "$EIO_PATH" 2>&1)"; RC_EIO=$?
   [ "$RC_EIO" -ne 0 ]
   check "a readable PATH whose read(2) FAILS exits non-zero (got $RC_EIO)" $?
-  grep -qE 'read error|line [0-9]+:|unbound variable' <<< "$OUT_EIO"
+  grep -qE "$P_STDIN_LEAK" <<< "$OUT_EIO"
   [ $? -ne 0 ]
   check "a failing read(2) on the ARGUMENT branch leaks no bash internals" $?
   grep -q '^report: FAILED' <<< "$OUT_EIO"
@@ -814,7 +1177,7 @@ OUT_EMPTY="$(bash scripts/report.sh "$EMPTY_DIR/empty.json" 2>&1)"; RC_EMPTY=$?
 check "an EMPTY regular file is REJECTED, not rendered as (no outputs) (got rc $RC_EMPTY)" $?
 grep -q 'the document is empty' <<< "$OUT_EMPTY"
 check "SELF-PROOF: an empty file gets the EMPTY-DOCUMENT message..." $?
-grep -qE 'could not be read|read error|line [0-9]+:' <<< "$OUT_EMPTY"
+grep -qE "$P_EMPTYFILE_LEAK" <<< "$OUT_EMPTY"
 [ $? -ne 0 ]
 check "SELF-PROOF: ...and NOT the could-not-be-read one, so the probe still distinguishes them" $?
 rm -rf "$EMPTY_DIR"
@@ -843,7 +1206,7 @@ check "a DIRECTORY on fd 0 exits non-zero (got $RC_DIRFD)" $?
 grep -qF '(no outputs)' <<< "$OUT_DIRFD"
 [ $? -ne 0 ]
 check "a DIRECTORY on fd 0 does not render an empty report at rc 0" $?
-grep -qE 'read error|unbound variable' <<< "$OUT_DIRFD"
+grep -qE "$P_DIRFD_LEAK" <<< "$OUT_DIRFD"
 [ $? -ne 0 ]
 check "no bash internals leak from the stdin branch" $?
 grep -q '^report: FAILED' <<< "$OUT_DIRFD"
@@ -859,7 +1222,7 @@ check "the operator gets report.sh's own 'report: FAILED' line" $?
 # contract banner counted it as one of five.
 grep -q 'is a directory, not a JSON document' <<< "$OUT_DIRFD"
 check "the message SAYS directory, not 'opened write-only?' (the guard really ran)" $?
-grep -q 'write-only' <<< "$OUT_DIRFD"
+grep -q "$P_WRITE_ONLY_WORD" <<< "$OUT_DIRFD"
 [ $? -ne 0 ]
 check "the directory case does not borrow the write-only wording" $?
 # SELF-PROOF: fd 0 really was a directory for that child -- otherwise the case
@@ -890,10 +1253,10 @@ rmdir "$DIRFD"
 #           ROUND-12 FINDINGS 3, 4 and 8.
 echo "CASE 21: a stream whose read(2) FAILS is rejected, not rendered empty"
 SOCK_OUT="$(timeout 30 python3 -I tests/data/listening_socket_stdin.py scripts/report.sh 2>&1)"
-grep -q '^RC=0' <<< "$SOCK_OUT"
+grep -q "$P_RC_ZERO" <<< "$SOCK_OUT"
 [ $? -ne 0 ]
 check "a LISTENING-socket stdin does not exit 0 (clause 2)" $?
-grep -qE 'read error|line [0-9]+:|unbound variable' <<< "$SOCK_OUT"
+grep -qE "$P_STDIN_LEAK" <<< "$SOCK_OUT"
 [ $? -ne 0 ]
 check "a LISTENING-socket stdin leaks no bash internals (clause 3)" $?
 # ANCHORED TO EITHER A LINE START OR THE FIXTURE'S OWN WRAPPER. The socket
@@ -943,10 +1306,10 @@ rm -rf "$SOCK_DIR"
 # string it was not written about is not evidence of what its label says.
 # ROUND-12 FINDING 8 -- the same socket, passed as a FILE ARGUMENT.
 ARG_SOCK="$(timeout 30 python3 -I tests/data/listening_socket_arg.py scripts/report.sh 2>&1)"
-grep -q '^RC=0' <<< "$ARG_SOCK"
+grep -q "$P_RC_ZERO" <<< "$ARG_SOCK"
 [ $? -ne 0 ]
 check "a /dev/fd/N socket ARGUMENT exits non-zero" $?
-grep -qE 'No such device|line [0-9]+:|read error' <<< "$ARG_SOCK"
+grep -qE "$P_SOCK_ARG_LEAK" <<< "$ARG_SOCK"
 [ $? -ne 0 ]
 check "a /dev/fd/N socket ARGUMENT leaks no bash internals (clause 3)" $?
 grep -qE '(^|STDERR<<<)report: FAILED' <<< "$ARG_SOCK"
@@ -1067,7 +1430,7 @@ check "the sibling banner does NOT claim 'Cannot list retained levels'" $?
 OUT_PRI="$(bash scripts/report.sh tests/data/retained_scalar_terraform_output.json 2>&1)"
 grep -q 'Cannot list retained levels' <<< "$OUT_PRI"
 check "the PRIMARY banner still says it, because there the levels really are unlistable" $?
-grep -qE '^ *bastion' <<< "$OUT_PRI"
+grep -qE "$P_BASTION_ANY" <<< "$OUT_PRI"
 [ $? -ne 0 ]
 check "SELF-PROOF: the primary-malformed render really has no level list" $?
 
@@ -1164,7 +1527,7 @@ check "SELF-PROOF: the extracted header is the FULL line, not the bare phrase ($
 
 # THE ASSERTION. The header is the line an operator reads first and the one
 # that was false.
-grep -qi 'still running in Azure' <<< "$HDR_22"
+grep -qi "$P_STILL_RUNNING" <<< "$HDR_22"
 [ $? -ne 0 ]
 check "the header does NOT assert the levels are still running in Azure" $?
 
@@ -1202,7 +1565,7 @@ check "the section still carries the RETAIN WAS column" $?
 # surface where it holds to one where it does not -- round-14 F1's class,
 # found two rounds later -- and the "Reflects the LAST APPLY" footer
 # contradicted it inside the same section. Both halves pinned.
-grep -qF 'reads the CONFIG, not Azure' <<< "$SEC_22"
+grep -qF "$P_READS_CONFIG" <<< "$SEC_22"
 [ $? -ne 0 ]
 check "the section does NOT claim to read the CONFIG rather than state" $?
 grep -qi 'LAST APPLY' <<< "$SEC_22_FLAT"
@@ -1236,7 +1599,7 @@ check "an empty-string argument does not HANG (rc 124 is the timeout firing)" $?
 check "an empty-string argument exits non-zero (clause 2)" $?
 grep -q '^report: FAILED' <<< "$EMPTY_ARG"
 check "an empty-string argument gets report.sh's own voice (clause 3)" $?
-grep -qE 'line [0-9]+:|unbound variable|read error' <<< "$EMPTY_ARG"
+grep -qE "$P_EMPTYARG_LEAK" <<< "$EMPTY_ARG"
 [ $? -ne 0 ]
 check "an empty-string argument leaks no bash internals (clause 3)" $?
 grep -qF '(no outputs)' <<< "$EMPTY_ARG"
@@ -1328,7 +1691,7 @@ ADVISORY="$(sed -n 's/^ *error_message *= *"\(.*\)"$/\1/p' validation.tf \
             | grep -F 'advisory (PRD R-8)' | sed -n '1p')"
 [ -n "$ADVISORY" ]
 check "SELF-PROOF: the advisory was extracted from the SHIPPED validation.tf" $?
-grep -qi 'left running in Azure' <<< "$ADVISORY"
+grep -qi "$P_LEFT_RUNNING" <<< "$ADVISORY"
 [ $? -ne 0 ]
 check "the advisory does NOT assert the levels are left running in Azure" $?
 grep -qiE 'never deployed|if .*deployed|were deployed' <<< "$ADVISORY"
@@ -1521,7 +1884,7 @@ OUT_TRUNC="$(printf '%s' '{"a":{"value":"b"}' | bash scripts/report.sh 2>&1)"; R
 check "a TRUNCATED document exits non-zero" $?
 grep -q '^report: FAILED' <<< "$OUT_TRUNC"
 check "a TRUNCATED document gets report.sh's own voice, anchored" $?
-grep -q 'is a not JSON' <<< "$OUT_TRUNC"
+grep -q "$P_GARBLED_JSON" <<< "$OUT_TRUNC"
 [ $? -ne 0 ]
 check "a TRUNCATED document does NOT say 'is a not JSON'" $?
 grep -qi 'not valid JSON' <<< "$OUT_TRUNC"
@@ -1559,7 +1922,7 @@ MD_IN="$({ cat "$RETAINED_JSON"; echo '{}'; } | bash scripts/report.sh 2>&1)"; R
 check "a multi-document STDIN stream exits non-zero (clause 2)" $?
 grep -q '^report: FAILED' <<< "$MD_IN"
 check "a multi-document STDIN stream gets report.sh's own voice, anchored" $?
-grep -qE '^ *absent ' <<< "$MD_IN"
+grep -qE "$P_ABSENT_ROW" <<< "$MD_IN"
 [ $? -ne 0 ]
 check "a multi-document STDIN stream does NOT fabricate a level named 'absent'" $?
 grep -q 'RETAIN WAS' <<< "$MD_IN"
@@ -1571,7 +1934,7 @@ MD_DIR="$(o7_mktemp_d)"; { cat "$RETAINED_JSON"; echo '{}'; } > "$MD_DIR/two.jso
 MD_ARG="$(bash scripts/report.sh "$MD_DIR/two.json" 2>&1)"; RC_MD_ARG=$?
 [ "$RC_MD_ARG" -ne 0 ]
 check "ONE file holding TWO documents exits non-zero" $?
-grep -qE '^ *absent ' <<< "$MD_ARG"
+grep -qE "$P_ABSENT_ROW" <<< "$MD_ARG"
 [ $? -ne 0 ]
 check "ONE file holding TWO documents fabricates no level either" $?
 # SELF-PROOF: the fixture really is multi-document, so this is not re-testing
@@ -1796,7 +2159,7 @@ grep -q '^report: FAILED' <<< "$OUT_DUP"
 check "a duplicate-key document gets report.sh's own voice, anchored (clause 3)" $?
 grep -qi 'duplicate' <<< "$OUT_DUP"
 check "the message says the document has a duplicate key" $?
-grep -qE '^ *bastion ' <<< "$OUT_DUP"
+grep -qE "$P_BASTION_ROW" <<< "$OUT_DUP"
 [ $? -ne 0 ]
 check "a duplicate-key document renders NO table (the false report is gone)" $?
 # ROUND-24 FINDING 1 -- THE ROUND-23 GUARD MISSED A WHOLE SUB-CLASS, AND THE
@@ -2085,7 +2448,7 @@ OUT_NUL_ARG="$(bash scripts/report.sh "$NUL_DIR/nul.json" 2>&1)"; RC_NUL_ARG=$?
 check "a NUL-bearing ARGUMENT exits non-zero" $?
 grep -q '^report: FAILED' <<< "$OUT_NUL_ARG"
 check "a NUL-bearing ARGUMENT gets report.sh's own voice, anchored" $?
-grep -qE '^ *bastion ' <<< "$OUT_NUL_ARG"
+grep -qE "$P_BASTION_ROW" <<< "$OUT_NUL_ARG"
 [ $? -ne 0 ]
 check "a NUL-bearing ARGUMENT renders NO altered level name" $?
 # THE STDIN BRANCH, which has no rewind and is the one scripts/output.sh uses.
@@ -2142,7 +2505,7 @@ check "SELF-PROOF: a DEPTH-1 occurrence count cannot see a nested duplicate" $?
 check "a duplicate key INSIDE an entry exits non-zero" $?
 grep -q '^report: FAILED' <<< "$OUT_NEST"
 check "a nested duplicate gets report.sh's own voice, anchored" $?
-grep -qE '^ *bastion ' <<< "$OUT_NEST"
+grep -qE "$P_BASTION_ROW" <<< "$OUT_NEST"
 [ $? -ne 0 ]
 check "a nested duplicate renders NO table (the false list is gone)" $?
 # ---- the ESCAPED NUL ----
@@ -2163,7 +2526,7 @@ OUT_ESC="$(bash scripts/report.sh "$ESC_DIR/esc.json" 2>&1)"; RC_ESC=$?
 check "an ESCAPED-NUL document exits non-zero" $?
 grep -q '^report: FAILED' <<< "$OUT_ESC"
 check "an ESCAPED-NUL document gets report.sh's own voice, anchored" $?
-grep -qE '^ *bastion ' <<< "$OUT_ESC"
+grep -qE "$P_BASTION_ROW" <<< "$OUT_ESC"
 [ $? -ne 0 ]
 check "an ESCAPED-NUL document renders NO altered level name" $?
 grep -qE 'warning: command substitution|ignored null byte' <<< "$OUT_ESC"
@@ -2374,12 +2737,12 @@ check "CASE 34 SELF-PROOF: the document never lists egress as EXPLICIT" $?
 c34_doc '' > "$C34_DIR/b.json"
 OUT_C34B="$(bash scripts/report.sh "$C34_DIR/b.json" 2>&1)"
 ROWS_C34B="$(c34_rows "$OUT_C34B")"
-grep -q 'STATED DEPLOYED' <<< "$OUT_C34B"
+grep -q "$P_STATED_DEPLOYED" <<< "$OUT_C34B"
 [ $? -ne 0 ]
 check "CASE 34: dropping retained_resources_deployed REMOVES the STATED DEPLOYED row" $?
 grep -qE '^  egress[[:space:]]+implied' <<< "$ROWS_C34B"
 check "CASE 34: ...and egress falls back to implied, so the label tracks that key alone" $?
-grep -q 'RETAINED (unexpected shape)' <<< "$OUT_C34B"
+grep -q "$P_UNEXPECTED_SHAPE" <<< "$OUT_C34B"
 [ $? -ne 0 ]
 check "CASE 34: an ABSENT deployed key raises NO banner (every pre-E-2 state is absent)" $?
 
@@ -2394,7 +2757,7 @@ grep -q 'only STATED-DEPLOYED severity is unavailable' <<< "$OUT_C34C"
 check "CASE 34: ...with the consequence line naming what is LOST, not the level list" $?
 [ "$(c34_rows "$OUT_C34C" | grep -acE '^  (bastion|egress|network) ')" -eq 3 ]
 check "CASE 34: ...and all three levels still render, so nothing but severity is lost" $?
-grep -q 'STATED DEPLOYED' <<< "$OUT_C34C"
+grep -q "$P_STATED_DEPLOYED" <<< "$OUT_C34C"
 [ $? -ne 0 ]
 check "CASE 34: ...and no row INVENTS the severe label from an unreadable value" $?
 

@@ -46,6 +46,13 @@ cover to weakest:
      and NOTHING ELSE. For an ALTERNATION it takes ONE SAMPLE PER BRANCH: a
      single sample witnesses the branch it happens to match and leaves every
      other free to rot, which is the F3 finding of the same review.
+     Per-branch only MEANS something if each sample exercises one branch. The
+     suite proves that with an ABLATION CONTROL -- the same sample against the
+     pattern with that branch removed, DERIVED from the bound pattern at run
+     time rather than copied, so it cannot drift from its parent. A derived
+     pattern does not resolve here and this tool neither sees nor counts it;
+     what makes a SAMPLE_ subject a WITNESS is that the name resolves through
+     `bindings()` to a hand-written literal, never the name itself.
   4. DEFERRED -- not an exemption at all but an admission: the instances are
      real and a named backlog row owns them. Bounded and self-liquidating by
      assertion; see the table.
@@ -101,28 +108,27 @@ ALLOWLIST = {
 # dict would be R-64's fail-open with a new name, and no comment would make
 # that false.
 #
-# Operator decision, 2026-11-24: R-65 closes the scanner and the rest of the
-# tree; R-66 takes this suite, which carries 25 of the 30 instances the
-# repaired scanner first reported.
-# PINNED ON BOTH AXES. The first version pinned only MEMBERSHIP, which round 2
-# showed was half a guard: appending a brand-new negative-only assertion to the
-# deferred suite left the sweep at rc 0 and the gate at 16 passed, 0 failed.
-# A file that can absorb unlimited new instances is an amnesty zone, which is
-# R-64's two-tier fail-open narrowed to one file rather than abolished. So the
-# entry carries a CEILING: growth reddens, shrinkage is free, and the ceiling
-# is the count measured when the deferral was agreed.
-DEFERRED = {
-    "tests/test_o07_retained.sh": {
-        "row": "R-66",
-        "max": 25,
-        "why": "25 instances, at least three distinct causes (mixed "
-               "interpreter/repo-owned alternations, repo-owned strings with "
-               "no emitter, and patterns whose positive may sit in an idiom "
-               "polarity() still cannot read). Triage before fixing: R-65's "
-               "own first list of 8 was what a scanner blind to a third of "
-               "the tree could see.",
-    },
-}
+# EMPTY, AND THAT IS THE POINT. R-65 parked its measured residual here -- the
+# 25 instances in tests/test_o07_retained.sh -- behind an entry naming R-66.
+# R-66 closed all 25 and DELETED the entry rather than re-pointing it at
+# another row, because a parking space that is never vacated is an amnesty.
+#
+# THE RULES BELOW STILL APPLY TO ANYTHING ADDED HERE, and they are not
+# decoration now that the table is empty: `--selftest` rejects an entry with
+# no owning row, no instance ceiling or a reason too short to be one, and
+# tests/test_r64_negative_only.sh plants exactly such an entry in a COPY and
+# requires that rejection. That is what keeps the bound alive across the gap
+# between one deferral and the next.
+#
+# PINNED ON BOTH AXES, which is the shape any future entry inherits. The first
+# version pinned only MEMBERSHIP, and round 2 showed that was half a guard:
+# appending a brand-new negative-only assertion to the deferred suite left the
+# sweep at rc 0 and the gate at 16 passed, 0 failed. A file that can absorb
+# unlimited new instances is R-64's two-tier fail-open narrowed to one file
+# rather than abolished. So an entry carries a CEILING: growth reddens,
+# shrinkage is free, and the ceiling is the count measured when the deferral
+# was agreed.
+DEFERRED = {}
 
 # Diagnostics whose SPELLING IS OWNED BY THE INTERPRETER OR THE OS, not by this
 # repo. R-64 allowlisted `Traceback` with exactly this reason -- requiring the
@@ -243,7 +249,7 @@ def _is_command_position(line, start):
     if before[-1] in "|;&({`":
         return True
     # Walk the preceding words RIGHT TO LEFT, stepping over options. Measured:
-    # `| xargs -0 grep -inH '...'` in tests/test_o07_retained.sh:1401 is a real
+    # `| xargs -0 grep -inH '...'` in tests/test_o07_retained.sh:1764 is a real
     # call, and taking only the LAST word found `-0` and rejected it. `-exec`
     # is itself a keyword, so it matches before the option skip can swallow it.
     for word in reversed(before.split()):
@@ -827,7 +833,19 @@ def scan(text):
                 if verdict == UNCLASSIFIED and _compared_to_literal(lines, i, pat):
                     verdict = POSITIVE
                 subj = subject_of(payload) or ""
-                if verdict == POSITIVE and re.match(r"^\$\{?SAMPLE_", subj):
+                # A SAMPLE_ SUBJECT IS ONLY A WITNESS IF IT RESOLVES TO A
+                # HAND-WRITTEN LITERAL. Round-1 review of R-66, finding 3: this
+                # was keyed on the variable NAME alone, so any subject spelt
+                # SAMPLE_* was treated as apparatus. Measured: the ONE entry
+                # the tier held tree-wide was tests/test_r45_shell_surface.sh's
+                # `$SAMPLE_OUT`, a FILE that `ns_run ... > "$SAMPLE_OUT"` fills
+                # with real tool output -- a real assertion, relabelled as
+                # apparatus by its name. `bindings()` admits only a
+                # single-quoted value with no expansion in it, so requiring the
+                # name to resolve there is exactly the "hand-written literal"
+                # test the comment always claimed to make.
+                m_sample = re.fullmatch(r"\$\{?(SAMPLE_[A-Za-z0-9_]*)\}?", subj)
+                if verdict == POSITIVE and m_sample and m_sample.group(1) in binds:
                     verdict = WITNESS
                 found.setdefault(pat, {}).setdefault(verdict, []).append(i + 1)
     return found
@@ -1218,6 +1236,31 @@ grep -q "$P_FORBIDDEN" <<< "$SAMPLE_FORBIDDEN" \\
   || check "and the pattern still matches what it forbids" 1
 """, {"MUST NOT APPEAR": None}, []),
 
+    # BOTH DIRECTIONS of the literal-binding requirement. The name alone is
+    # not enough, and a case for only the accepting direction would be passed
+    # by a rule that accepts everything -- which is what it replaced.
+    ("a SAMPLE_ subject that is NOT a bound literal stays a full positive", """
+SAMPLE_REAL_OUT="$(mktemp)"
+run_the_tool > "$SAMPLE_REAL_OUT"
+grep -q 'DERIVED' <<< "$OUT" \\
+  && check "it is absent" 1 \\
+  || check "it is absent" 0
+grep -q 'DERIVED' < "$SAMPLE_REAL_OUT" \\
+  && check "and the real run emits it" 0 \\
+  || check "and the real run emits it" 1
+""", {"DERIVED": {POSITIVE, NEGATIVE}}, []),
+
+    ("...while one that IS a bound literal is only a WITNESS", """
+P_LIT='DERIVED2'
+SAMPLE_LIT='a line carrying DERIVED2 in it'
+grep -q "$P_LIT" <<< "$OUT" \\
+  && check "it is absent" 1 \\
+  || check "it is absent" 0
+grep -q "$P_LIT" <<< "$SAMPLE_LIT" \\
+  && check "and the pattern still matches what it forbids" 0 \\
+  || check "and the pattern still matches what it forbids" 1
+""", {"DERIVED2": {WITNESS, NEGATIVE}}, []),
+
     ("a brace inside a QUOTED awk program does not open a block", """
 _x="$(awk '/^A/ {print} END {print "z"}' "$F")"
 grep -q 'AFTERAWK' "$OUT" \\
@@ -1387,6 +1430,13 @@ def selftest():
                 if got not in ({POSITIVE, NEGATIVE}, {WITNESS, NEGATIVE}):
                     failures.append(f"{name}: {pat!r} classified {got or 'NOT FOUND'}, "
                                     f"expected both directions")
+            elif isinstance(pol, (set, frozenset)):
+                # A pattern can legitimately carry TWO verdicts -- a real
+                # NEGATIVE and the CONTROL beside it -- and the fail-open
+                # guard below is only expressible if a case can say so.
+                if got != set(pol):
+                    failures.append(f"{name}: {pat!r} classified {got or 'NOT FOUND'}, "
+                                    f"expected {sorted(pol)}")
             elif got != {pol}:
                 failures.append(f"{name}: {pat!r} classified {got or 'NOT FOUND'}, expected {pol}")
         got_flagged = negative_only(found)
