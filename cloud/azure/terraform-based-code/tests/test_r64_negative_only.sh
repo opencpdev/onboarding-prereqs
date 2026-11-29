@@ -227,6 +227,65 @@ cp "$SELF_DIR/tests/negative_only.py" "$R64_DEFER_TMP/pristine.py"
   || check "a malformed DEFERRED entry is STILL rejected, with the table empty" 1
 rm -rf "$R64_DEFER_TMP"
 
+# -----------------------------------------------------------------------------
+# WHAT `bindings()` MAY READ (R-68). A pattern this tool cannot resolve is not
+# reported as uncovered -- `pattern_of` returns None and the grep is skipped
+# entirely, so the assertion is not there at all. That is the invisible half of
+# this gate, and it is asserted HERE as well as in `--selftest` because a
+# selftest is a claim the tool makes about itself: weaken a case and the tool
+# still passes its own suite.
+#
+# BOTH DIRECTIONS, because a rule with only its accepting half has never been
+# seen to refuse anything.
+R68_BIND="$(cd "$SELF_DIR" && python3 - <<'EOF' 2>&1
+import sys; sys.path.insert(0, "tests")
+from negative_only import bindings
+src = "\n".join([
+    r"P_ESC='a message naming \$TARGETS_FILE'",
+    r"P_COMMENT='a quoted value'   # ...followed by a comment",
+    r"P_HASH='issue #42 is not fixed'",
+    'P_LIVE="$SOME_DIR/report.json"',
+    'P_CAT="azurerm_key_vault""_secret"',
+])
+b = bindings(src)
+for k in ("P_ESC", "P_COMMENT", "P_HASH", "P_LIVE", "P_CAT"):
+    print(f"{k}={b.get(k, '<REFUSED>')}")
+EOF
+)"
+grep -qxF 'P_ESC=a message naming \$TARGETS_FILE' <<< "$R68_BIND" \
+  && check "an ESCAPED dollar resolves -- the value is determined, so the pattern is read" 0 \
+  || { printf '%s\n' "$R68_BIND" | sed 's/^/     /'
+       check "an ESCAPED dollar resolves -- the value is determined, so the pattern is read" 1; }
+grep -qxF 'P_LIVE=<REFUSED>' <<< "$R68_BIND" \
+  && check "...and a LIVE expansion is still refused, so no subject is invented" 0 \
+  || check "...and a LIVE expansion is still refused, so no subject is invented" 1
+grep -qxF 'P_COMMENT=a quoted value' <<< "$R68_BIND" \
+  && check "a TRAILING COMMENT does not hide the binding, and is not part of the value" 0 \
+  || check "a TRAILING COMMENT does not hide the binding, and is not part of the value" 1
+grep -qxF 'P_HASH=issue #42 is not fixed' <<< "$R68_BIND" \
+  && check "...and a '#' INSIDE the value is part of the pattern, not a comment" 0 \
+  || check "...and a '#' INSIDE the value is part of the pattern, not a comment" 1
+grep -qxF 'P_CAT=azurerm_key_vault_secret' <<< "$R68_BIND" \
+  && check "adjacent quoted segments CONCATENATE, as the shell does" 0 \
+  || check "adjacent quoted segments CONCATENATE, as the shell does" 1
+
+# ...and the RESIDUE IS DERIVED BY THE RUN. R-68's own row cell said 677
+# bindings were dropped for a `$`; the tree held 709 two days later. A figure
+# that is printed by the thing it describes cannot go stale inside its own
+# commit (STOPPING RULE 3), so the banner carries it and this asserts it is
+# there, non-zero, and broken down by reason rather than lumped.
+P_BIND_RESIDUE='^negative_only: [1-9][0-9]* assignment\(s\) name no fixed string'
+grep -qE "$P_BIND_RESIDUE" <<< "$SWEEP_OUT" \
+  && check "the sweep PRINTS how many assignments it could not resolve, derived" 0 \
+  || check "the sweep PRINTS how many assignments it could not resolve, derived" 1
+SAMPLE_BIND_RESIDUE='negative_only: 1241 assignment(s) name no fixed string, so no pattern of theirs is read: 1169 a live expansion'
+grep -qE "$P_BIND_RESIDUE" <<< "$SAMPLE_BIND_RESIDUE" \
+  && check "WITNESS: and that pattern still matches a real residue line" 0 \
+  || check "WITNESS: and that pattern still matches a real residue line" 1
+grep -qE 'a live expansion' <<< "$SWEEP_OUT" \
+  && check "...and names a REASON, so the residue can be shrunk rather than only counted" 0 \
+  || check "...and names a REASON, so the residue can be shrunk rather than only counted" 1
+
 # THE PATHSPEC MUST STILL REACH THE FILES. `scanned 34` proves a count, not a
 # membership: a pathspec that found 34 OTHER files would print the same line.
 # These five are named because each was a measured instance of this family --

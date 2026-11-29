@@ -202,6 +202,26 @@ UNREADABLE_IDIOM = {
         "Contains NO grep assertion at all. Its only occurrence of the word was "
         "a binary name in a `for b in ... grep ...` shim list, which this tool "
         "read as a call until the command-position rule was added.",
+    "tests/test_m10_up_level.sh":
+        "EVERY grep in it feeds a VARIABLE rather than an assertion: some "
+        "accumulate into `_unjustified`/`_not_absent` inside a `while` loop "
+        "whose verdict is a later `check` on that variable, and some are "
+        "`$(grep -c ...)` counts compared by `case`. Several of the patterns "
+        "carry an unexpanded loop variable (`$_res`, `$_key`), so they name no "
+        "fixed string either, and its assertions are `check` calls driven by "
+        "`case` statements and bracket tests. ADDED AT R-68: the suite was "
+        "counted as enforced on the strength of ONE of those greps, which the "
+        "chain reader scored POSITIVE from a `check` belonging to the "
+        "construct after it. Reading it correctly leaves nothing readable "
+        "here, which is a truer answer than the one it replaced. THE COUNTS "
+        "THIS REASON USED TO CARRY ARE GONE, not corrected: round 1 of R-68's "
+        "review measured one of them (`177 assertions`) as underivable by any "
+        "method and the suite reporting a different figure at every gate log, "
+        "and a second (`eleven lines away`) as simply false here -- it had "
+        "been copied from the tests/test_n02_secrets.sh case, where it is "
+        "true. An ungated number in a comment is to be deleted, not retyped "
+        "(STOPPING RULE 3), and this entry is the one place whose only "
+        "machine check is that the reason is long enough to be one.",
     "tests/test_m12_lint_policy.sh":
         "Routes every assertion through `has()`/`file_has()`, both of which are "
         "`[[ $1 == *\"$2\"* ]]`. Its three real greps build FIXTURES (`grep -v "
@@ -322,7 +342,23 @@ _CHECK_RC = re.compile(r'\bcheck\s+' + _DESC + r'\s+"?\$\?"?')
 # `&& ok "desc"` / `|| bad "desc"` -- tests/test_n09_guide.sh's whole idiom.
 _OK = re.compile(r'\bok\s+' + _DESC)
 _BAD = re.compile(r'\bbad\s+' + _DESC)
-_BIND = re.compile(r"""^([A-Z_][A-Z0-9_]*)=(['"])(.*)\2\s*$""")
+# `NAME=` and everything after it. The RHS is handed to `_resolve_rhs`, which
+# reads it as the shell does rather than as one greedy quoted run. The regex it
+# replaced was `^([A-Z_][A-Z0-9_]*)=(['"])(.*)\2\s*$` -- opening quote, greedy
+# body, same quote at end of line -- and R-68 measured three things that shape
+# gets wrong, each in a way that is SILENT:
+#   * it drops a binding with a TRAILING COMMENT (`P_X='lit'   # why`), because
+#     the comment sits after the closing quote;
+#   * it SPANS a quote switch, so `"a""b"` resolved to `a""b` and the
+#     `'"'"'` idiom resolved to a value holding four stray quote characters;
+#   * it SPANS a second assignment, so `V=""; W="/dev/null"` bound V to
+#     `"; W="/dev/null`, a string no suite ever greps for.
+# The first makes a real pattern invisible; the other two invent a subject,
+# which is the same defect pointing the other way.
+_ASSIGN = re.compile(r"^([A-Z_][A-Z0-9_]*)=(.*)$")
+# ANY shell assignment, not just a SCREAMING_CASE one: `_scan_hits=` is the
+# measured case and it is lowercase.
+_ASSIGN_ANY = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 _ECHO_PASS = re.compile(r'\becho\s+"PASS\b')
 _ECHO_FAIL = re.compile(r'\becho\s+"FAIL\b')
 # `grep ... > file` / `>> file`: the stdout is being CAPTURED, so this builds a
@@ -370,16 +406,115 @@ WITNESS = "WITNESS"
 ABSENT = "ABSENT"
 
 
-def bindings(text):
-    """File-scope `NAME='value'` assignments, so a bound subject resolves to
-    the string the tool must actually emit. Without this the sweep would see
+def _resolve_rhs(rhs):
+    r"""Read a shell assignment's right-hand side -> (value, None) | (None, why).
+
+    THE TWO DIRECTIONS ARE A RULE, NOT A HEURISTIC (R-68 Acceptance (i)):
+    a segment is resolved when the shell would resolve it to a fixed string,
+    and refused when it would not, with the refusal NAMED so the residue can
+    be counted instead of described.
+
+      * single quotes     -- verbatim. The shell expands nothing inside them,
+                             so `\$\{` is a determined value: a literal
+                             backslash-dollar, which is exactly what an ERE
+                             wants. Refusing it was the measured defect: four
+                             bindings tree-wide, and `pattern_of` returns None
+                             for an unresolved name, so the pattern, its
+                             assertion and its witness were not reported as
+                             uncovered -- they were not there at all.
+      * double quotes     -- `\\`, `\"`, `\$` and `` \` `` are escapes and
+                             resolve to the character; a BARE `$` or backtick
+                             is an expansion and refuses the whole value.
+      * anything UNQUOTED -- refused. A bare run was accepted in the first
+                             version of this and the round-1 review measured
+                             what that bought: about 35 of the 41 newly
+                             resolving bindings, contributing ZERO patterns
+                             the sweep can see, with no case able to redden
+                             its removal. New surface with no evidence is the
+                             thing this tool exists to object to, so the
+                             branch is gone rather than tested.
+      * adjacent segments -- CONCATENATE, as the shell does. `"a""b"` is `ab`
+                             and `'a'"'"'b'` is `a'b`.
+
+    A BARE `$` INSIDE SINGLE QUOTES IS REFUSED ON PURPOSE, under its own
+    reason. It is determined -- the shell expands nothing there -- but in a
+    grep pattern it is almost always an ERE ANCHOR (`'^foo$'`), and resolving
+    those would surface a large set of patterns this row did not triage. The
+    rule the operator agreed for R-68 is "strip `\$` and ask whether a `$`
+    remains"; that is the rule, and the residue it leaves is COUNTED in the
+    banner rather than left to be discovered.
+    """
+    out, i, n = [], 0, len(rhs)
+    while i < n:
+        ch = rhs[i]
+        if ch == "'":
+            j = rhs.find("'", i + 1)
+            if j < 0:
+                return None, "an unterminated quote"
+            seg = rhs[i + 1:j]
+            if "$" in seg.replace(r"\$", ""):
+                return None, "a bare $ in a single-quoted value"
+            out.append(seg)
+            i = j + 1
+        elif ch == '"':
+            buf, j = [], i + 1
+            while j < n and rhs[j] != '"':
+                if rhs[j] == "\\" and j + 1 < n and rhs[j + 1] in '\\"$`':
+                    buf.append(rhs[j + 1])
+                    j += 2
+                    continue
+                if rhs[j] in "$`":
+                    return None, "a live expansion"
+                buf.append(rhs[j])
+                j += 1
+            if j >= n:
+                return None, "an unterminated quote"
+            out.append("".join(buf))
+            i = j + 1
+        elif ch in " \t":
+            break
+        elif ch in "$`":
+            return None, "a live expansion"
+        else:
+            return None, "unquoted shell syntax"
+    rest = rhs[i:].strip()
+    # A TRAILING COMMENT IS NOT PART OF THE VALUE, and a `#` INSIDE the quotes
+    # is not a comment. Both halves are rules: the second is what makes the
+    # first safe to apply, and stripping on the first `#` seen -- the naive
+    # implementation -- breaks `P='issue #42 is not fixed'` while looking
+    # identical from the outside.
+    if rest and not rest.startswith("#"):
+        return None, "trailing shell syntax"
+    if not out:
+        return None, "no value at all"
+    return "".join(out), None
+
+
+def bindings(text, drops=None):
+    """File-scope `NAME=value` assignments, so a bound subject resolves to the
+    string the tool must actually emit. Without this the sweep would see
     `$P_SHOW_RC` and `$P_UNDERIVABLE` as two opaque names and learn nothing --
-    which is the very indirection R-63 added."""
+    which is the very indirection R-63 added.
+
+    `drops` collects `(name, why)` for every assignment that did NOT resolve.
+    It exists because the alternative is a number in prose: R-68's own row
+    cell said 677 bindings were dropped for a `$`, and the figure was 709 by
+    the time the row was worked. A count that is printed by the run cannot go
+    stale inside its own commit; one that is retyped always does (STOPPING
+    RULE 3)."""
     out = {}
     for line in text.split("\n"):
-        m = _BIND.match(line.strip())
-        if m and "$" not in m.group(3):
-            out[m.group(1)] = m.group(3)
+        s = line.strip()
+        if s.startswith("#"):
+            continue
+        m = _ASSIGN.match(s)
+        if not m:
+            continue
+        val, why = _resolve_rhs(m.group(2))
+        if why is None:
+            out[m.group(1)] = val
+        elif drops is not None:
+            drops.append((m.group(1), why))
     return out
 
 
@@ -556,6 +691,45 @@ def polarity(lines, i):
     no gate from this tool, and saying so is the point -- an enumerator trusted
     beyond what it reads is the same defect one level up.
     """
+    # AN ASSIGNMENT BRANCH IS NOT A VERDICT (R-68). The reader below walks
+    # forward to the first `||` within fourteen lines. A grep whose `&&`
+    # branch is an ASSIGNMENT carries no verdict token of its own, so that
+    # walk ran on until it met some LATER construct's `||` and took that
+    # construct's `check` as this grep's verdict. Measured in
+    # tests/test_n02_secrets.sh once R-68 made `_CS_RE` resolvable: the
+    # implementation grep on line 289 was scored POSITIVE by the `check` on
+    # line 300, eleven lines away and past the end of the enclosing function.
+    # A spurious POSITIVE is the dangerous direction -- it is COVER, so it
+    # would keep a real negative-only pattern off the report.
+    #
+    # The grep's OWN logical command is delimited first: backslash
+    # continuations, plus brace depth for the `&& { ... }` diagnostic form,
+    # which spans plain unbackslashed lines. The opposite direction -- a
+    # branch that DOES carry a verdict is still read as one -- is what every
+    # other case in CASES exercises.
+    #
+    # DELIBERATELY NARROWER THAN THE DEFECT, and this is a scope decision, not
+    # an oversight. Delimiting EVERY chain to its own command is the general
+    # fix; measured over the tracked tree it reclassifies 20 sites, turns
+    # tests/test_m10_up_level.sh blind and surfaces SIX negative-only
+    # instances in five suites that the old reader had been crediting with a
+    # `check` belonging to something else. Those are real and R-69 owns them
+    # -- the same reason R-68 was split out of R-66 rather than folded in.
+    own_end, depth = i, 0
+    for n, line in enumerate(lines[i:i + 14]):
+        own_end = i + n
+        for _col, _ch in _brace_events(line):
+            depth += 1 if _ch == "{" else -1
+        depth = max(depth, 0)
+        if depth == 0 and not line.rstrip().endswith("\\"):
+            break
+    own = "\n".join(lines[i:own_end + 1])
+    m_own = re.search(r"&&", own)
+    if m_own:
+        branch = own[m_own.end():]
+        if _ASSIGN_ANY.match(branch.strip()) and not _branch_verdict(branch):
+            return UNCLASSIFIED, own_end
+
     blob = []
     end = i
     for n, line in enumerate(lines[i:i + 14]):
@@ -840,10 +1014,17 @@ def scan(text):
                 # the tier held tree-wide was tests/test_r45_shell_surface.sh's
                 # `$SAMPLE_OUT`, a FILE that `ns_run ... > "$SAMPLE_OUT"` fills
                 # with real tool output -- a real assertion, relabelled as
-                # apparatus by its name. `bindings()` admits only a
-                # single-quoted value with no expansion in it, so requiring the
-                # name to resolve there is exactly the "hand-written literal"
-                # test the comment always claimed to make.
+                # apparatus by its name. `bindings()` admits a value only
+                # when the SHELL would resolve it to a fixed string with no
+                # expansion -- single-quoted, double-quoted or concatenated --
+                # so requiring the name to resolve there is exactly the
+                # "hand-written literal" test the comment always claimed to
+                # make. THIS SENTENCE USED TO SAY "only a single-quoted value",
+                # which R-68 made false by teaching the parser the other two
+                # forms; round 1 of its review caught the staleness. The
+                # guarantee itself is intact and was re-measured then: no
+                # SAMPLE_ binding changed, and `SAMPLE_OUT` -- the file that
+                # real tool output is written to -- still does not resolve.
                 m_sample = re.fullmatch(r"\$\{?(SAMPLE_[A-Za-z0-9_]*)\}?", subj)
                 if verdict == POSITIVE and m_sample and m_sample.group(1) in binds:
                     verdict = WITNESS
@@ -930,6 +1111,10 @@ def main():
     deferred, unread, uncover = [], [], []
     enforced = []
     blind = []
+    # (name, why) for every assignment that did NOT resolve to a fixed string.
+    # R-68 Acceptance (iii): the residue is DERIVED BY THE RUN, never retyped.
+    # The row's own cell said 677 and the tree held 709 two days later.
+    bind_drops = []
     scanned = tracked_suites()
 
     if "--list-scanned" in sys.argv:
@@ -945,6 +1130,7 @@ def main():
             unreadable.append(path)
             continue
         found = scan(text)
+        bindings(text, drops=bind_drops)        # accounting only
 
         classified = sum(len(v) for pol in found.values()
                          for k, v in pol.items() if k != UNCLASSIFIED)
@@ -999,6 +1185,17 @@ def main():
           f"{len(weak)} covered by a pattern witness only, "
           f"{len(uncover)} covered only by a line that could not be classified, "
           f"{len(deferred)} deferred to another row")
+    # THE REFUSED BINDINGS, BY REASON. A pattern this tool cannot resolve is
+    # not reported as uncovered -- it is not reported at all -- so the size of
+    # that blind spot belongs in the banner beside the counts that are.
+    if bind_drops:
+        by_reason = {}
+        for _name, why in bind_drops:
+            by_reason[why] = by_reason.get(why, 0) + 1
+        print(f"negative_only: {len(bind_drops)} assignment(s) name no fixed "
+              f"string, so no pattern of theirs is read: "
+              + ", ".join(f"{n} {w}" for w, n in
+                          sorted(by_reason.items(), key=lambda kv: (-kv[1], kv[0]))))
     if unread:
         print("negative_only: NOT ENFORCED -- these suites assert in an idiom "
               "this tool does not read, so it can prove NOTHING about them and "
@@ -1395,6 +1592,118 @@ grep -q 'LIVE' "$OUT" \\
   && check "x" 0 \\
   || check "x" 1
 """, {"LIVE": POSITIVE}, []),
+    # ---- R-68: what `bindings()` may READ, and what it must still REFUSE ----
+    # Each pair is one rule in both directions. A rule with only the accepting
+    # half is the shape R-65 round 2 measured three times: a case that has
+    # never been seen to fail is not evidence that the rule is load-bearing.
+
+    ("an ESCAPED dollar is a literal, so the binding RESOLVES", r"""
+P_ESCDOL='an error naming \$TARGETS_FILE'
+grep -q "$P_ESCDOL" "$OUT" \
+  && check "it disappears" 1 \
+  || check "it disappears" 0
+""", {r"an error naming \$TARGETS_FILE": NEGATIVE}, [r"an error naming \$TARGETS_FILE"]),
+
+    ("...and a LIVE expansion is still refused, so no subject is invented", r"""
+P_LIVE="$SOME_DIR/report.json"
+grep -q "$P_LIVE" "$OUT" \
+  && check "it disappears" 1 \
+  || check "it disappears" 0
+""", {"$SOME_DIR/report.json": ABSENT}, []),
+
+    ("a TRAILING COMMENT does not hide the binding", r"""
+P_TCOM='a line the tool must not print'   # why this pattern exists
+grep -q "$P_TCOM" "$OUT" \
+  && check "it disappears" 1 \
+  || check "it disappears" 0
+""", {"a line the tool must not print": NEGATIVE},
+     ["a line the tool must not print"]),
+
+    ("...and a `#` INSIDE the value is part of the pattern, not a comment", r"""
+P_HASHIN='issue #42 is not fixed'
+grep -q "$P_HASHIN" "$OUT" \
+  && check "it disappears" 1 \
+  || check "it disappears" 0
+""", {"issue #42 is not fixed": NEGATIVE}, ["issue #42 is not fixed"]),
+
+    ("adjacent quoted segments CONCATENATE, as the shell does", r"""
+P_CAT="azurerm_key_vault""_secret"
+grep -q "$P_CAT" "$OUT" \
+  && check "it disappears" 1 \
+  || check "it disappears" 0
+""", {"azurerm_key_vault_secret": NEGATIVE,
+      'azurerm_key_vault""_secret': ABSENT}, ["azurerm_key_vault_secret"]),
+
+    ("...including the '\"'\"' idiom, which is how a quote reaches a single-quoted value", r"""
+P_SQIN='a value with a '"'"' quote in it'
+grep -q "$P_SQIN" "$OUT" \
+  && check "it disappears" 1 \
+  || check "it disappears" 0
+""", {"a value with a ' quote in it": NEGATIVE},
+     ["a value with a ' quote in it"]),
+
+    ("a BACKSLASH-ESCAPED dollar inside DOUBLE quotes resolves to the character",
+     """
+P_DQESC="a message naming \\$TARGETS_FILE"
+grep -q "$P_DQESC" "$OUT" \\
+  && check "it disappears" 1 \\
+  || check "it disappears" 0
+""", {"a message naming $TARGETS_FILE": NEGATIVE},
+     ["a message naming $TARGETS_FILE"]),
+
+    ("...and an UNESCAPED one inside double quotes still refuses the value",
+     """
+P_DQLIVE="$HOME/report.json"
+grep -q "$P_DQLIVE" "$OUT" \\
+  && check "it disappears" 1 \\
+  || check "it disappears" 0
+""", {"$HOME/report.json": ABSENT}, []),
+
+    ("an assignment branch that DOES reach a verdict is still read as one", """
+grep -q 'ASSIGNTHENCHECK' "$OUT" \\
+  && _seen=1 \\
+  && check "it is emitted" 0
+""", {"ASSIGNTHENCHECK": POSITIVE}, []),
+
+    # WHAT THIS CASE IS EVIDENCE FOR, measured rather than assumed
+    # (/home/ubuntu/.claude-bg/r68_ablate2.log, and r68_ablate1.log
+    # before the round-1 review): ablating the trailing-syntax
+    # refusal ALONE leaves it GREEN, because the value then collapses to the
+    # empty string and `scan` skips an empty pattern anyway. It reddens against
+    # the WHOLE pre-R-68 parser, whose greedy quote run bound V_SEMI to
+    # `"; V_OTHER="/dev/null` -- a string no suite ever greps for. So it is
+    # evidence for the parser, not for that one rule; the rule's own evidence
+    # is the drop-reason count the banner prints, which tests/test_r64 asserts.
+    ("a SECOND assignment on the line is not part of the value", r"""
+V_SEMI=""; V_OTHER="/dev/null"
+grep -q "$V_SEMI" "$OUT" \
+  && check "it disappears" 1 \
+  || check "it disappears" 0
+""", {'"; V_OTHER="/dev/null': ABSENT}, []),
+    # ---- R-68: a chain ENDS, and a later `check` is not its verdict ----
+    # Surfaced by the two bindings above becoming visible: a grep whose `&&`
+    # branch is an ASSIGNMENT has no verdict token of its own, and the reader
+    # kept going for up to fourteen lines until it met a `||` belonging to
+    # something else entirely. Measured in tests/test_n02_secrets.sh: the
+    # implementation grep on line 289 was credited POSITIVE by the `check` on
+    # line 300, eleven lines and one function-end away. Cover invented out of
+    # proximity is the mistake `_predicate`'s own docstring warns about.
+    ("an ASSIGNMENT branch is not a verdict, and a later `check` is not its", """
+grep -qE 'IMPLGREP' "$f" \\
+  | grep -v 'X' >/dev/null \\
+  && _hits="$_hits
+found: $f"
+      done
+    done
+  fi
+}
+_helper
+[ -z "$_hits" ] \\
+  && check "an unrelated assertion entirely" 0 \\
+  || check "an unrelated assertion entirely" 1
+""", {"IMPLGREP": UNCLASSIFIED}, []),
+
+
 ]
 
 
