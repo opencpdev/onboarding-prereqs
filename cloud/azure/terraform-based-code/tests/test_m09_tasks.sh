@@ -221,6 +221,43 @@ run_task() {  # run_task <script> <projdir> <stubdir> [args...] -> OUT, RC
   RC=$?
 }
 
+# ---------------------------------------------------------------------------
+# R-67 PATTERN WITNESSES. Each string below is asserted ABSENT somewhere in
+# this suite and NOTHING here requires the tool under test to emit it, so the
+# absence branch would pass just as happily against a traceback, an empty
+# file, or a typo in its own pattern. The witness closes the typo route and
+# NOTHING ELSE, which is why it is named rather than counted as a positive:
+# the pattern is bound ONCE, the absence assertion uses that binding, and the
+# SAME binding is proven here still to match a hand-written sample. Misspell
+# the pattern and this witness goes red; repoint it and tests/negative_only.py
+# reports the orphaned spelling as uncovered.
+# ---------------------------------------------------------------------------
+P_R67_OUT_TFPLAN='-out=tfplan '
+SAMPLE_R67_OUT_TFPLAN='<-out=tfplan >'
+P_R67_FAILED='FAILED'
+SAMPLE_R67_FAILED='<FAILED>'
+P_R67_DESTROY_AUTO_APPROVE='destroy -auto-approve'
+SAMPLE_R67_DESTROY_AUTO_APPROVE='<destroy -auto-approve>'
+P_R67_INPUT_FILE_INPUTS_INPUT_EX='input_file=inputs/input.example.yaml'
+SAMPLE_R67_INPUT_FILE_INPUTS_INPUT_EX='<input_file=inputs/input.example.yaml>'
+P_R67_NO_SAVED_PLAN='no saved plan'
+SAMPLE_R67_NO_SAVED_PLAN='<no saved plan>'
+P_R67_NOT_YET_BUILT='not yet built'
+SAMPLE_R67_NOT_YET_BUILT='<not yet built>'
+P_R67_PLAN='plan'
+SAMPLE_R67_PLAN='<plan>'
+P_R67_APPLY='| apply'
+SAMPLE_R67_APPLY='<| apply>'
+case "$SAMPLE_R67_OUT_TFPLAN" in *"$P_R67_OUT_TFPLAN"*) check "WITNESS: P_R67_OUT_TFPLAN still matches the string it forbids (SAMPLE_R67_OUT_TFPLAN)" 0;; *) check "WITNESS: P_R67_OUT_TFPLAN still matches the string it forbids (SAMPLE_R67_OUT_TFPLAN)" 1;; esac
+case "$SAMPLE_R67_FAILED" in *"$P_R67_FAILED"*) check "WITNESS: P_R67_FAILED still matches the string it forbids (SAMPLE_R67_FAILED)" 0;; *) check "WITNESS: P_R67_FAILED still matches the string it forbids (SAMPLE_R67_FAILED)" 1;; esac
+case "$SAMPLE_R67_DESTROY_AUTO_APPROVE" in *"$P_R67_DESTROY_AUTO_APPROVE"*) check "WITNESS: P_R67_DESTROY_AUTO_APPROVE still matches the string it forbids (SAMPLE_R67_DESTROY_AUTO_APPROVE)" 0;; *) check "WITNESS: P_R67_DESTROY_AUTO_APPROVE still matches the string it forbids (SAMPLE_R67_DESTROY_AUTO_APPROVE)" 1;; esac
+case "$SAMPLE_R67_INPUT_FILE_INPUTS_INPUT_EX" in *"$P_R67_INPUT_FILE_INPUTS_INPUT_EX"*) check "WITNESS: P_R67_INPUT_FILE_INPUTS_INPUT_EX still matches the string it forbids (SAMPLE_R67_INPUT_FILE_INPUTS_INPUT_EX)" 0;; *) check "WITNESS: P_R67_INPUT_FILE_INPUTS_INPUT_EX still matches the string it forbids (SAMPLE_R67_INPUT_FILE_INPUTS_INPUT_EX)" 1;; esac
+case "$SAMPLE_R67_NO_SAVED_PLAN" in *"$P_R67_NO_SAVED_PLAN"*) check "WITNESS: P_R67_NO_SAVED_PLAN still matches the string it forbids (SAMPLE_R67_NO_SAVED_PLAN)" 0;; *) check "WITNESS: P_R67_NO_SAVED_PLAN still matches the string it forbids (SAMPLE_R67_NO_SAVED_PLAN)" 1;; esac
+case "$SAMPLE_R67_NOT_YET_BUILT" in *"$P_R67_NOT_YET_BUILT"*) check "WITNESS: P_R67_NOT_YET_BUILT still matches the string it forbids (SAMPLE_R67_NOT_YET_BUILT)" 0;; *) check "WITNESS: P_R67_NOT_YET_BUILT still matches the string it forbids (SAMPLE_R67_NOT_YET_BUILT)" 1;; esac
+case "$SAMPLE_R67_PLAN" in *"$P_R67_PLAN"*) check "WITNESS: P_R67_PLAN still matches the string it forbids (SAMPLE_R67_PLAN)" 0;; *) check "WITNESS: P_R67_PLAN still matches the string it forbids (SAMPLE_R67_PLAN)" 1;; esac
+case "$SAMPLE_R67_APPLY" in *"$P_R67_APPLY"*) check "WITNESS: P_R67_APPLY still matches the string it forbids (SAMPLE_R67_APPLY)" 0;; *) check "WITNESS: P_R67_APPLY still matches the string it forbids (SAMPLE_R67_APPLY)" 1;; esac
+
+
 # =============================================================================
 # CASES: 1-15 — the case set this file declares. check_refs.py asserts that the
 # banners it finds EQUAL this set, so a `# CASE n —` the author did not intend
@@ -355,7 +392,7 @@ file_has "$WORK/calls.log" "apply" \
 has "$OUT" "plan exited" \
   && check "the failure is diagnosed by destroy, not by up.sh" 0 \
   || check "the failure is diagnosed by destroy, not by up.sh" 1
-has "$OUT" "no saved plan" \
+has "$OUT" "$P_R67_NO_SAVED_PLAN" \
   && check "it does NOT mis-advise 'task plan' after a failed destroy" 1 \
   || check "it does NOT mis-advise 'task plan' after a failed destroy" 0
 # (An "a failed destroy-plan leaves no plan file behind" assertion stood here
@@ -413,7 +450,7 @@ has "$OUT" "task init" && check "it names 'task init'" 0 \
 # as well — so the task still failed, having first built and written a DESTROY
 # PLAN on a tree that cannot be applied. The guard's value is refusing early,
 # and that is what has to be asserted.
-file_has "$WORK/calls.log" "plan" \
+file_has "$WORK/calls.log" "$P_R67_PLAN" \
   && check "a backend-less destroy does NOT even plan" 1 \
   || check "a backend-less destroy does NOT even plan" 0
 # (An "and writes no plan file" assertion stood here and was DELETED in round
@@ -452,10 +489,10 @@ check "destroy refuses a positional argument" \
 has "$OUT" "task up:" \
   && check "the refusal points at the up:<level> tasks" 0 \
   || check "the refusal points at the up:<level> tasks" 1
-has "$OUT" "not yet built" \
+has "$OUT" "$P_R67_NOT_YET_BUILT" \
   && check "and does NOT still say targeting is unbuilt" 1 \
   || check "and does NOT still say targeting is unbuilt" 0
-file_has "$WORK/calls.log" "plan" \
+file_has "$WORK/calls.log" "$P_R67_PLAN" \
   && check "a refused destroy does NOT even plan" 1 \
   || check "a refused destroy does NOT even plan" 0
 
@@ -470,7 +507,7 @@ check "refresh refuses a positional argument" \
 has "$OUT" "task up:" \
   && check "the refresh refusal points at the up:<level> tasks" 0 \
   || check "the refresh refusal points at the up:<level> tasks" 1
-has "$OUT" "not yet built" \
+has "$OUT" "$P_R67_NOT_YET_BUILT" \
   && check "and refresh does NOT still say targeting is unbuilt" 1 \
   || check "and refresh does NOT still say targeting is unbuilt" 0
 
@@ -646,7 +683,7 @@ else
   file_has "$WORK/calls.log" "input_file=inputs/permissive.yaml" \
     && check "the named input reaches the PLANNER" 0 \
     || check "the named input reaches the PLANNER" 1
-  file_has "$WORK/calls.log" "input_file=inputs/input.example.yaml" \
+  file_has "$WORK/calls.log" "$P_R67_INPUT_FILE_INPUTS_INPUT_EX" \
     && check "it does NOT fall back to the default input" 1 \
     || check "it does NOT fall back to the default input" 0
 
@@ -667,7 +704,7 @@ else
   file_has "$WORK/calls.log" "input_file=inputs/other.yaml" \
     && check "the named input reaches the refresh PLANNER" 0 \
     || check "the named input reaches the refresh PLANNER" 1
-  file_has "$WORK/calls.log" "input_file=inputs/input.example.yaml" \
+  file_has "$WORK/calls.log" "$P_R67_INPUT_FILE_INPUTS_INPUT_EX" \
     && check "refresh does NOT fall back to the default input" 1 \
     || check "refresh does NOT fall back to the default input" 0
 
@@ -680,7 +717,7 @@ else
   RC=$?
   check "task destroy -- -target=x is REFUSED" \
     "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-  file_has "$WORK/calls.log" "plan" \
+  file_has "$WORK/calls.log" "$P_R67_PLAN" \
     && check "a refused task destroy does NOT plan" 1 \
     || check "a refused task destroy does NOT plan" 0
 fi
@@ -733,7 +770,7 @@ for t in refresh destroy; do
   check "[$t] no backend => fails" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
   has "$OUT" "task init" && check "[$t] it names 'task init'" 0 \
                          || check "[$t] it names 'task init'" 1
-  file_has "$WORK/calls.log" "plan" \
+  file_has "$WORK/calls.log" "$P_R67_PLAN" \
     && check "[$t] a backend-less run does NOT plan" 1 \
     || check "[$t] a backend-less run does NOT plan" 0
   # (An "and writes no plan file" assertion is deliberately absent here AND in
@@ -754,7 +791,7 @@ for t in refresh destroy; do
   # was the one precondition of the three without this line. Deleting the
   # guard's `exit 1` left the suite at 162/0 while the script went on to build
   # and ANNOUNCE a full teardown before failing on the missing up.sh.
-  file_has "$WORK/calls.log" "plan" \
+  file_has "$WORK/calls.log" "$P_R67_PLAN" \
     && check "[$t] a missing up.sh means it does NOT even plan" 1 \
     || check "[$t] a missing up.sh means it does NOT even plan" 0
 
@@ -810,7 +847,7 @@ for t in refresh destroy; do
   # AND A SUCCESSFUL RUN SAYS NOTHING ABOUT FAILURE. Deleting the
   # `if [ "$UP_RC" -ne 0 ]` test gives a run that applies successfully, prints
   # "FAILED — scripts/up.sh exited 0", exits 0 — and scored 162/0.
-  has "$OUT" "FAILED" \
+  has "$OUT" "$P_R67_FAILED" \
     && check "[$t] a SUCCESSFUL run does not announce a failure" 1 \
     || check "[$t] a SUCCESSFUL run does not announce a failure" 0
 
@@ -865,7 +902,7 @@ for t in refresh destroy; do
   has "$OUT" "plan exited" \
     && check "[$t] the failure is diagnosed by the task itself" 0 \
     || check "[$t] the failure is diagnosed by the task itself" 1
-  has "$OUT" "no saved plan" \
+  has "$OUT" "$P_R67_NO_SAVED_PLAN" \
     && check "[$t] it does NOT fall through to up.sh's advice" 1 \
     || check "[$t] it does NOT fall through to up.sh's advice" 0
   # TERRAFORM'S OWN ERROR TEXT, not just this task's summary of it. This began
@@ -900,7 +937,7 @@ for t in refresh destroy; do
   has "$OUT" "$t: FAILED — the input file \"inputs/input.example.yaml\" does not exist" \
     && check "[$t] the missing-input failure NAMES the file, and owns it" 0 \
     || check "[$t] the missing-input failure NAMES the file, and owns it" 1
-  file_has "$WORK/calls.log" "plan" \
+  file_has "$WORK/calls.log" "$P_R67_PLAN" \
     && check "[$t] a missing input file means it does NOT even plan" 1 \
     || check "[$t] a missing input file means it does NOT even plan" 0
 
@@ -997,7 +1034,7 @@ for t in refresh destroy; do
   # only. Injecting `"$IAC" apply "$PLAN_OUT"` immediately before refresh's
   # delegation scored a clean 162/0. The stub up.sh here refuses without ever
   # applying, so any `apply` in this log was issued by the task itself.
-  file_has "$WORK/calls.log" "| apply" \
+  file_has "$WORK/calls.log" "$P_R67_APPLY" \
     && check "[$t] the rc-2 task does not apply by itself — up.sh decides" 1 \
     || check "[$t] the rc-2 task does not apply by itself — up.sh decides" 0
 
@@ -1014,7 +1051,7 @@ for t in refresh destroy; do
   chmod +x "$P/scripts/up.sh"
   make_stubs "$B" terraform 0
   run_task "$t.sh" "$P" "$B"
-  file_has "$WORK/calls.log" "| apply" \
+  file_has "$WORK/calls.log" "$P_R67_APPLY" \
     && check "[$t] the rc-0 task does not apply by itself either" 1 \
     || check "[$t] the rc-0 task does not apply by itself either" 0
   [ "$RC" -eq 42 ] \
@@ -1052,7 +1089,7 @@ for t in refresh destroy; do
     has "$OUT" "takes no positional arguments" \
       && check "[$t] the task-level refusal is the POSITIONAL-ARG guard" 0 \
       || check "[$t] the task-level refusal is the POSITIONAL-ARG guard" 1
-    file_has "$WORK/calls.log" "plan" \
+    file_has "$WORK/calls.log" "$P_R67_PLAN" \
       && check "[$t] a refused task invocation does NOT plan" 1 \
       || check "[$t] a refused task invocation does NOT plan" 0
   else
@@ -1204,10 +1241,10 @@ done
 EVERY_CALL=''
 [ -r "$WORK/all_calls.log" ] && IFS= read -r -d '' 2>/dev/null EVERY_CALL < "$WORK/all_calls.log"
 [ -n "$EVERY_CALL" ] || die "the accumulated call log is empty — nothing was verified"
-has "$EVERY_CALL" "destroy -auto-approve" \
+has "$EVERY_CALL" "$P_R67_DESTROY_AUTO_APPROVE" \
   && check "neither task runs a bare 'destroy -auto-approve'" 1 \
   || check "neither task runs a bare 'destroy -auto-approve'" 0
-has "$EVERY_CALL" "-out=tfplan " \
+has "$EVERY_CALL" "$P_R67_OUT_TFPLAN" \
   && check "neither task ever writes the default tfplan" 1 \
   || check "neither task ever writes the default tfplan" 0
 has "$EVERY_CALL" "-refresh-only" \

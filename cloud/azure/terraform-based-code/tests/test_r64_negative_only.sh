@@ -125,9 +125,77 @@ EOF
   || { printf '     banner says %s, the table holds %s\n' "$UNREAD_N" "$UNREAD_LISTED"
        check "and the count matches UNREADABLE_IDIOM exactly -- no suite is silently unread" 1; }
 
-grep -qE '^negative_only: NOT ENFORCED' <<< "$SWEEP_OUT" \
-  && check "and the sweep PRINTS them every run, rather than counting them as clean" 0 \
-  || check "and the sweep PRINTS them every run, rather than counting them as clean" 1
+# BOTH DIRECTIONS, and the second half is R-67's. Until that row the table was
+# never empty, so "the heading must appear" was the whole requirement. R-67
+# emptied it -- by teaching the idioms, not by relabelling the suites -- and a
+# one-way check would then have demanded a NOT ENFORCED heading above an empty
+# list, which is a false claim in the other direction. A heading for nothing is
+# the same defect as silence about something.
+if [ "${UNREAD_N:-0}" -gt 0 ]; then
+  grep -qE '^negative_only: NOT ENFORCED' <<< "$SWEEP_OUT" \
+    && check "and the sweep PRINTS them every run, rather than counting them as clean" 0 \
+    || check "and the sweep PRINTS them every run, rather than counting them as clean" 1
+else
+  grep -qE '^negative_only: NOT ENFORCED' <<< "$SWEEP_OUT" \
+    && check "and with no unreadable suite it prints no heading for an empty list" 1 \
+    || check "and with no unreadable suite it prints no heading for an empty list" 0
+fi
+
+# -----------------------------------------------------------------------------
+# THE OTHER WAY A SUITE CAN CARRY NO CLASSIFIED ASSERTION (R-67): it contains no
+# pattern assertion at all. tests/test_report.sh asserts by diffing its output
+# against a committed golden file byte for byte, which cannot pass against a
+# traceback, an empty file or a typo the way an absence branch can -- so it is
+# not a blind spot and listing it as an unreadable IDIOM was never true.
+#
+# IT IS STILL AN EXEMPTION FROM THE BLIND GATE, so it is counted and NAMED like
+# every other one. An exemption route nobody counts is indistinguishable from a
+# fail-open; that is finding F4, and a route added to fix one blind spot is
+# exactly where the next one would hide. The tool DERIVES this from the scan --
+# match_sites() counts sites BEFORE resolution, so a suite whose patterns all
+# fail to resolve still counts as having assertions and stays blind.
+# -----------------------------------------------------------------------------
+SILENT_N="$(grep -oE '[0-9]+ assert no pattern at all' <<< "$SWEEP_OUT" | awk '{print $1}')"
+[ -n "$SILENT_N" ] \
+  && check "the banner COUNTS the suites that assert no pattern at all" 0 \
+  || { printf '%s\n' "$SWEEP_OUT" | sed -n '1,2p' | sed 's/^/     /'
+       check "the banner COUNTS the suites that assert no pattern at all" 1; }
+
+if [ "${SILENT_N:-0}" -gt 0 ]; then
+  grep -qE '^negative_only: NO PATTERN ASSERTION AT ALL' <<< "$SWEEP_OUT" \
+    && check "...and NAMES them, so the exemption is reviewable rather than a number" 0 \
+    || check "...and NAMES them, so the exemption is reviewable rather than a number" 1
+else
+  grep -qE '^negative_only: NO PATTERN ASSERTION AT ALL' <<< "$SWEEP_OUT" \
+    && check "...and names none when there are none" 1 \
+    || check "...and names none when there are none" 0
+fi
+
+# ...AND ITS MEMBERSHIP IS PINNED, exactly as DEFERRED's is, because this is an
+# exemption that the tool GRANTS ITSELF. `UNREADABLE_IDIOM` was fail-closed: a
+# suite with nothing classified went BLIND and the gate went red until a human
+# taught the idiom or wrote a reason. `match_sites() == 0` grants the same
+# exemption automatically and with no reason attached, and it only knows the
+# four idioms this tool reads -- a suite asserting through `awk`, `expr`,
+# `python3 -c`, `${OUT#*PAT}` or an absolute-path grep would report zero sites
+# too. So the list is pinned to exactly the suites a human has looked at: a
+# second one arriving here reddens THIS check, which is the guard, rather than
+# being waved through as clean. Raise it deliberately, naming the suite.
+SILENT_EXPECT='tests/test_report.sh'
+SILENT_LISTED="$(printf '%s\n' "$SWEEP_OUT" \
+  | awk '/^negative_only: NO PATTERN ASSERTION AT ALL/{f=1;next} f&&/^  /{print $1;next} f{exit}' \
+  | sort | tr '\n' ' ' | sed 's/ $//')"
+[ "$SILENT_LISTED" = "$SILENT_EXPECT" ] \
+  && check "the silent list is EXACTLY the suites a human has looked at" 0 \
+  || { printf '     listed [%s], pinned [%s]\n' "$SILENT_LISTED" "$SILENT_EXPECT"
+       check "the silent list is EXACTLY the suites a human has looked at" 1; }
+
+# EVERY SCANNED SUITE IS ACCOUNTED FOR BY THE THREE BUCKETS, not just by two.
+# The silent suites are counted INSIDE `enforcing N`, which is honest only
+# because they are named above; this pins that they cannot exceed it.
+[ "${SILENT_N:-0}" -le "${ENF_N:-0}" ] \
+  && check "the silent suites are a SUBSET of the enforced ones, not a fourth tier" 0 \
+  || check "the silent suites are a SUBSET of the enforced ones, not a fourth tier" 1
 
 # ...and SET EQUALITY against a pathspec DERIVED HERE, independently of the
 # tool. Equal counts prove no suite was dropped only if both sides count the

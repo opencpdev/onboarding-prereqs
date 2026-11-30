@@ -77,6 +77,28 @@ run_walk() { # answers(\n-separated), plan-json, [extra args] -> stdout, rc=N
 }
 touch "$WORK/cwd/tfplan"
 
+# ---------------------------------------------------------------------------
+# R-67 PATTERN WITNESSES. Each string below is asserted ABSENT somewhere in
+# this suite and NOTHING here requires the tool under test to emit it, so the
+# absence branch would pass just as happily against a traceback, an empty
+# file, or a typo in its own pattern. The witness closes the typo route and
+# NOTHING ELSE, which is why it is named rather than counted as a positive:
+# the pattern is bound ONCE, the absence assertion uses that binding, and the
+# SAME binding is proven here still to match a hand-written sample. Misspell
+# the pattern and this witness goes red; repoint it and tests/negative_only.py
+# reports the orphaned spelling as uncovered.
+# ---------------------------------------------------------------------------
+P_R67_PLAN=' plan'
+SAMPLE_R67_PLAN='< plan>'
+P_R67_REFUSED='REFUSED'
+SAMPLE_R67_REFUSED='<REFUSED>'
+P_R67_APPLY='apply'
+SAMPLE_R67_APPLY='<apply>'
+case "$SAMPLE_R67_PLAN" in *"$P_R67_PLAN"*) ok "WITNESS: P_R67_PLAN still matches the string it forbids (SAMPLE_R67_PLAN)";; *) bad "WITNESS: P_R67_PLAN still matches the string it forbids (SAMPLE_R67_PLAN)";; esac
+case "$SAMPLE_R67_REFUSED" in *"$P_R67_REFUSED"*) ok "WITNESS: P_R67_REFUSED still matches the string it forbids (SAMPLE_R67_REFUSED)";; *) bad "WITNESS: P_R67_REFUSED still matches the string it forbids (SAMPLE_R67_REFUSED)";; esac
+case "$SAMPLE_R67_APPLY" in *"$P_R67_APPLY"*) ok "WITNESS: P_R67_APPLY still matches the string it forbids (SAMPLE_R67_APPLY)";; *) bad "WITNESS: P_R67_APPLY still matches the string it forbids (SAMPLE_R67_APPLY)";; esac
+
+
 P_ONE="$(mkplan "$(rc '["create"]' 'module.network.azurerm_virtual_network.vnet' 'null' '{"name":"v"}')")"
 P_TWO="$(mkplan "$(rc '["create"]' 'a.first' 'null' '{"k":1}'),$(rc '["update"]' 'b.second' '{"k":1}' '{"k":2}')")"
 P_THREE="$(mkplan "$(rc '["create"]' 'a.one' 'null' '{"k":1}'),$(rc '["update"]' 'b.two' '{"k":1}' '{"k":2}'),$(rc '["create"]' 'c.three' 'null' '{"k":1}')")"
@@ -181,7 +203,7 @@ fi
 # CASE 16 — THE WALK NEVER SHELLS OUT TO plan OR apply. It reviews; up.sh applies.
 run_walk 'a\n' "$P_THREE" >/dev/null
 case "$(cat "$CALL_LOG")" in
-  *apply*|*" plan"*) bad "CASE 16: the walk must not invoke plan or apply";;
+  *"$P_R67_APPLY"*|*"$P_R67_PLAN"*) bad "CASE 16: the walk must not invoke plan or apply";;
   *) ok "CASE 16: the walk invokes neither plan nor apply";;
 esac
 
@@ -223,7 +245,7 @@ has "rc=0" "$OUT" "CASE 19: approving a DELETE under --partial is ALLOWED"
 has "U8" "$OUT" "CASE 19b: and it still cites U8, now as a notice not a refusal"
 has "NOT refused" "$OUT" "CASE 19c: and it says in words that it is not refusing"
 has "b.gone" "$OUT" "CASE 19d: and it NAMES the destructive address it let through"
-hasnt "REFUSED" "$OUT" "CASE 19e: and the old refusal wording is gone"
+hasnt "$P_R67_REFUSED" "$OUT" "CASE 19e: and the old refusal wording is gone"
 check "CASE 19f: and the destroy IS in the targeted set" \
   "$(tr '\n' ' ' < "$TARGETS" 2>/dev/null)" "a.safe b.gone "
 

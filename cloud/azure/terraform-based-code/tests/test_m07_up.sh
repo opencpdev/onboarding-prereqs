@@ -456,6 +456,34 @@ run_up_tty() {  # run_up_tty <projdir> <stubdir> <keystrokes> -> OUT, RC
   rm -f "$WORK/tty_in.$$"
 }
 
+# ---------------------------------------------------------------------------
+# R-67 PATTERN WITNESSES. Each string below is asserted ABSENT somewhere in
+# this suite and NOTHING here requires the tool under test to emit it, so the
+# absence branch would pass just as happily against a traceback, an empty
+# file, or a typo in its own pattern. The witness closes the typo route and
+# NOTHING ELSE, which is why it is named rather than counted as a positive:
+# the pattern is bound ONCE, the absence assertion uses that binding, and the
+# SAME binding is proven here still to match a hand-written sample. Misspell
+# the pattern and this witness goes red; repoint it and tests/negative_only.py
+# reports the orphaned spelling as uncovered.
+# ---------------------------------------------------------------------------
+P_R67_REFUSED_PARTIAL_CANNOT_TAR='REFUSED — --partial cannot target'
+SAMPLE_R67_REFUSED_PARTIAL_CANNOT_TAR='<REFUSED — --partial cannot target>'
+P_R67_INPUT_FILE='input_file='
+SAMPLE_R67_INPUT_FILE='<input_file=>'
+P_R67_MODULE_NETWORK_AZURERM_VIR='module.network.azurerm_virtual_network.vnet'
+SAMPLE_R67_MODULE_NETWORK_AZURERM_VIR='<module.network.azurerm_virtual_network.vnet>'
+P_R67_NOT_YET_BUILT='not yet built'
+SAMPLE_R67_NOT_YET_BUILT='<not yet built>'
+P_R67_RE_TYPE='re-type'
+SAMPLE_R67_RE_TYPE='<re-type>'
+case "$SAMPLE_R67_REFUSED_PARTIAL_CANNOT_TAR" in *"$P_R67_REFUSED_PARTIAL_CANNOT_TAR"*) check "WITNESS: P_R67_REFUSED_PARTIAL_CANNOT_TAR still matches the string it forbids (SAMPLE_R67_REFUSED_PARTIAL_CANNOT_TAR)" 0;; *) check "WITNESS: P_R67_REFUSED_PARTIAL_CANNOT_TAR still matches the string it forbids (SAMPLE_R67_REFUSED_PARTIAL_CANNOT_TAR)" 1;; esac
+case "$SAMPLE_R67_INPUT_FILE" in *"$P_R67_INPUT_FILE"*) check "WITNESS: P_R67_INPUT_FILE still matches the string it forbids (SAMPLE_R67_INPUT_FILE)" 0;; *) check "WITNESS: P_R67_INPUT_FILE still matches the string it forbids (SAMPLE_R67_INPUT_FILE)" 1;; esac
+case "$SAMPLE_R67_MODULE_NETWORK_AZURERM_VIR" in *"$P_R67_MODULE_NETWORK_AZURERM_VIR"*) check "WITNESS: P_R67_MODULE_NETWORK_AZURERM_VIR still matches the string it forbids (SAMPLE_R67_MODULE_NETWORK_AZURERM_VIR)" 0;; *) check "WITNESS: P_R67_MODULE_NETWORK_AZURERM_VIR still matches the string it forbids (SAMPLE_R67_MODULE_NETWORK_AZURERM_VIR)" 1;; esac
+case "$SAMPLE_R67_NOT_YET_BUILT" in *"$P_R67_NOT_YET_BUILT"*) check "WITNESS: P_R67_NOT_YET_BUILT still matches the string it forbids (SAMPLE_R67_NOT_YET_BUILT)" 0;; *) check "WITNESS: P_R67_NOT_YET_BUILT still matches the string it forbids (SAMPLE_R67_NOT_YET_BUILT)" 1;; esac
+case "$SAMPLE_R67_RE_TYPE" in *"$P_R67_RE_TYPE"*) check "WITNESS: P_R67_RE_TYPE still matches the string it forbids (SAMPLE_R67_RE_TYPE)" 0;; *) check "WITNESS: P_R67_RE_TYPE still matches the string it forbids (SAMPLE_R67_RE_TYPE)" 1;; esac
+
+
 # =============================================================================
 # CASES: 1-41 — the case set this file declares. check_refs.py asserts that the
 # banners it finds EQUAL this set, so a `# CASE n —` the author did not intend
@@ -817,7 +845,7 @@ check "a positional argument is refused" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)
 has "$OUT" "task up:" \
   && check "the refusal points at the up:<level> tasks" 0 \
   || check "the refusal points at the up:<level> tasks" 1
-has "$OUT" "not yet built" \
+has "$OUT" "$P_R67_NOT_YET_BUILT" \
   && check "and does NOT still say targeting is unbuilt" 1 \
   || check "and does NOT still say targeting is unbuilt" 0
 file_has "$WORK/calls.log" "apply" \
@@ -857,7 +885,7 @@ yes
 "
   check "humanInteraction:false + destroy + tty => STILL fails fast (U8)" \
     "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-  has "$OUT" "re-type" \
+  has "$OUT" "$P_R67_RE_TYPE" \
     && check "it does NOT offer the elevated prompt in CI mode" 1 \
     || check "it does NOT offer the elevated prompt in CI mode" 0
   file_has "$WORK/calls.log" "apply" \
@@ -1012,7 +1040,7 @@ has "$OUT" "module.bastion.azurerm_bastion_host.this" \
 has "$OUT" "module.aks.azurerm_kubernetes_cluster.this" \
   && check "the replace (4th change) is ALSO listed" 0 \
   || check "the replace (4th change) is ALSO listed" 1
-has "$OUT" "module.network.azurerm_virtual_network.vnet" \
+has "$OUT" "$P_R67_MODULE_NETWORK_AZURERM_VIR" \
   && check "a pure CREATE is not listed as a destroy" 1 \
   || check "a pure CREATE is not listed as a destroy" 0
 # create_before_destroy encodes the actions the OTHER way round, and a deposed
@@ -1337,7 +1365,7 @@ if [ -n "$SCRIPT_BIN" ]; then
     && check "CASE 32: the partial RE-PLAN reads the INPUT that was set" 0 \
     || check "CASE 32: the partial RE-PLAN reads the INPUT that was set (got [$PLAN_LINE])" 1
   APPLY_LINE="$(grep -a 'apply -input' "$CALLS" | tail -1)"
-  has "$APPLY_LINE" "input_file=" \
+  has "$APPLY_LINE" "$P_R67_INPUT_FILE" \
     && check "CASE 32a: and the APPLY needs no -var at all -- the plan file carries it (got [$APPLY_LINE])" 1 \
     || check "CASE 32a: and the APPLY needs no -var at all -- the plan file carries it" 0
 else
@@ -1935,7 +1963,7 @@ if [ -n "$SCRIPT_BIN" ]; then
   has "$OUT" "approve: NOTE" \
     && check "CASE 41: approve.sh NOTICES an approved destroy instead of refusing it" 0 \
     || check "CASE 41: approve.sh NOTICES an approved destroy instead of refusing it" 1
-  has "$OUT" "REFUSED — --partial cannot target" \
+  has "$OUT" "$P_R67_REFUSED_PARTIAL_CANNOT_TAR" \
     && check "CASE 41a: and the O-05 refusal is gone, not merely unreached" 1 \
     || check "CASE 41a: and the O-05 refusal is gone, not merely unreached" 0
   # COUNTED. The saved plan gates once and the re-plan gates again; one

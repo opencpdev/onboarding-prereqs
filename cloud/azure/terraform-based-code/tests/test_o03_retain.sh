@@ -238,12 +238,34 @@ run_retain_notty() {  # run_retain_notty <env...> -- stdin is CLOSED
   printf '%s' "$out"
 }
 
+# ---------------------------------------------------------------------------
+# R-67 PATTERN WITNESSES. Each string below is asserted ABSENT somewhere in
+# this suite and NOTHING here requires the tool under test to emit it, so the
+# absence branch would pass just as happily against a traceback, an empty
+# file, or a typo in its own pattern. The witness closes the typo route and
+# NOTHING ELSE, which is why it is named rather than counted as a positive:
+# the pattern is bound ONCE, the absence assertion uses that binding, and the
+# SAME binding is proven here still to match a hand-written sample. Misspell
+# the pattern and this witness goes red; repoint it and tests/negative_only.py
+# reports the orphaned spelling as uncovered.
+# ---------------------------------------------------------------------------
+P_R67_UNEXPECTED='UNEXPECTED'
+SAMPLE_R67_UNEXPECTED='<UNEXPECTED>'
+P_R67_AKS='aks'
+SAMPLE_R67_AKS='<aks>'
+P_R67_PROCEED='proceed?'
+SAMPLE_R67_PROCEED='<proceed?>'
+case "$SAMPLE_R67_UNEXPECTED" in *"$P_R67_UNEXPECTED"*) ok "WITNESS: P_R67_UNEXPECTED still matches the string it forbids (SAMPLE_R67_UNEXPECTED)";; *) bad "WITNESS: P_R67_UNEXPECTED still matches the string it forbids (SAMPLE_R67_UNEXPECTED)";; esac
+case "$SAMPLE_R67_AKS" in *"$P_R67_AKS"*) ok "WITNESS: P_R67_AKS still matches the string it forbids (SAMPLE_R67_AKS)";; *) bad "WITNESS: P_R67_AKS still matches the string it forbids (SAMPLE_R67_AKS)";; esac
+case "$SAMPLE_R67_PROCEED" in *"$P_R67_PROCEED"*) ok "WITNESS: P_R67_PROCEED still matches the string it forbids (SAMPLE_R67_PROCEED)";; *) bad "WITNESS: P_R67_PROCEED still matches the string it forbids (SAMPLE_R67_PROCEED)";; esac
+
+
 # CASE 1 — selects exactly the levels whose intent is retain
 EXTRA="" OUT="$(run_retain STATE_LIST="module.bastion[0].azurerm_bastion_host.this module.aks[0].azurerm_kubernetes_cluster.this" RESOLVED="$R_RETAIN_BASTION")"
 check "CASE 1: removes exactly the retained level" "$(tr '\n' ' ' < "$RM_LOG" | tr -s ' ' | sed 's/ $//')" "module.bastion[0]"
 
 # CASE 2 — a PRESENT level is never removed
-case "$(cat "$RM_LOG")" in *aks*) bad "CASE 2: a present level must never be removed from state";; *) ok "CASE 2: a present level is never removed";; esac
+case "$(cat "$RM_LOG")" in *"$P_R67_AKS"*) bad "CASE 2: a present level must never be removed from state";; *) ok "CASE 2: a present level is never removed";; esac
 
 # CASE 3 — no retained level => no state rm at all
 EXTRA="" OUT="$(run_retain STATE_LIST="module.aks[0].azurerm_kubernetes_cluster.this" RESOLVED="$R_NONE")"
@@ -298,13 +320,13 @@ case "$(cat "$CALL_LOG")" in *"input_file=inputs/input.example.yaml"*) ok "CASE 
 
 # CASE 12 — retain.sh must invoke ONLY console/state, never plan/apply
 EXTRA="" OUT="$(run_retain STATE_LIST="module.bastion[0].x" RESOLVED="$R_RETAIN_BASTION")"
-case "$(cat "$CALL_LOG")" in *UNEXPECTED*) bad "CASE 12: retain.sh invoked an unexpected subcommand: $(grep UNEXPECTED "$CALL_LOG" | sed -n '1p')";; *) ok "CASE 12: only console/state subcommands are invoked";; esac
+case "$(cat "$CALL_LOG")" in *"$P_R67_UNEXPECTED"*) bad "CASE 12: retain.sh invoked an unexpected subcommand: $(grep UNEXPECTED "$CALL_LOG" | sed -n '1p')";; *) ok "CASE 12: only console/state subcommands are invoked";; esac
 
 # CASE 12b — same, on the CONFLICT refusal path, where the stray `terraform plan`
 # actually lived. It fired before the --dry-run branch, so --dry-run was not
 # side-effect-free either.
 EXTRA="" OUT="$(run_retain STATE_LIST="module.bastion[0].x" RESOLVED="$R_CONFLICT")"
-case "$(cat "$CALL_LOG")" in *UNEXPECTED*) bad "CASE 12b: the conflict path invoked something unexpected: $(grep UNEXPECTED "$CALL_LOG" | sed -n '1p')";; *) ok "CASE 12b: the conflict refusal invokes nothing unexpected";; esac
+case "$(cat "$CALL_LOG")" in *"$P_R67_UNEXPECTED"*) bad "CASE 12b: the conflict path invoked something unexpected: $(grep UNEXPECTED "$CALL_LOG" | sed -n '1p')";; *) ok "CASE 12b: the conflict refusal invokes nothing unexpected";; esac
 
 # CASE 13 — the O-02 orphan gate is mirrored, and refuses before touching state
 EXTRA="" OUT="$(run_retain STATE_LIST="module.network[0].x" RESOLVED="$R_ORPHAN")"
@@ -461,7 +483,7 @@ EXTRA="" OUT="$(run_retain STATE_LIST="module.bastion[0].azurerm_bastion_host.th
 check "CASE 23: humanInteraction:false forgets without asking" \
   "$(tr '\n' ' ' < "$RM_LOG" | tr -s ' ' | sed 's/ $//')" "module.bastion[0]"
 case "$OUT" in
-  *"proceed?"*) bad "CASE 23b: it prompted anyway under humanInteraction:false" ;;
+  *"$P_R67_PROCEED"*) bad "CASE 23b: it prompted anyway under humanInteraction:false" ;;
   *) ok "CASE 23b: and does not prompt" ;;
 esac
 
@@ -474,7 +496,7 @@ if [ -n "$SCRIPT_BIN" ]; then
   EXTRA="--dry-run" OUT="$(run_retain_tty '' STATE_LIST="module.bastion[0].azurerm_bastion_host.this" RESOLVED="$R_RETAIN_BASTION")"
   check "CASE 24: --dry-run performs no state rm even with the gate on" "$(wc -l < "$RM_LOG" | tr -d ' ')" "0"
   case "$OUT" in
-    *"proceed?"*) bad "CASE 24b: --dry-run asked for a confirmation it does not need" ;;
+    *"$P_R67_PROCEED"*) bad "CASE 24b: --dry-run asked for a confirmation it does not need" ;;
     *) ok "CASE 24b: and asks nothing" ;;
   esac
   [ "$(retain_rc)" = "0" ] \

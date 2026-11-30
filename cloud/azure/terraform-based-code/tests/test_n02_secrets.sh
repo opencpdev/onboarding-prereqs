@@ -674,6 +674,22 @@ _sensitive_unmarked() {
   done <<< "$1"
 }
 
+# ---------------------------------------------------------------------------
+# R-67 PATTERN WITNESSES. Each string below is asserted ABSENT somewhere in
+# this suite and NOTHING here requires the tool under test to emit it, so the
+# absence branch would pass just as happily against a traceback, an empty
+# file, or a typo in its own pattern. The witness closes the typo route and
+# NOTHING ELSE, which is why it is named rather than counted as a positive:
+# the pattern is bound ONCE, the absence assertion uses that binding, and the
+# SAME binding is proven here still to match a hand-written sample. Misspell
+# the pattern and this witness goes red; repoint it and tests/negative_only.py
+# reports the orphaned spelling as uncovered.
+# ---------------------------------------------------------------------------
+P_R67_SSH_PUBLIC_KEY=' ssh_public_key '
+SAMPLE_R67_SSH_PUBLIC_KEY='< ssh_public_key >'
+case "$SAMPLE_R67_SSH_PUBLIC_KEY" in *"$P_R67_SSH_PUBLIC_KEY"*) check "WITNESS: P_R67_SSH_PUBLIC_KEY still matches the string it forbids (SAMPLE_R67_SSH_PUBLIC_KEY)" 0;; *) check "WITNESS: P_R67_SSH_PUBLIC_KEY still matches the string it forbids (SAMPLE_R67_SSH_PUBLIC_KEY)" 1;; esac
+
+
 _sens_dir="$(mktemp -d)" || die "mktemp -d failed"
 {
   for _s in $_SECRET_SPEC; do
@@ -760,7 +776,7 @@ case " $_flagged " in
   *) check "and the public_key exemption stays NARROW" 1 ;;
 esac
 case " $_flagged " in
-  *" ssh_public_key "*) check "and ssh_public_key is still exempt (it is public)" 1 ;;
+  *"$P_R67_SSH_PUBLIC_KEY"*) check "and ssh_public_key is still exempt (it is public)" 1 ;;
   *) check "and ssh_public_key is still exempt (it is public)" 0 ;;
 esac
 

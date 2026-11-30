@@ -167,6 +167,57 @@ fi
 #           without this the row's "the CONFIGURATION is OpenTofu-clean" would
 #           exclude the one file most likely to diverge between the binaries.
 #           Parsed, not validated: `tofu validate` on it needs a backend.
+# ---------------------------------------------------------------------------
+# R-67 PATTERN WITNESS for the fmt-log classifier in case 3b below. That `if`
+# reads a FAILED `tofu fmt -check` log and decides whether the failure was a
+# parse error or mere formatting drift; nothing can require OpenTofu to emit
+# either word, so a typo in the pattern would silently route every real parse
+# error into the "formatting drift" arm and report `ok`.
+#
+# ONE SAMPLE PER BRANCH, with an ABLATION CONTROL DERIVED FROM THE BOUND
+# PATTERN AT RUN TIME. A single sample witnesses whichever branch it happens to
+# match and leaves the other free to rot; a control copied by hand drifts from
+# its parent, which is how an earlier witness elsewhere in this tree came to
+# match two branches at once and disarm itself.
+# ---------------------------------------------------------------------------
+P_N06_FMT_BAD='error|invalid'
+SAMPLE_N06_FMT_ERR='Error: unexpected token after argument'
+SAMPLE_N06_FMT_INV='The argument here is invalid for this block'
+n06_drop_alt() { # <pattern> <1-based branch to drop> -> the pattern without it
+  local pat="$1" n="$2" i out=""
+  local -a parts
+  IFS='|' read -r -a parts <<< "$pat"
+  for ((i = 0; i < ${#parts[@]}; i++)); do
+    [ "$((i + 1))" -eq "$n" ] && continue
+    [ -n "$out" ] && out="$out|"
+    out="$out${parts[i]}"
+  done
+  printf '%s' "$out"
+}
+# SELF-PROOF of the helper, by EQUALITY, which cannot pass against a run that
+# derived nothing. A broken n06_drop_alt would make both controls vacuous.
+[ "$(n06_drop_alt 'a|b' 1)" = "b" ] \
+  && ok 'SELF-PROOF: n06_drop_alt removes the first alternative' \
+  || bad 'SELF-PROOF: n06_drop_alt removes the first alternative' "got [$(n06_drop_alt 'a|b' 1)]"
+[ "$(n06_drop_alt 'a|b' 2)" = "a" ] \
+  && ok 'SELF-PROOF: ...and the second' \
+  || bad 'SELF-PROOF: ...and the second' "got [$(n06_drop_alt 'a|b' 2)]"
+
+grep -qiE "$P_N06_FMT_BAD" <<< "$SAMPLE_N06_FMT_ERR" \
+  && ok 'WITNESS: P_N06_FMT_BAD still matches an error line (SAMPLE_N06_FMT_ERR)' \
+  || bad 'WITNESS: P_N06_FMT_BAD still matches an error line (SAMPLE_N06_FMT_ERR)'
+grep -qiE "$P_N06_FMT_BAD" <<< "$SAMPLE_N06_FMT_INV" \
+  && ok 'WITNESS: ...and an invalid line (SAMPLE_N06_FMT_INV)' \
+  || bad 'WITNESS: ...and an invalid line (SAMPLE_N06_FMT_INV)'
+_n06_ctl1="$(n06_drop_alt "$P_N06_FMT_BAD" 1)"
+_n06_ctl2="$(n06_drop_alt "$P_N06_FMT_BAD" 2)"
+grep -qiE "$_n06_ctl1" <<< "$SAMPLE_N06_FMT_ERR" \
+  && bad 'CONTROL: the error sample must match ONLY the first alternative' \
+  || ok 'CONTROL: the error sample matches ONLY the first alternative'
+grep -qiE "$_n06_ctl2" <<< "$SAMPLE_N06_FMT_INV" \
+  && bad 'CONTROL: the invalid sample must match ONLY the second alternative' \
+  || ok 'CONTROL: the invalid sample matches ONLY the second alternative'
+
 case_ "3b" "the backend block itself parses under OpenTofu"
 BK="$WORK/backend"; rm -rf "$BK"; mkdir -p "$BK"
 cp backend.tf "$BK"/ 2>/dev/null || die "backend.tf not found at the project root"
@@ -175,7 +226,7 @@ cli_config "$BK"
 if ( cd "$BK" && TF_CLI_CONFIG_FILE="$BK/cli.hcl" tofu fmt -check ) >"$WORK/bk.log" 2>&1; then
   ok 'backend.tf parses and is canonically formatted under tofu fmt'
 else
-  if grep -qiE 'error|invalid' "$WORK/bk.log"; then
+  if grep -qiE "$P_N06_FMT_BAD" "$WORK/bk.log"; then
     bad 'backend.tf parses under OpenTofu' "$(tail -3 "$WORK/bk.log")"
   else
     ok 'backend.tf parses under OpenTofu (fmt reported only formatting drift)'

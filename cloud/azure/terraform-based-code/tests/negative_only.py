@@ -91,6 +91,24 @@ ALLOWLIST = {
         "spelling is fixed by the interpreter rather than by anything here.",
     ("tests/test_r57_python_surface.sh", "Traceback"):
         "Same reason as the shell copy's: python owns this spelling.",
+    ("tests/test_n09_guide.sh", "parse error"):
+        "An EXCLUSION, not an assertion: it is the pattern of a `grep -v` that "
+        "removes the guide's own warning ABOUT the forbidden recommendation "
+        "from the detector's input. A typo in it therefore fails LOUD rather "
+        "than silent -- the excluded line survives, the surrounding pipeline "
+        "exits 0 and the `bad` branch fires -- which is the opposite of the "
+        "family this gate exists to find, where a typo makes an assertion pass "
+        "forever. DERIVED, not argued: end-user-guide.md carries exactly one "
+        "line matching the detector's own pattern, this exclusion is what "
+        "removes it, and typo-ing it makes that line survive, the pipeline "
+        "exit 0 and the assertion fail -- all three checked against the guide. "
+        "THE EXCLUSION USED TO CARRY A SECOND ALTERNATIVE, `not.*pipeable`, "
+        "and round 2 of this row's review measured it DEAD: the word sits on "
+        "the line ABOVE the one the detector matches, so no input ever reached "
+        "it and a typo in that half WOULD have been silent -- this family, "
+        "inside the reason that exempts it. It is deleted rather than "
+        "explained. Requiring a POSITIVE here would mean requiring the guide "
+        "to contain the very recommendation the case forbids.",
 }
 
 # file -> the backlog row that OWNS its instances. NOT AN ALLOWLIST ENTRY, and
@@ -170,6 +188,23 @@ def is_crash_marker(pat):
 # is, because the alternative -- silence -- is a suite that reads "enforced"
 # while nothing in it can ever be read.
 #
+# EMPTY AS OF R-67, AND EMPTIED BY TEACHING, NOT BY RELABELLING -- which is the
+# distinction R-65's round 2 drew and then failed: three of the four suites it
+# claimed to have un-blinded had left the list by becoming INVISIBLE rather
+# than readable. Seven of the eight entries held suites that assert with
+# `[[ $x == *"PAT"* ]]`, with `case "$x" in *PAT*)`, or through a helper that
+# is one of those; all seven are now read through the DEFINITIONS of what they
+# call, and the assertions that reading surfaced are closed rather than
+# listed. The eighth, tests/test_report.sh, asserts by GOLDEN-FILE DIFF and
+# has no pattern in it at all -- it is accounted for by `match_sites()`, which
+# derives that from the scan every run instead of taking a sentence for it.
+#
+# THE RULES BELOW STILL APPLY TO ANYTHING ADDED HERE. `--selftest` rejects an
+# entry whose reason is too short to be one, and tests/test_r64_negative_only.sh
+# requires the banner count and this table to agree in BOTH directions, so a
+# suite cannot be silently unread and an empty table cannot print a heading
+# claiming suites are.
+#
 # THIS TABLE WAS EMPTY AND THE GATE COULD NOT FILL IT (round-2 review, finding
 # 1). The blind test was `if found and classified == 0`, and the `found and`
 # conjunct meant a suite with NO VISIBLE GREPS never reached it at all. Round
@@ -188,52 +223,7 @@ def is_crash_marker(pat):
 # So the conjunct is gone and every suite below is NAMED. The entries are an
 # admission of a LIMIT, not an exemption earned: this tool reads grep-shaped
 # assertions, and these suites asserted another way.
-UNREADABLE_IDIOM = {
-    "tests/test_m05_tasks.sh":
-        "Asserts with `[[ $x == *\"PAT\"* ]]` and `case ... in *PAT*)`, not with "
-        "grep. A substring match in a bracket test is the same vacuity family "
-        "-- an absence branch nothing requires the tool to satisfy -- but it is "
-        "a different LANGUAGE, and reading it is a scanner, not a patch.",
-    "tests/test_m06_plan.sh":
-        "Same idiom as tests/test_m05_tasks.sh: bracket substring tests.",
-    "tests/test_m08_output.sh":
-        "Same idiom as tests/test_m05_tasks.sh: bracket substring tests.",
-    "tests/test_m09_tasks.sh":
-        "Contains NO grep assertion at all. Its only occurrence of the word was "
-        "a binary name in a `for b in ... grep ...` shim list, which this tool "
-        "read as a call until the command-position rule was added.",
-    "tests/test_m10_up_level.sh":
-        "EVERY grep in it feeds a VARIABLE rather than an assertion: some "
-        "accumulate into `_unjustified`/`_not_absent` inside a `while` loop "
-        "whose verdict is a later `check` on that variable, and some are "
-        "`$(grep -c ...)` counts compared by `case`. Several of the patterns "
-        "carry an unexpanded loop variable (`$_res`, `$_key`), so they name no "
-        "fixed string either, and its assertions are `check` calls driven by "
-        "`case` statements and bracket tests. ADDED AT R-68: the suite was "
-        "counted as enforced on the strength of ONE of those greps, which the "
-        "chain reader scored POSITIVE from a `check` belonging to the "
-        "construct after it. Reading it correctly leaves nothing readable "
-        "here, which is a truer answer than the one it replaced. THE COUNTS "
-        "THIS REASON USED TO CARRY ARE GONE, not corrected: round 1 of R-68's "
-        "review measured one of them (`177 assertions`) as underivable by any "
-        "method and the suite reporting a different figure at every gate log, "
-        "and a second (`eleven lines away`) as simply false here -- it had "
-        "been copied from the tests/test_n02_secrets.sh case, where it is "
-        "true. An ungated number in a comment is to be deleted, not retyped "
-        "(STOPPING RULE 3), and this entry is the one place whose only "
-        "machine check is that the reason is long enough to be one.",
-    "tests/test_m12_lint_policy.sh":
-        "Routes every assertion through `has()`/`file_has()`, both of which are "
-        "`[[ $1 == *\"$2\"* ]]`. Its three real greps build FIXTURES (`grep -v "
-        "PAT file > tmp`) and assert nothing. Measured: 173 has/file_has "
-        "assertions this tool cannot see.",
-    "tests/test_o03_retain.sh":
-        "Asserts with `case \"$(...)\" in *PAT*) bad ...;; *) ok ...;; esac`. Its "
-        "only greps sit inside failure MESSAGES. Measured: 19 case-idiom "
-        "assertions this tool cannot see.",
-    "tests/test_report.sh":
-        "Carries no grep assertion the scanner can resolve.",
-}
+UNREADABLE_IDIOM = {}
 
 _GREP_WORD = re.compile(r"\bgrep\b")
 
@@ -293,38 +283,45 @@ def _grep_calls(line):
     its subject never contained teaches the reader to dismiss the report, which
     is the one failure an enumerator cannot survive.
     """
-    out = []
-    for m in _GREP_WORD.finditer(line):
-        if not _is_command_position(line, m.start()):
-            continue
-        i = m.end()
-        start = i
-        quote = None
-        esc = False
-        depth = 0            # `$( ... )` nesting, so its `)` does not read as text
-        while i < len(line):
-            ch = line[i]
-            if esc:
-                esc = False
-            elif quote == '"' and ch == "\\":
-                esc = True          # `\"` inside a double-quoted pattern
-            elif quote:
-                if ch == quote:
-                    quote = None
-            elif ch in "'\"":
-                quote = ch
-            elif ch == "(" and i and line[i - 1] == "$":
-                depth += 1
-            elif ch == ")":
-                if depth:
-                    depth -= 1
-                else:
-                    break           # this `)` closes an enclosing `$( grep ... )`
-            elif ch in "|;&":
-                break
-            i += 1
-        out.append((m.start(), line[start:i]))
-    return out
+    return [(m.start(), line[m.end():_arg_span(line, m.end())])
+            for m in _GREP_WORD.finditer(line)
+            if _is_command_position(line, m.start())]
+
+
+def _arg_span(line, start):
+    """-> the index where the argument list beginning at `start` ENDS.
+
+    Factored out of `_grep_calls` at R-67 so a call to a bare-predicate helper
+    (`has "$OUT" 'PAT' && check ... 1`) is cut at the same place a grep's
+    arguments are, by the same code. Two scanners would be two chances to
+    disagree about where a command stops, and the whole R-67 widening rests on
+    reading an assertion's arguments correctly."""
+    i = start
+    quote = None
+    esc = False
+    depth = 0            # `$( ... )` nesting, so its `)` does not read as text
+    while i < len(line):
+        ch = line[i]
+        if esc:
+            esc = False
+        elif quote == '"' and ch == "\\":
+            esc = True          # `\"` inside a double-quoted pattern
+        elif quote:
+            if ch == quote:
+                quote = None
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "(" and i and line[i - 1] == "$":
+            depth += 1
+        elif ch == ")":
+            if depth:
+                depth -= 1
+            else:
+                break           # this `)` closes an enclosing `$( grep ... )`
+        elif ch in "|;&":
+            break
+        i += 1
+    return i
 # -q -qE -c -E -m1 -A2 -- and so on; the pattern is the first non-option word.
 _OPT = re.compile(r"^-")
 _DESC = r'(?:"[^"]*"|\'[^\']*\')'
@@ -596,8 +593,61 @@ def subject_of(argstr):
 # so reading the check alone calls it a positive and, worse, masks a genuine
 # negative for the same string. Review measured exactly that. The condition is
 # what says which it is.
-_ABSENCE_TEST = re.compile(r"-eq\s+0\b|-lt\s+1\b|^\s*!\s*grep\b"
-                           r"|\$\?\s+-ne\s+0\b")
+# `_n=$(grep -c X f)` -- the only assignment whose value is a MATCH COUNT, and
+# therefore the only one whose `-eq 0` means "the string was absent".
+# THE QUOTE IS NOT OPTIONAL DECORATION. This read `=\$\(` and the tree's
+# dominant spelling is `VAR="$(grep -c ... )"`, so round 2 measured the
+# narrowing of `_is_absence` re-introducing round 1's own fail-open in the
+# surface that fixed it: with no count variable recognised, an absence branch
+# records POSITIVE, which is COVER. The selftest fixture used the unquoted
+# spelling, which occurs in NO tracked suite -- R-30's per-axis distinctness
+# rule exactly: a fixture whose spelling no reached path uses cannot detect
+# hardcoding to it.
+_COUNT_ASSIGN = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)=[\"\']?\$\(([^)]*)\)")
+_ZERO_CMP = re.compile(r"(?:\"?\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?\"?|\$\((?P<sub>[^)]*)\))"
+                       r"\s*-(?:eq\s+0|lt\s+1)\b")
+_RC_NONZERO = re.compile(r"\$\?\s+-ne\s+0\b")
+
+
+def _count_vars(text):
+    """Variables bound to a `grep -c` COUNT, so `-eq 0` on one means ABSENT."""
+    return {m.group(1) for m in _COUNT_ASSIGN.finditer(text)
+            if _counts_matches(m.group(2))}
+
+
+def _counts_matches(body):
+    """Does this command substitution produce a MATCH COUNT?
+
+    `grep -c` and `grep ... | wc -l` are the two spellings in this tree. The
+    `c` must follow the grep on its own pipeline segment, so a `-exec grep`
+    elsewhere in the line cannot be mistaken for a count flag."""
+    if not re.search(r"\bgrep\b", body):
+        return False
+    return bool(re.search(r"\bgrep\b[^|]*?\s-[A-Za-z]*c", body)
+                or re.search(r"\bgrep\b.*\|\s*wc\s+-l", body))
+
+
+def _is_absence(head, counts):
+    """Does the text BEFORE the match turn a found-branch into an absence one?
+
+    NARROWED AT R-67 ROUND 1. This was a bare `-eq 0\b` over the head text, so
+    ANY zero comparison counted -- and `if [ "$RC" -eq 0 ] && has "$OUT" "$S"`,
+    a plain PRESENCE assertion keyed on the tool's exit status, was recorded
+    NEGATIVE. That misreading had been CANCELLING the ignored `!` one line
+    below it, so the two defects together produced the right answer for two
+    wrong reasons; fixing either alone would have broken that site, which is
+    why both moved in one change. A count comparison is an absence test only
+    when what is compared IS a match count.
+    """
+    if _RC_NONZERO.search(head):
+        return True
+    for m in _ZERO_CMP.finditer(head):
+        name, sub = m.group(1), m.group("sub")
+        if name and name in counts:
+            return True
+        if sub and re.search(r"\bgrep\b", sub) and re.search(r"(?<![a-z])-\w*c", sub):
+            return True
+    return False
 # THE PREDICATE-HELPER IDIOM: `grep PATTERN "$1" || return 1`. The string must
 # be PRESENT or the helper fails its caller, so this is a positive -- and a
 # strong one, since the caller treats a 1 as "this mutant was not built".
@@ -642,7 +692,7 @@ def _branch_verdict(text):
     return None
 
 
-def _predicate(lines, i):
+def _predicate(lines, i, counts=()):
     """`grep PATTERN "$1" || return 1` -> (POSITIVE, last line), or None.
 
     READ ON THE GREP'S OWN LOGICAL LINE ONLY. A `return` three lines down
@@ -665,13 +715,13 @@ def _predicate(lines, i):
         j += 1
         own += " " + lines[j].strip()
     if _PRED_REQUIRE.search(own):
-        return (NEGATIVE if _ABSENCE_TEST.search(own.split("||")[0]) else POSITIVE), j
+        return (NEGATIVE if _is_absence(own.split("||")[0], counts) else POSITIVE), j
     if _PRED_REFUSE.search(own):
-        return (POSITIVE if _ABSENCE_TEST.search(own.split("&&")[0]) else NEGATIVE), j
+        return (POSITIVE if _is_absence(own.split("&&")[0], counts) else NEGATIVE), j
     return None
 
 
-def polarity(lines, i):
+def polarity(lines, i, counts=()):
     """-> (class, last line of the construct).
 
     Does the found-branch of the grep on line i PASS or FAIL? The construct is
@@ -730,6 +780,32 @@ def polarity(lines, i):
         if _ASSIGN_ANY.match(branch.strip()) and not _branch_verdict(branch):
             return UNCLASSIFIED, own_end
 
+    # AN `if <cmd>; then` HEADER IS AN `if`, NOT A CHAIN (R-67 round 1). The
+    # blob walk below runs forward to the first `||` within fourteen lines, and
+    # for an `if` header carrying no operator of its own it would sail past
+    # `then` into a LATER `elif`'s `&&` and take that construct's verdict for
+    # this one. MEASURED at tests/test_n05_idempotency.sh:282: `if ! grep -q X
+    # f; then bad ...` -- a PRESENCE assertion -- was scored from the `elif` on
+    # the line after its `then` block.
+    #
+    # Delimiting EVERY chain to its own logical command is R-69's, measured and
+    # declined at R-68 for the same reason. This rule is what made R-67's own
+    # negation rule correct -- without it, reading a `!` correctly turns a
+    # wrongly-POSITIVE record into a wrongly-NEGATIVE one -- but it is NOT
+    # confined to negated constructs, and an earlier version of this comment
+    # called it the narrowest slice needed for that. Round 2 ablated it over
+    # the tree and found it reclassifying sites that carry no negation at all;
+    # every reclassification was correct, but the characterisation was not, so
+    # it is deleted rather than re-argued (STOPPING RULE 3).
+    if (re.match(r"\s*(?:if|elif)\b", lines[i])
+            and "&&" not in own and "||" not in own):
+        for n, line in enumerate(lines[i:i + 14]):
+            v = _branch_verdict(line)
+            if v:
+                return v, i + n
+            if n and re.match(r"\s*(?:fi|else|elif)\b", line):
+                break
+
     blob = []
     end = i
     for n, line in enumerate(lines[i:i + 14]):
@@ -750,13 +826,13 @@ def polarity(lines, i):
             # reader finds nothing and used to give up here -- which is how the
             # `&&` half of the predicate idiom stayed invisible while the `||`
             # half worked.
-            pred = _predicate(lines, i)
+            pred = _predicate(lines, i, counts)
             if pred:
                 return pred
         if verdict:
             # ...unless the CONDITION is itself an absence test, in which case a
             # passing check means the string was NOT there.
-            if _ABSENCE_TEST.search(text[:m_and.start()]):
+            if _is_absence(text[:m_and.start()], counts):
                 verdict = POSITIVE if verdict == NEGATIVE else NEGATIVE
             return verdict, end
         return UNCLASSIFIED, end
@@ -777,11 +853,26 @@ def polarity(lines, i):
         if _CHECK_RC.search(line):
             head = "\n".join(lines[i:i + n + 1])
             head = head[:_CHECK_RC.search(head).start()] if _CHECK_RC.search(head) else head
-            return (NEGATIVE if _ABSENCE_TEST.search(head) else POSITIVE), i + n
+            return (NEGATIVE if _is_absence(head, counts) else POSITIVE), i + n
         if n and re.search(r"\bgrep\b", line):
             break        # the next assertion has started
 
-    return _predicate(lines, i) or (UNCLASSIFIED, end)
+    # `_n="$(grep -c X f)"` then `if [ "$_n" -eq 0 ]; then check "..." 0`.
+    # The count form written as an `if` rather than as a chain: the grep sits
+    # on the ASSIGNMENT line, so neither the chain reader nor the `if` header
+    # rule above -- which keys on the match's own line -- reaches it. It fires
+    # ONLY when a genuine count comparison stands between the two, so a
+    # construct without one is left exactly as it was.
+    for n, line in enumerate(lines[i:i + 14]):
+        v = _branch_verdict(line)
+        if v:
+            if _is_absence("\n".join(lines[i:i + n + 1]), counts):
+                return (POSITIVE if v == NEGATIVE else NEGATIVE), i + n
+            break
+        if n and re.search(r"\bgrep\b", line):
+            break
+
+    return _predicate(lines, i, counts) or (UNCLASSIFIED, end)
 
 
 def _mask_expansions(line):
@@ -827,84 +918,800 @@ def _brace_events(line):
 
 
 _FUNC_OPEN = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(\)\s*\{")
-_LOCAL_POS = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)=\"\$([0-9]+)\"")
 
 
-def wrappers(text):
-    """-> {function name: (argument index, polarity)} for ASSERTION WRAPPERS.
+def _function_bodies(text):
+    """-> [(name, body lines)] for every shell function definition.
 
-    THE IDIOM, and why reading it is worth the machinery. A suite may route
-    every one of its assertions through one helper:
-
-        grep_check() {
-          local desc="$1" pattern="$2" file="$3"
-          if grep -qi "$pattern" "$file"; then echo "PASS: $desc"; ...
-          else echo "FAIL: $desc ..."; ...
-        }
-        grep_check "init(local) rewrites the backend" 'backend "local" {}' backend.tf
-
-    Line-locally there is exactly ONE grep in the file and its pattern is
-    `$pattern`, which resolves to nothing. That is how `tests/test_backend.sh`
-    came to be reported as READ BUT NOT UNDERSTOOD while carrying eight real
-    assertions whose patterns nothing checked. Reporting it as unreadable is
-    honest; reading it is better.
-
-    THE RULE IS DELIBERATELY NARROW -- exactly one grep in the body, its
-    pattern a local bound straight from a positional, and a branch verdict the
-    ordinary rules can already read. Anything looser would mean guessing which
-    argument of an arbitrary helper is a pattern, and a scanner that invents a
-    subject is worse than one that admits it cannot see.
+    ONE WALKER FOR BOTH WRAPPER READERS. It had been written out twice, and
+    the copy carried a defect that only a ONE-LINE function could expose: the
+    loop stopped at `depth <= 0 and j > i`, so a function whose `{` and `}`
+    sit on the SAME line never satisfied `j > i` at depth 0 and swallowed
+    every following line into its body. MEASURED at R-67: `has() { [[ $1 ==
+    *"$2"* ]]; }` -- the one-line spelling this tree uses for its most common
+    assertion helper -- produced a body running to the end of the file and was
+    read as no helper at all. Tracking whether a brace has OPENED is what the
+    `j > i` guard was reaching for.
     """
-    out = {}
     lines = text.split("\n")
-    i = 0
+    out, i = [], 0
     while i < len(lines):
         m = _FUNC_OPEN.match(lines[i])
         if not m:
             i += 1
             continue
-        depth, body, j = 0, [], i
+        depth, body, j, opened = 0, [], i, False
         while j < len(lines):
             for _col, ch in _brace_events(lines[j]):
+                if ch == "{":
+                    opened = True
                 depth += 1 if ch == "{" else -1
             body.append(lines[j])
-            if depth <= 0 and j > i:
+            if opened and depth <= 0:
                 break
             j += 1
-        pos = {}
-        for line in body:
-            for name, idx in _LOCAL_POS.findall(line):
-                pos[name] = int(idx)
-        calls = [(n, args) for n, line in enumerate(body)
-                 for _c, args in _grep_calls(line)]
-        if len(calls) == 1:
-            n, args = calls[0]
-            toks = [t for t in _tokens(args) if not _OPT.match(t)]
-            if toks:
-                raw = toks[0].strip("\"'")
-                var = raw[1:].strip("{}") if raw.startswith("$") else None
-                if var in pos:
-                    verdict, _end = polarity(body, n)
-                    if verdict in (POSITIVE, NEGATIVE):
-                        out[m.group(1)] = (pos[var], verdict)
+        out.append((m.group(1), body))
+        i = j + 1
+    return out
+# `local desc="$1"`, and -- added at R-67 -- `local n=${2,,}` and `local n=$2`.
+# The case-folding form is not an exotic spelling: `has_i() { local h=${1,,}
+# n=${2,,}; [[ $h == *"$n"* ]]; }` is how every suite in this tree writes a
+# case-insensitive substring assertion, and the quoted-only regex this
+# replaced could not see the positional it binds.
+_LOCAL_POS = re.compile(
+    r"\b([A-Za-z_][A-Za-z0-9_]*)="
+    r"(?:\"\$\{?([0-9]+)\}?\"|\$\{([0-9]+)(?:,,|\^\^|,|\^)?\}|\$([0-9]+)\b)")
+
+
+def _local_positionals(line):
+    """-> [(local name, positional index)] for every binding on `line`."""
+    out = []
+    for m in _LOCAL_POS.finditer(line):
+        idx = m.group(2) or m.group(3) or m.group(4)
+        out.append((m.group(1), int(idx)))
+    return out
+
+
+# -----------------------------------------------------------------------------
+# R-67: THE ASSERTION IDIOMS THAT ARE NOT GREPS.
+#
+# Seven of this tree's suites were in UNREADABLE_IDIOM, not because their
+# assertions were safe but because they are written in another language. The
+# vacuity family applies to them word for word: an absence branch that nothing
+# requires the tool under test to satisfy passes against a traceback, an empty
+# file or a typo in its own pattern, and the idiom it is written in changes
+# none of that. PROVEN before this was written, by planting one vacuous
+# assertion in each idiom and watching the whole gate stay at rc 0.
+#
+# Three shapes are read here, and the list is deliberately closed:
+#   * `[[ $hay == *"NEEDLE"* ]]`   -- and `!=`, which inverts the branch
+#   * `[[ $hay =~ ERE ]]`          -- the `grep -qE` twin
+#   * `case "$hay" in *"NEEDLE"*)` -- the arm's own body carries the verdict
+# plus CALLS to a helper whose body is one of those three and nothing else.
+#
+# THE HELPER IS READ THROUGH ITS DEFINITION, NEVER BY NAME (Acceptance iv).
+# `has` and `file_has` are what this tree happens to call them; a suite that
+# spells its helper `peculiarly_named` must not fall silently back into the
+# unread set, which is exactly the defect R-65 round 2 found in the `found and`
+# conjunct one table up. Nothing below mentions a helper name.
+# -----------------------------------------------------------------------------
+_VARREF = re.compile(r"\$\{?([A-Za-z_][A-Za-z0-9_]*|[0-9]+)\}?")
+_BRACKET_OPEN = re.compile(r"\[\[")
+# `==` `!=` `=` take a GLOB on the right; `=~` takes an ERE. `<` and `>` are
+# string ordering and assert nothing about a substring, so they are not here.
+_BR_OPS = ("==", "!=", "=~", "=")
+
+
+def _glob_parts(glob):
+    r"""Split a shell GLOB into literal text, wildcards and variable references.
+
+    -> [("lit", s) | ("star",) | ("var", name)] or None when the glob contains
+    something this reader will not pretend to understand -- a bracket
+    expression (`[A-Z]` is a character CLASS, not a fixed string), an
+    unterminated quote, or ANSI-C quoting (`$'\n'`).
+
+    Returning None is the conservative direction and it is the common one:
+    a glob nobody can resolve names no fixed string, so no pattern is recorded
+    and no cover is invented. A scanner that invents a subject is worse than
+    one that admits it cannot see -- the first teaches the reader to dismiss
+    the report.
+    """
+    parts, buf, i, n = [], [], 0, len(glob)
+
+    def flush():
+        if buf:
+            parts.append(("lit", "".join(buf)))
+            del buf[:]
+
+    while i < n:
+        ch = glob[i]
+        if ch == "'":
+            j = glob.find("'", i + 1)
+            if j < 0:
+                return None
+            buf.append(glob[i + 1:j])
+            i = j + 1
+        elif ch == '"':
+            j = i + 1
+            while j < n and glob[j] != '"':
+                if glob[j] == "\\" and j + 1 < n:
+                    buf.append(glob[j + 1])
+                    j += 2
+                    continue
+                if glob[j] == "$":
+                    m = _VARREF.match(glob, j)
+                    if not m:
+                        return None
+                    flush()
+                    parts.append(("var", m.group(1)))
+                    j = m.end()
+                    continue
+                if glob[j] == "`":
+                    return None
+                buf.append(glob[j])
+                j += 1
+            if j >= n:
+                return None
+            i = j + 1
+        elif ch == "$":
+            m = _VARREF.match(glob, i)
+            if not m:
+                return None          # `$'\n'`, `$(...)`, a bare `$`
+            flush()
+            parts.append(("var", m.group(1)))
+            i = m.end()
+        elif ch in "*?":
+            flush()
+            parts.append(("star",))
+            i += 1
+        elif ch == "[":
+            return None              # a character class, not a fixed string
+        elif ch == "\\" and i + 1 < n:
+            buf.append(glob[i + 1])
+            i += 2
+        elif ch == "`":
+            return None
+        else:
+            buf.append(ch)
+            i += 1
+    flush()
+    return parts
+
+
+def _glob_literals(glob, binds):
+    """-> the fixed substrings a `== *...*` test REQUIRES, or [].
+
+    A glob with no wildcard at all is an EQUALITY test -- `[[ $RC == "0" ]]` --
+    and asserts that the whole string IS the value, not that it CONTAINS it.
+    That is a different shape with a different vacuity argument, so it is not
+    read here and saying so is the point.
+    """
+    parts = _glob_parts(glob)
+    if not parts or not any(k == "star" for k, *_ in parts):
+        return []
+    lits, cur = [], []
+    for part in parts:
+        if part[0] == "star":
+            if cur:
+                lits.append("".join(cur))
+                cur = []
+        elif part[0] == "lit":
+            cur.append(part[1])
+        else:
+            val = binds.get(part[1])
+            if val is None:
+                return []            # a hole: this glob names no fixed string
+            cur.append(val)
+    if cur:
+        lits.append("".join(cur))
+    return [l for l in lits if l]
+
+
+def _ere_literal(rhs, binds):
+    """-> the ERE of a `[[ x =~ ... ]]` test, or None.
+
+    The same rule R-68 agreed for a single-quoted binding applies: strip `\\$`
+    and refuse what still carries a `$`, because an unstripped dollar in an ERE
+    is almost always an anchor and resolving those would surface a set this row
+    did not triage. The residue is not silent -- an unresolved ERE records no
+    pattern, exactly as an unresolved grep pattern does.
+    """
+    raw = rhs.strip()
+    if raw[:1] in "'\"" and raw[-1:] == raw[:1] and len(raw) >= 2:
+        raw = raw[1:-1]
+    m = re.fullmatch(r"\$\{?([A-Za-z_][A-Za-z0-9_]*|[0-9]+)\}?", raw)
+    if m:
+        return binds.get(m.group(1))
+    if not raw or "$" in raw.replace(r"\$", "") or "`" in raw:
+        return None
+    return raw
+
+
+def _bracket_tests(line):
+    """-> [(column, left side, operator, right side)] for each `[[ ... ]]`."""
+    out = []
+    for m in _BRACKET_OPEN.finditer(line):
+        if not _is_command_position(line, m.start()):
+            continue
+        i, n, quote, esc, close = m.end(), len(line), None, False, -1
+        while i < n - 1:
+            ch = line[i]
+            if esc:
+                esc = False
+            elif quote == '"' and ch == "\\":
+                esc = True
+            elif quote:
+                if ch == quote:
+                    quote = None
+            elif ch in "'\"":
+                quote = ch
+            elif ch == "]" and line[i + 1] == "]":
+                close = i
+                break
+            i += 1
+        if close < 0:
+            continue
+        inner = line[m.end():close]
+        op_at, op = -1, None
+        i, quote, esc = 0, None, False
+        while i < len(inner):
+            ch = inner[i]
+            if esc:
+                esc = False
+            elif quote == '"' and ch == "\\":
+                esc = True
+            elif quote:
+                if ch == quote:
+                    quote = None
+            elif ch in "'\"":
+                quote = ch
+            else:
+                for cand in _BR_OPS:
+                    if inner.startswith(cand, i) and (i == 0 or inner[i - 1] in " \t"):
+                        op_at, op = i, cand
+                        break
+                if op:
+                    break
+            i += 1
+        if not op:
+            continue
+        out.append((m.start(), inner[:op_at].strip(), op,
+                    inner[op_at + len(op):].strip()))
+    return out
+
+
+def _negated_at(line, col):
+    r"""Is the command at column `col` preceded by a `!` that negates it?
+
+    MEASURED DEFECT (R-67 round-1 review): `! has "$OUT" "X" && check "gone" 0`
+    and `if ! has "$OUT" "X"; then check "gone" 0` were both recorded POSITIVE
+    when the truth is NEGATIVE. A spurious positive is COVER, so it keeps a
+    real negative-only instance off the report -- the precise fail-open this
+    tool exists to close, in surface this row added.
+
+    READ AT THE MATCH, NOT IN THE HEAD TEXT. `_ABSENCE_TEST` carried a
+    `^\s*!\s*grep` alternative, but `^` without re.M anchors to the start of
+    the whole blob, so it fired only when the construct began with `! grep` --
+    never for `if ! grep`, which is the spelling the tree actually uses.
+    """
+    before = line[:col]
+    # A `!` negates the whole COMMAND LIST ELEMENT -- a pipeline or a brace
+    # group -- not just the word after it, so the question is whether the
+    # element CONTAINING this match begins with one. Round 2 measured three
+    # shapes the simpler "does the text just before me end in `!`" test read
+    # in the cover direction: `! cmd | grep ...`, `! { grep ...; }`, and a
+    # `!` inside the brackets (handled in `_bracket_matches`, since there it
+    # lands in the left-hand side).
+    # QUOTE-AWARE, for the reason `_brace_events` already had to learn: an awk
+    # or jq program is a QUOTED argument and routinely contains `&&` and `!`.
+    # MEASURED while fixing round 2's count defect -- `RETAIN_STEPS="$(... |
+    # awk '/^### 9b\./{f=1} f&&/^### /&&!/^### 9b\./{exit} f' | grep -E
+    # '^INPUT=')"` in tests/test_n09_guide.sh put the last `&&` INSIDE the awk
+    # program, so a naive scan started the segment at `!/^### 9b\./` and read
+    # a POSITIVE assertion as a negated one. The tool reported it, which is
+    # how this was found.
+    cut, quote, esc = 0, None, False
+    k = 0
+    while k < len(before):
+        ch = before[k]
+        if esc:
+            esc = False
+        elif quote == '"' and ch == "\\":
+            esc = True
+        elif quote:
+            if ch == quote:
+                quote = None
+        elif ch in "'\"":
+            quote = ch
+        elif before.startswith("&&", k) or before.startswith("||", k):
+            k += 2
+            cut = k
+            continue
+        elif ch in ";(`":
+            cut = k + 1
+        k += 1
+    seg = before[cut:].strip()
+    while True:
+        m = re.match(r"(?:if|elif|while|until|then|do|else|time)\b\s*", seg)
+        if not m:
+            break
+        seg = seg[m.end():]
+    seg = seg.lstrip("{ \t")
+    return seg.startswith("!") and not seg.startswith("!=")
+
+
+def _bracket_matches(line, binds):
+    """-> [(column, pattern, subject, inverted)] for each readable `[[ ]]`."""
+    out = []
+    for col, lhs, op, rhs in _bracket_tests(line):
+        # `[[ ! "$OUT" == *"X"* ]]` -- the bang is INSIDE the brackets, so it
+        # arrives here on the left-hand side rather than before the `[[`.
+        inner_bang = lhs.lstrip().startswith("!")
+        pats = ([_ere_literal(rhs, binds)] if op == "=~"
+                else _glob_literals(rhs, binds))
+        for pat in pats:
+            if pat:
+                # `!=` and a leading `!` each invert; both together cancel,
+                # exactly as the shell reads them.
+                neg = (op == "!=") != _negated_at(line, col)
+                out.append((col, pat, lhs.strip().lstrip("! ").strip(),
+                            neg != inner_bang))
+    return out
+
+
+def _needle_positional(rhs, op, pos):
+    """-> the positional index a bracket test's NEEDLE comes from, or None.
+
+    `[[ $1 == *"$2"* ]]` -> 2, and `[[ $h == *"$n"* ]]` with `local n=${2,,}`
+    -> 2 as well. The needle must be the ONLY non-wildcard part: a glob mixing
+    a positional with literal text is a shape no helper in this tree uses and
+    guessing which half is the pattern is how a scanner invents a subject.
+    """
+    if op == "=~":
+        m = re.fullmatch(r"\"?\$\{?([A-Za-z_][A-Za-z0-9_]*|[0-9]+)\}?\"?", rhs.strip())
+        names = [m.group(1)] if m else []
+    else:
+        parts = _glob_parts(rhs)
+        if not parts:
+            return None
+        if any(k == "lit" for k, *_ in parts):
+            return None
+        names = [part[1] for part in parts if part[0] == "var"]
+    if len(names) != 1:
+        return None
+    name = names[0]
+    if name.isdigit():
+        return int(name)
+    return pos.get(name)
+
+
+def _body_commands(body):
+    """-> the function body's top-level commands, in order, as (text, index).
+
+    The body arrives as the raw lines of `name() { ... }`, so the opening brace
+    and the closing one are stripped before splitting on `;` and newline at
+    quote depth zero. The LAST command is what a bare predicate returns, and
+    that is the whole reason this exists.
+    """
+    text = "\n".join(body)
+    k = text.find("{")
+    if k < 0:
+        return []
+    text = text[k + 1:]
+    k = text.rfind("}")
+    if k >= 0:
+        text = text[:k]
+    cmds, cur, quote, esc = [], [], None, False
+    for ch in text:
+        if esc:
+            esc = False
+            cur.append(ch)
+            continue
+        if quote == '"' and ch == "\\":
+            esc = True
+            cur.append(ch)
+            continue
+        if quote:
+            if ch == quote:
+                quote = None
+            cur.append(ch)
+            continue
+        if ch in "'\"":
+            quote = ch
+            cur.append(ch)
+            continue
+        if ch in ";\n":
+            cmds.append("".join(cur))
+            cur = []
+            continue
+        cur.append(ch)
+    cmds.append("".join(cur))
+    return [c for c in cmds if c.strip()]
+
+
+_RET_TRACKS = (re.compile(r"&&\s*return\s+0\b"), re.compile(r"\|\|\s*return\s+1\b"))
+_RET_INVERTS = (re.compile(r"&&\s*return\s+1\b"), re.compile(r"\|\|\s*return\s+0\b"))
+
+
+VERDICT, PREDICATE = "verdict", "predicate"
+
+
+def helpers(text, known=None):
+    """-> {helper name: (needle index, subject index or None, mode, value)}
+
+    AN ASSERTION HELPER is a function that stands where a grep would. A suite
+    may route every one of its assertions through one, and then line-locally
+    there is no assertion in the file at all -- which is how seven suites came
+    to be listed in UNREADABLE_IDIOM while carrying hundreds of real ones.
+
+    Two contracts, and the difference is where the verdict lives:
+
+      VERDICT   -- the body reports PASS or FAIL itself, so the body's own
+                   polarity is the call site's.
+                       has() { case "$2" in *"$1"*) ok "$3";; *) bad "$3";; esac; }
+      PREDICATE -- the body's exit status IS the match, so the CALL SITE
+                   carries the verdict and the ordinary chain reader reads it.
+                       has() { [[ $1 == *"$2"* ]]; }
+
+    THE ARGUMENT ORDER COMES FROM THE BODY, NEVER FROM THE NAME, and in this
+    tree that is not a fastidious point: `has` means (haystack, needle) in
+    some suites and (needle, haystack, description) in others. A reader keyed
+    on the name would have reported every haystack VARIABLE as a string the
+    tool must emit and missed every real pattern -- inventing subjects and
+    losing assertions at the same time. Nothing in this reader mentions a
+    helper name, which is Acceptance (iv) of R-67 and the reason a suite that
+    spells its helper differently cannot fall silently back into the unread
+    set.
+
+    THE RULE IS NARROW, and every clause is a way a helper's truth could fail
+    to be the match's truth: exactly ONE match in the body whose needle is a
+    positional (directly, or through a `local` bound from one), and either a
+    verdict the body already carries or a status the body actually returns.
+    """
+    known = dict(known or {})
+    bodies = _function_bodies(text)
+    # FIXPOINT, because a helper may delegate to another helper -- the
+    # file-reading half of this tree's pair does exactly that. Bounded so a
+    # mutually recursive pair cannot spin.
+    for _round in range(len(bodies) + 1):
+        grew = False
+        for name, body in bodies:
+            if name in known:
+                continue
+            got = _helper_contract(body, known)
+            if got:
+                known[name] = got
+                grew = True
+        if not grew:
+            break
+    return known
+
+
+def _helper_contract(body, known):
+    pos = {}
+    for line in body:
+        for local, idx in _local_positionals(line):
+            pos[local] = idx
+
+    # ---- a body written as `case "$2" in *"$1"*) ... ;; *) ... ;; esac` ----
+    arms = [(glob, arm, word) for _ln, glob, arm, word in _case_arms_of(body)]
+    keyed = [(glob, arm, word) for glob, arm, word in arms
+             if _needle_positional(glob, "==", pos)]
+    if len(keyed) == 1:
+        glob, arm, word = keyed[0]
+        needle = _needle_positional(glob, "==", pos)
+        subject = _positional_of(word, pos)
+        v = _branch_verdict(arm)
+        if v:
+            return (needle, subject, VERDICT, v)
+        # ...or no verdict at all, and the arm RETURNS the match instead
+        if re.search(r"\breturn\s+0\b", arm):
+            return (needle, subject, PREDICATE, False)
+        if re.search(r"\breturn\s+1\b", arm):
+            return (needle, subject, PREDICATE, True)
+        return None
+    if keyed:
+        return None
+
+    # ---- a body written around a single grep, the shape R-65 taught -------
+    calls = [(n, args) for n, line in enumerate(body)
+             for _c, args in _grep_calls(line)]
+    if len(calls) == 1:
+        n, args = calls[0]
+        toks = [t for t in _tokens(args) if not _OPT.match(t)]
+        if toks:
+            needle = _positional_of(toks[0], pos)
+            if needle:
+                v, _end = polarity(body, n, _count_vars("\n".join(body)))
+                if v in (POSITIVE, NEGATIVE):
+                    return (needle, _positional_of(subject_of(args) or "", pos),
+                            VERDICT, v)
+    return _bare_predicate(body, known, pos)
+
+
+def _positional_of(token, pos):
+    """`"$2"` -> 2, and `"$file"` -> the positional `file` was bound from."""
+    m = re.fullmatch(r"\"?\$\{?([A-Za-z_][A-Za-z0-9_]*|[0-9]+)\}?\"?",
+                     (token or "").strip())
+    if not m:
+        return None
+    return int(m.group(1)) if m.group(1).isdigit() else pos.get(m.group(1))
+
+
+def _bare_predicate(body, known, pos):
+    """A body with no verdict of its own, whose exit status IS the match.
+
+    THE BODY IS READ AS COMMANDS, NOT AS LINES, because "is this match the
+    thing the function returns" is a question about commands: `local h=${1,,}
+    n=${2,,}; [[ $h == *"$n"* ]]` is two of them on one line, and only the
+    second is the body's answer. The match must be the LAST command -- so its
+    status falls through -- or its own command must return on it.
+
+    The measured shape that falls outside this saves `$?` into a local and
+    returns the local at the end. It is not taught: a third route for it would
+    be new surface with no case able to redden its removal, which is what
+    R-68's round 1 deleted rather than tested.
+    """
+    if any(_branch_verdict(line) for line in body):
+        return None             # it reports a verdict: a VERDICT helper
+    cmds = _body_commands(body)
+    hits = []
+    for k, cmd in enumerate(cmds):
+        for _col, lhs, op, rhs in _bracket_tests(cmd):
+            idx = _needle_positional(rhs, op, pos)
+            if idx:
+                hits.append((k, cmd, idx, _positional_of(lhs, pos), op == "!="))
+        for _col, name, args in _helper_calls(cmd, known):
+            n_idx, _s_idx, mode, value = known[name]
+            if mode != PREDICATE:
+                continue
+            toks = _tokens(args)
+            if len(toks) < n_idx:
+                continue
+            idx = _positional_of(toks[n_idx - 1], pos)
+            if idx:
+                hits.append((k, cmd, idx, None, value))
+    if len(hits) != 1:
+        return None
+    k, cmd, idx, sidx, neg = hits[0]
+    if k == len(cmds) - 1:
+        return (idx, sidx, PREDICATE, neg)      # its status falls through
+    if any(r.search(cmd) for r in _RET_TRACKS):
+        return (idx, sidx, PREDICATE, neg)
+    if any(r.search(cmd) for r in _RET_INVERTS):
+        return (idx, sidx, PREDICATE, not neg)
+    return None
+
+
+def _helper_calls(line, helps):
+    """-> [(column, helper name, argument string)] for each call to a known
+    assertion helper. Command position is required, for the reason the
+    `for b in ... grep ...` shim list gave the grep reader: a scanner that
+    reads a word in a list as a call invents assertions out of prose."""
+    out = []
+    for name in helps:
+        for m in re.finditer(r"(?<![A-Za-z0-9_.-])" + re.escape(name) + r"(?=[ \t])",
+                             line):
+            if not _is_command_position(line, m.start()):
+                continue
+            out.append((m.start(), name, line[m.end():_arg_span(line, m.end())]))
+    return out
+
+
+def _resolve_arg(tok, binds):
+    """A call-site argument -> the fixed string it names, or None."""
+    raw = tok
+    if raw[:1] in "'\"" and raw[-1:] == raw[:1] and len(raw) >= 2:
+        raw = raw[1:-1]
+    m = re.fullmatch(r"\$\{?([A-Za-z_][A-Za-z0-9_]*|[0-9]+)\}?", raw)
+    if m:
+        return binds.get(m.group(1))
+    if not raw or "$" in raw.replace(r"\$", "") or "`" in raw:
+        return None
+    return raw
+
+
+def _helper_matches(line, helps, binds):
+    """-> [(column, pattern, subject, mode, value)] for each helper call."""
+    out = []
+    for col, name, args in _helper_calls(line, helps):
+        n_idx, s_idx, mode, value = helps[name]
+        toks = _tokens(args)
+        if len(toks) < n_idx:
+            continue
+        pat = _resolve_arg(toks[n_idx - 1], binds)
+        if not pat:
+            continue
+        subj = ""
+        if s_idx and len(toks) >= s_idx:
+            subj = toks[s_idx - 1].strip("\"'")
+        if _negated_at(line, col):
+            if mode == VERDICT:
+                value = NEGATIVE if value == POSITIVE else POSITIVE
+            else:
+                value = not value
+        out.append((col, pat, subj, mode, value))
+    return out
+
+
+def _other_matches(line, binds, helps):
+    """Every MATCH on the line that is not a grep, as (column, payload).
+
+    The payload says how the verdict is to be reached: PREDICATE means the
+    chain around it decides -- exactly as for a grep, which is the whole
+    argument for routing these through `polarity()` rather than giving each
+    idiom a reader of its own -- and VERDICT means the helper body already
+    answered."""
+    out = [(col, (pat, subj, PREDICATE, neg))
+           for col, pat, subj, neg in _bracket_matches(line, binds)]
+    out += [(col, (pat, subj, mode, value))
+            for col, pat, subj, mode, value in _helper_matches(line, helps, binds)]
+    return out
+
+
+_CASE_OPEN = re.compile(r"\bcase\b\s+(.+?)\s+\bin\b")
+_ESAC = re.compile(r"(?<![A-Za-z0-9_])esac(?![A-Za-z0-9_])")
+
+
+def _case_assertions(lines, binds):
+    """-> {0-based line: [(pattern, verdict, subject)]} for `case` arms.
+
+    THE ARM CARRIES ITS OWN VERDICT, which is what makes this idiom readable
+    without the chain reader: `case "$OUT" in *"X"*) bad "...";; *) ok "...";;
+    esac` fails when X is PRESENT, so X is asserted NEGATIVE -- precisely the
+    `grep -q X && bad || ok` it replaced.
+
+    A DISPATCH ARM IS NOT AN ASSERTION. `console)` in a stub's argument
+    dispatcher names a subcommand, not a string the tool must emit, so only an
+    arm with a wildcard is read -- the same line `_glob_literals` draws.
+    """
+    out = {}
+    for line_no, glob, body, word in _case_arms_of(lines):
+        if lines[line_no].strip().startswith("#"):
+            continue
+        verdict = _branch_verdict(body) or UNCLASSIFIED
+        for alt in _glob_alternatives(glob):
+            for pat in _glob_literals(alt, binds):
+                out.setdefault(line_no, []).append(
+                    (pat, verdict, word.strip("\"'")))
+    return out
+
+
+def _glob_alternatives(glob):
+    """A case arm may list SEVERAL globs: `*apply*|*" plan"*)`.
+
+    MEASURED DEFECT, caught by this row's own first tree run: read as one
+    glob, that arm resolved to the literals `apply`, `|` and ` plan` -- and a
+    sweep that reports a bare pipe as a string the tool must not emit is the
+    report-you-learn-to-dismiss failure the grep reader already had to be
+    cured of once. The `|` separates alternatives, so each is its own glob and
+    the arm fires when ANY of them matches."""
+    out, cur, quote, esc = [], [], None, False
+    for ch in glob:
+        if esc:
+            esc = False
+        elif quote == '"' and ch == "\\":
+            esc = True
+        elif quote:
+            if ch == quote:
+                quote = None
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "|":
+            out.append("".join(cur))
+            cur = []
+            continue
+        cur.append(ch)
+    out.append("".join(cur))
+    return [a.strip() for a in out if a.strip()]
+
+
+def _case_arms_of(lines):
+    """-> [(0-based line, arm glob, arm body, the case WORD)] over `lines`."""
+    out = []
+    i = 0
+    while i < len(lines):
+        if lines[i].strip().startswith("#"):
+            i += 1
+            continue
+        m = _CASE_OPEN.search(lines[i])
+        if not m or not _is_command_position(lines[i], m.start()):
+            i += 1
+            continue
+        word = m.group(1).strip()
+        # the region from the `in` to the matching `esac`, with its line numbers
+        region, depth, j = [], 0, i
+        text_from = lines[i][m.end():]
+        while j < len(lines):
+            piece = text_from if j == i else lines[j]
+            depth += len(_CASE_OPEN.findall(piece)) if j > i else 0
+            region.append((j, piece))
+            if _ESAC.search(piece):
+                if depth <= 0:
+                    break
+                depth -= 1
+            j += 1
+        for line_no, glob, body in _split_arms(region):
+            out.append((line_no, glob, body, word))
         i = j + 1
     return out
 
 
-def wrapper_calls(line, wraps):
-    """-> [(pattern, polarity)] for each call to a known assertion wrapper."""
+def _split_arms(region):
+    """-> [(line, arm glob, arm body)] over a `case` region.
+
+    The region is walked as ONE string with its offsets mapped back to lines,
+    so a one-line `case ... in *X*) ok "a";; *) bad "b";; esac` and the
+    multi-line spelling of the same thing are read by the same code.
+    """
+    flat, offsets = [], []
+    for line_no, piece in region:
+        offsets.append((len("".join(flat)), line_no))
+        flat.append(piece + "\n")
+    text = "".join(flat)
+
+    def line_at(pos):
+        got = offsets[0][1]
+        for off, line_no in offsets:
+            if off <= pos:
+                got = line_no
+            else:
+                break
+        return got
+
+    arms, i, n, quote, esc, start = [], 0, len(text), None, False, 0
+    while i < n:
+        ch = text[i]
+        if esc:
+            esc = False
+        elif quote == '"' and ch == "\\":
+            esc = True
+        elif quote:
+            if ch == quote:
+                quote = None
+        elif ch in "'\"":
+            quote = ch
+        elif ch == ";" and text[i:i + 2] == ";;":
+            arms.append((start, text[start:i]))
+            i += 2
+            while i < n and text[i] in " \t\n":
+                i += 1
+            start = i
+            continue
+        i += 1
+    arms.append((start, text[start:]))
     out = []
-    for name, (idx, verdict) in wraps.items():
-        for m in re.finditer(r"(?<![A-Za-z0-9_])" + re.escape(name) + r"\s", line):
-            if not _is_command_position(line, m.start()):
-                continue
-            toks = _tokens(line[m.end():])
-            if len(toks) >= idx:
-                tok = toks[idx - 1]
-                if tok[:1] in "'\"" and tok[-1:] == tok[:1]:
-                    tok = tok[1:-1]
-                if tok and "$" not in tok:
-                    out.append((tok, verdict))
+    for pos, chunk in arms:
+        k, quote, esc, depth = 0, None, False, 0
+        close = -1
+        while k < len(chunk):
+            ch = chunk[k]
+            if esc:
+                esc = False
+            elif quote == '"' and ch == "\\":
+                esc = True
+            elif quote:
+                if ch == quote:
+                    quote = None
+            elif ch in "'\"":
+                quote = ch
+            elif ch == "(":
+                depth += 1
+            elif ch == ")":
+                if depth:
+                    depth -= 1
+                else:
+                    close = k
+                    break
+            k += 1
+        if close < 0:
+            continue
+        glob = chunk[:close].strip()
+        if glob.startswith("("):
+            glob = glob[1:].strip()
+        if _ESAC.search(glob) or "\n" in glob.strip():
+            continue
+        out.append((line_at(pos + close), glob, chunk[close + 1:]))
     return out
 
 
@@ -945,6 +1752,50 @@ def _compared_to_literal(lines, i, pat):
     return pat in m.group(2).strip("\"'")
 
 
+def match_sites(text):
+    """How many syntactic MATCH SITES a suite contains, resolved or not.
+
+    THE DIFFERENCE BETWEEN "NOTHING TO READ" AND "COULD NOT READ IT", and the
+    whole reason UNREADABLE_IDIOM can now be empty. `tests/test_report.sh`
+    asserts by diffing its output against a committed golden file byte for
+    byte, and that assertion cannot pass against a traceback, an empty file or
+    a typo -- there is no pattern in it for this family to apply to.
+
+    ZERO SITES MEANS ZERO SITES **IN THE IDIOMS THIS TOOL READS**, which is a
+    narrower claim than "this suite asserts no pattern" and the round-1 review
+    was right to make it say so. These spellings are NOT counted and a suite
+    built on one would report zero sites: `awk '/PAT/'`, `expr "$x" : '.*PAT.*'`,
+    a pattern inside `python3 -c`, `[ "${OUT#*PAT}" != "$OUT" ]`, and a grep
+    invoked by an absolute path, which `_is_command_position` rejects because
+    the word before it is a path element. The guard against that is not this
+    function: it is that `tests/test_r64_negative_only.sh` PINS the silent list
+    to exactly the suites a human has looked at, so a second suite arriving
+    here reddens the gate rather than being waved through.
+
+    COUNTED BEFORE RESOLUTION, WHICH IS THE POINT. If this counted patterns
+    instead of sites, a suite whose every pattern names an unresolved variable
+    would report zero and be waved through as "asserts nothing" -- a blind
+    spot wearing the one label that exempts it from the blind gate, which is
+    the F4 shape (an exemption route nobody counts) a third time. A site is a
+    grep call, a `[[ ]]` comparison, a call to an assertion helper or a
+    wildcard `case` arm, whether or not its pattern resolves.
+    """
+    helps = helpers(text)
+    lines = text.split("\n")
+    n = 0
+    for line in lines:
+        if line.strip().startswith("#"):
+            continue
+        n += len(_grep_calls(line))
+        n += len(_bracket_tests(line))
+        n += len(_helper_calls(line, helps))
+    for _ln, glob, _body, _word in _case_arms_of(lines):
+        parts = _glob_parts(glob)
+        if parts and any(k == "star" for k, *_ in parts):
+            n += 1
+    return n
+
+
 def scan(text):
     """-> {pattern: {polarity: [line numbers]}}. Pure, so --selftest needs no
     real files.
@@ -974,18 +1825,21 @@ def scan(text):
     one suppresses.
     """
     binds = bindings(text)
-    wraps = wrappers(text)
+    helps = helpers(text)
+    counts = _count_vars(text)
     lines = text.split("\n")
+    arms = _case_assertions(lines, binds)
     found = {}
     stack = []          # one bool per open brace: True if it opened a diagnostic
     for i, line in enumerate(lines):
         if line.strip().startswith("#"):
             continue
-        for pat, verdict in wrapper_calls(line, wraps):
-            found.setdefault(pat, {}).setdefault(verdict, []).append(i + 1)
+        for pat, verdict, subj in arms.get(i, ()):
+            _record(found, pat, subj, verdict, binds, i)
         bare = _mask_expansions(line)
         events = [(col, ch, None) for col, ch in _brace_events(line)]
         events += [(col, "grep", args) for col, args in _grep_calls(line)]
+        events += [(col, "match", m) for col, m in _other_matches(line, binds, helps)]
         events.sort(key=lambda e: e[0])
         for col, kind, payload in events:
             if kind == "{":
@@ -998,12 +1852,31 @@ def scan(text):
                     continue    # inside a `&& { ... }` diagnostic, not an assertion
                 if _DIAG_ARG.search(bare[:col]):
                     continue    # inside a failure MESSAGE, printed after the fact
+                if kind == "match":
+                    # R-67: a bracket test, a `=~` match or a call to a
+                    # bare-predicate helper. The chain around it is the SAME
+                    # chain a grep carries, so `polarity()` reads it unchanged
+                    # -- which is the whole argument for routing these through
+                    # here rather than giving the idiom a reader of its own.
+                    pat, subj, mode, value = payload
+                    if mode == VERDICT:
+                        _record(found, pat, subj, value, binds, i)
+                        continue
+                    verdict, _end = polarity(lines, i, counts)
+                    if value and verdict in (POSITIVE, NEGATIVE):
+                        verdict = POSITIVE if verdict == NEGATIVE else NEGATIVE
+                    if verdict == UNCLASSIFIED and _compared_to_literal(lines, i, pat):
+                        verdict = POSITIVE
+                    _record(found, pat, subj, verdict, binds, i)
+                    continue
                 if _is_capture(payload):
                     continue    # output captured to a file: a fixture, not an assertion
                 pat = pattern_of(payload, binds)
                 if not pat:
                     continue
-                verdict, _end = polarity(lines, i)
+                verdict, _end = polarity(lines, i, counts)
+                if _negated_at(line, col) and verdict in (POSITIVE, NEGATIVE):
+                    verdict = POSITIVE if verdict == NEGATIVE else NEGATIVE
                 if verdict == UNCLASSIFIED and _compared_to_literal(lines, i, pat):
                     verdict = POSITIVE
                 subj = subject_of(payload) or ""
@@ -1025,11 +1898,22 @@ def scan(text):
                 # guarantee itself is intact and was re-measured then: no
                 # SAMPLE_ binding changed, and `SAMPLE_OUT` -- the file that
                 # real tool output is written to -- still does not resolve.
-                m_sample = re.fullmatch(r"\$\{?(SAMPLE_[A-Za-z0-9_]*)\}?", subj)
-                if verdict == POSITIVE and m_sample and m_sample.group(1) in binds:
-                    verdict = WITNESS
-                found.setdefault(pat, {}).setdefault(verdict, []).append(i + 1)
+                _record(found, pat, subj, verdict, binds, i)
     return found
+
+
+def _record(found, pat, subj, verdict, binds, i):
+    """Add one classified occurrence, applying the WITNESS demotion.
+
+    ONE PLACE, so the rule cannot hold for greps and quietly not for the
+    idioms R-67 taught. The demotion itself is unchanged: a `SAMPLE_` subject
+    is apparatus only when the NAME RESOLVES through `bindings()` to a
+    hand-written literal, because keying it on the name alone relabelled a
+    real assertion as apparatus once already."""
+    m_sample = re.fullmatch(r"\$\{?(SAMPLE_[A-Za-z0-9_]*)\}?", subj or "")
+    if verdict == POSITIVE and m_sample and m_sample.group(1) in binds:
+        verdict = WITNESS
+    found.setdefault(pat, {}).setdefault(verdict, []).append(i + 1)
 
 
 def uncovered_by_unclassified(found):
@@ -1111,6 +1995,8 @@ def main():
     deferred, unread, uncover = [], [], []
     enforced = []
     blind = []
+    # Suites with NO MATCH SITE AT ALL -- derived, never listed. See match_sites.
+    silent = []
     # (name, why) for every assignment that did NOT resolve to a fixed string.
     # R-68 Acceptance (iii): the residue is DERIVED BY THE RUN, never retyped.
     # The row's own cell said 677 and the tree held 709 two days later.
@@ -1139,7 +2025,19 @@ def main():
         # every assertion is written in an idiom this tool cannot read, and
         # the old condition let exactly those through silently.
         if classified == 0:
-            if path in UNREADABLE_IDIOM:
+            if match_sites(text) == 0:
+                # NOTHING TO READ, which is not the same as COULD NOT READ IT.
+                # The suite carries no grep, bracket test, helper call or
+                # wildcard case arm. It stays ENFORCED -- the gate still
+                # applies, and the first pattern assertion added to it is read
+                # the day it is written -- and it is NAMED below, because this
+                # is an exemption from the blind gate and an exemption nobody
+                # counts is indistinguishable from a fail-open. What stops the
+                # list growing silently is tests/test_r64_negative_only.sh,
+                # which pins its membership exactly.
+                silent.append(path)
+                enforced.append(path)
+            elif path in UNREADABLE_IDIOM:
                 unread.append(path)
             else:
                 blind.append(path)
@@ -1181,6 +2079,7 @@ def main():
     print(f"negative_only: scanned {len(scanned)} tracked tests/*.sh; "
           f"enforcing {len(enforced)} of {len(scanned)}; "
           f"{len(unread)} assert in an idiom this tool cannot read; "
+          f"{len(silent)} assert no pattern at all; "
           f"{len(allowed)} allowlisted, {len(crashes)} interpreter diagnostic(s), "
           f"{len(weak)} covered by a pattern witness only, "
           f"{len(uncover)} covered only by a line that could not be classified, "
@@ -1196,6 +2095,16 @@ def main():
               f"string, so no pattern of theirs is read: "
               + ", ".join(f"{n} {w}" for w, n in
                           sorted(by_reason.items(), key=lambda kv: (-kv[1], kv[0]))))
+    if silent:
+        print("negative_only: NO PATTERN ASSERTION AT ALL -- these suites carry "
+              "no grep, bracket test, helper call or wildcard case arm, so this "
+              "gate read them and found nothing of its kind. That is an answer, "
+              "not a blind spot: a golden-file diff cannot pass against a "
+              "traceback or a typo the way an absence branch can. DERIVED from "
+              "the scan every run, so the first pattern assertion added to one "
+              "of these moves it out of this list:")
+        for s in silent:
+            print(f"  {s}")
     if unread:
         print("negative_only: NOT ENFORCED -- these suites assert in an idiom "
               "this tool does not read, so it can prove NOTHING about them and "
@@ -1518,12 +2427,16 @@ grep -q 'TODEVNULL' "$OUT" >/dev/null \\
   || check "it disappears" 0
 """, {"TODEVNULL": NEGATIVE}, ["TODEVNULL"]),
 
+    # ...and since R-67 the ARM ITSELF is an assertion: `*UNEXPECTED*) bad`
+    # fails when the string is present, which is the grep negative it replaced.
+    # The grep inside the arm's message stays a diagnostic, which is what this
+    # case was written to pin and still pins.
     ("a grep inside a failure MESSAGE is a diagnostic, not an assertion", """
 case "$(cat "$LOG")" in
   *UNEXPECTED*) bad "CASE 12: it did something odd: $(grep INMESSAGE "$LOG")";;
   *) ok "CASE 12: nothing odd";;
 esac
-""", {"INMESSAGE": ABSENT}, []),
+""", {"INMESSAGE": ABSENT, "UNEXPECTED": NEGATIVE}, ["UNEXPECTED"]),
 
     ("a grep COMPARED against a literal containing the pattern is a positive", """
 check "CASE 12c: in that order" \\
@@ -1703,6 +2616,321 @@ _helper
   || check "an unrelated assertion entirely" 1
 """, {"IMPLGREP": UNCLASSIFIED}, []),
 
+    # ---- R-67: the assertion idioms that are NOT greps ----------------------
+    # MEASURED, not supposed: 7 of 34 tracked suites were in UNREADABLE_IDIOM
+    # because every assertion in them is written in one of the three shapes
+    # below. The vacuity family applies to them word for word -- an absence
+    # branch nothing requires the tool to satisfy passes against a traceback,
+    # an empty file or a typo in its own pattern, and the LANGUAGE the branch
+    # is written in changes none of that. Each rule below carries BOTH
+    # directions, because R-65 round 2 measured three rules passing a green
+    # selftest when ablated, and a case that has never been seen to fail is
+    # not evidence.
+
+    ("a BRACKET-SUBSTRING absence branch is a NEGATIVE, as its grep twin is", """
+[[ $OUT == *"BRACKETNEG"* ]] \\
+  && check "it disappears" 1 \\
+  || check "it disappears" 0
+""", {"BRACKETNEG": NEGATIVE}, ["BRACKETNEG"]),
+
+    ("...and the same shape asserting PRESENCE is a positive", """
+[[ $OUT == *"BRACKETPOS"* ]] \\
+  && check "it is emitted" 0 \\
+  || check "it is emitted" 1
+""", {"BRACKETPOS": POSITIVE}, []),
+
+    ("`!=` INVERTS the branch, so a passing && branch means the string is gone", """
+[[ $OUT != *"BRACKETNE"* ]] \\
+  && check "it is absent" 0 \\
+  || check "it is absent" 1
+""", {"BRACKETNE": NEGATIVE}, ["BRACKETNE"]),
+
+    ("a bracket test whose needle does not resolve invents no subject", """
+[[ $OUT == *"$_derived"* ]] \\
+  && check "x" 1 \\
+  || check "x" 0
+""", {"$_derived": ABSENT}, []),
+
+    ("a bracket test with no `*` is an EQUALITY, not a substring assertion", """
+[[ $RC == "BRACKETEQ" ]] \\
+  && check "x" 1 \\
+  || check "x" 0
+""", {"BRACKETEQ": ABSENT}, []),
+
+    ("the `=~` form is a match too, and its ERE is the pattern", """
+[[ $OUT =~ REGEXNEG ]] \\
+  && check "it disappears" 1 \\
+  || check "it disappears" 0
+""", {"REGEXNEG": NEGATIVE}, ["REGEXNEG"]),
+
+    # THE HELPER IS READ THROUGH ITS DEFINITION, NEVER BY NAME (Acceptance iv).
+    # A suite that spells its helper differently must not silently fall back
+    # into the unread set -- which is the exact defect R-65 round 2 found in
+    # the `found and` conjunct, one table further up.
+    ("a bare-predicate helper is read through its DEFINITION, not its name", """
+peculiarly_named() { [[ $1 == *"$2"* ]]; }
+peculiarly_named "$OUT" 'VIAHELPER' \\
+  && check "it disappears" 1 \\
+  || check "it disappears" 0
+""", {"VIAHELPER": NEGATIVE, "$2": ABSENT}, ["VIAHELPER"]),
+
+    ("...and the same helper asserting presence is a positive", """
+peculiarly_named() { [[ $1 == *"$2"* ]]; }
+peculiarly_named "$OUT" 'VIAHELPERPOS' \\
+  && check "it is emitted" 0 \\
+  || check "it is emitted" 1
+""", {"VIAHELPERPOS": POSITIVE}, []),
+
+    ("a helper whose RETURN does not track the match is NOT a predicate", """
+maybe() { [[ $1 == *"$2"* ]] && echo yes; echo "$3"; }
+maybe "$OUT" 'NOTAPREDICATE' extra \\
+  && check "x" 1 \\
+  || check "x" 0
+""", {"NOTAPREDICATE": ABSENT}, []),
+
+    ("a helper that DELEGATES to a known predicate is read too", """
+inner() { [[ $1 == *"$2"* ]]; }
+outer() {
+  local c=''
+  IFS= read -r -d '' c < "$1"
+  inner "$c" "$2"
+}
+outer "$LOG" 'VIADELEGATE' \\
+  && check "it disappears" 1 \\
+  || check "it disappears" 0
+""", {"VIADELEGATE": NEGATIVE}, ["VIADELEGATE"]),
+
+    ("a positional needle reached through a LOCAL is still the call's second arg", """
+lowered() { local h=${1,,} n=${2,,}; [[ $h == *"$n"* ]]; }
+lowered "$OUT" 'VIALOCAL' \\
+  && check "it disappears" 1 \\
+  || check "it disappears" 0
+""", {"VIALOCAL": NEGATIVE}, ["VIALOCAL"]),
+
+    ("the `case ... in *PAT*)` idiom is read: `bad` on match is a NEGATIVE", """
+case "$OUT" in
+  *"CASENEG"*) bad "it must not appear" ;;
+  *) ok "it must not appear" ;;
+esac
+""", {"CASENEG": NEGATIVE}, ["CASENEG"]),
+
+    ("...and `ok` on match is a positive", """
+case "$OUT" in *"CASEPOS"*) ok "it is announced";; *) bad "it is not announced";; esac
+""", {"CASEPOS": POSITIVE}, []),
+
+    ("a case arm needs BOTH its literals to match, so both are read", """
+case "$OUT" in *"CASEA"*"CASEB"*) ok "both";; *) bad "not both";; esac
+""", {"CASEA": POSITIVE, "CASEB": POSITIVE}, []),
+
+    ("a DISPATCH arm names a subcommand, not a string the tool must emit", """
+case "$1" in
+  console) printf '%s\\n' "$RESOLVED" ;;
+  *) echo "UNEXPECTED: $*" ;;
+esac
+""", {"console": ABSENT}, []),
+
+    ("a case arm with no verdict token is UNCLASSIFIED, and counts as cover", """
+case "$OUT" in
+  *"CASEQUIET"*) _seen=1 ;;
+esac
+""", {"CASEQUIET": UNCLASSIFIED}, []),
+
+    # THE ARGUMENT ORDER IS THE HELPER'S OWN, AND READING IT BY NAME WOULD BE
+    # WRONG IN THIS TREE, not merely fragile. Two suites spell the same helper
+    # name with the needle FIRST and the haystack second; two others spell it
+    # the other way round. A by-name reader would have reported every haystack
+    # variable as a string the tool must emit, and missed every real pattern.
+    ("a VERDICT helper in the case idiom, needle FIRST, is read from its body", """
+has() { case "$2" in *"$1"*) ok "$3";; *) bad "$3 (missing)";; esac; }
+has 'NEEDLEFIRST' "$OUT" "CASE 4: the attribute is named"
+""", {"NEEDLEFIRST": POSITIVE}, []),
+
+    ("...and its inverse, whose matching arm is the FAILING one", """
+hasnt() { case "$2" in *"$1"*) bad "$3 (found)";; *) ok "$3";; esac; }
+hasnt 'NEEDLENOT' "$OUT" "CASE 4b: the attribute is omitted"
+""", {"NEEDLENOT": NEGATIVE}, ["NEEDLENOT"]),
+
+    ("a case-bodied BARE predicate returns the match, so its CALL SITE decides", """
+held() { case "$2" in *"$1"*) return 0 ;; *) return 1 ;; esac; }
+held 'CASEPRED' "$OUT" \\
+  && check "it disappears" 1 \\
+  || check "it disappears" 0
+""", {"CASEPRED": NEGATIVE}, ["CASEPRED"]),
+
+    ("...and the same body returning 1 on the match INVERTS its call sites", """
+lacks() { case "$2" in *"$1"*) return 1 ;; *) return 0 ;; esac; }
+lacks 'CASEPREDINV' "$OUT" \\
+  && check "it is absent" 0 \\
+  || check "it is absent" 1
+""", {"CASEPREDINV": NEGATIVE}, ["CASEPREDINV"]),
+
+    ("a grep-bodied verdict wrapper may take its pattern DIRECTLY from $1", """
+hasre() { if printf '%s' "$2" | grep -E "$1" >/dev/null; then ok "$3"; else bad "$3"; fi; }
+hasre 'DIRECTPOS' "$OUT" "CASE 19: the token is rendered"
+""", {"DIRECTPOS": POSITIVE, "$1": ABSENT}, []),
+
+    # MEASURED DEFECT, found by this row's own first run over the tree and
+    # fixed before anything was written down: read as ONE glob, an arm listing
+    # two alternatives resolved to the literals `apply`, `|` and ` plan`, and a
+    # sweep that reports a bare pipe as a string the tool must not emit is the
+    # report-you-learn-to-dismiss failure the grep reader was cured of at R-65.
+    ("a case arm may list SEVERAL globs, and `|` separates them", """
+case "$OUT" in
+  *"CASEALTA"*|*"CASEALTB"*) bad "neither may appear" ;;
+  *) ok "neither appears" ;;
+esac
+""", {"CASEALTA": NEGATIVE, "CASEALTB": NEGATIVE, "|": ABSENT},
+     ["CASEALTA", "CASEALTB"]),
+
+    ("a helper glob that MIXES a positional with literal text is not read", """
+prefixed() { [[ $1 == *"pre$2"* ]]; }
+prefixed "$OUT" 'MIXEDNEEDLE' \\
+  && check "it disappears" 1 \\
+  || check "it disappears" 0
+""", {"MIXEDNEEDLE": ABSENT, "pre": ABSENT}, []),
+
+    ("an ERE carrying a bare `$` is refused, as R-68 agreed for a binding", """
+[[ $OUT =~ ^ANCHORED$ ]] \\
+  && check "it disappears" 1 \\
+  || check "it disappears" 0
+""", {"^ANCHORED$": ABSENT}, []),
+
+    ("...and the same ERE with the dollar ESCAPED resolves", r"""
+[[ $OUT =~ ^ESCAPED\$ ]] \
+  && check "it disappears" 1 \
+  || check "it disappears" 0
+""", {r"^ESCAPED\$": NEGATIVE}, [r"^ESCAPED\$"]),
+
+    # ---- R-67 ROUND 1: a leading `!`, and what an `-eq 0` actually means ----
+    # Both were found by the round-1 review and they had to move TOGETHER. The
+    # ignored `!` recorded an absence branch as POSITIVE -- cover, which keeps
+    # a real instance off the report -- while the over-broad `-eq 0` recorded a
+    # plain presence assertion as NEGATIVE. At tests/test_n02_secrets.sh:858
+    # the two cancelled and produced the right answer for two wrong reasons, so
+    # fixing either alone would have BROKEN that site. That is R-30's "decide
+    # which of the three causes before writing anything into the record",
+    # arriving as two defects at once.
+
+    ("a leading `!` inverts the branch: `! has ... && check 0` is an ABSENCE", """
+has() { [[ $1 == *"$2"* ]]; }
+! has "$OUT" 'NEGHELPER' \\
+  && check "it is gone" 0 \\
+  || check "it is gone" 1
+""", {"NEGHELPER": NEGATIVE}, ["NEGHELPER"]),
+
+    ("...and without the `!` the very same line is a positive", """
+has() { [[ $1 == *"$2"* ]]; }
+has "$OUT" 'POSHELPER' \\
+  && check "it is emitted" 0 \\
+  || check "it is emitted" 1
+""", {"POSHELPER": POSITIVE}, []),
+
+    ("a `!` on a bracket test inverts it too", """
+! [[ $OUT == *"NEGBRACKET"* ]] \\
+  && check "it is gone" 0 \\
+  || check "it is gone" 1
+""", {"NEGBRACKET": NEGATIVE}, ["NEGBRACKET"]),
+
+    ("`!` and `!=` CANCEL, as the shell reads them", """
+! [[ $OUT != *"CANCELLED"* ]] \\
+  && check "it is emitted" 0 \\
+  || check "it is emitted" 1
+""", {"CANCELLED": POSITIVE}, []),
+
+    # THE MEASURED SHAPE, from tests/test_n05_idempotency.sh:282. The `elif`
+    # one line past the `then` block carries an `&&`, and the chain reader took
+    # THAT construct's verdict for this grep -- so a PRESENCE assertion read as
+    # an absence one the moment its `!` was honoured.
+    ("`if ! grep -q X; then bad` REQUIRES X, and a later `elif` is not its verdict", """
+if ! grep -q 'MUSTBETHERE' "$COPY"; then
+  bad "the plant did not apply"
+elif [ "$(native)" = "fail" ] && grep -qF 'OTHERSTRING' "$LOG"; then
+  ok "it is reached and its equality can fail"
+else
+  bad "it is reached and its equality can fail"
+fi
+""", {"MUSTBETHERE": POSITIVE, "OTHERSTRING": POSITIVE}, []),
+
+    # ...and the converse of the `-eq 0` narrowing. The ACCEPTING direction is
+    # the COUNTZERO case far above: `_n=$(grep -c X f)` then `[ "$_n" -eq 0 ]`
+    # IS an absence test, and still reads as one.
+    ("an `-eq 0` on a plain exit status is NOT an absence test", """
+has() { [[ $1 == *"$2"* ]]; }
+if [ "$RC" -eq 0 ] && has "$OUT" 'STILLPRESENT'; then
+  check "the value still passes through" 0
+else
+  check "the value still passes through" 1
+fi
+""", {"STILLPRESENT": POSITIVE}, []),
+
+    # ---- R-67 ROUND 2: the spellings the TREE uses -------------------------
+    # The round-1 fixtures for the count rule used `_n=$(grep -c ...)`, which
+    # occurs in NO tracked suite. R-30's per-axis distinctness rule names that
+    # exactly: a fixture whose spelling no reached path uses cannot detect
+    # hardcoding to it, and round 2 measured the consequence -- the dominant
+    # quoted spelling went unrecognised, so an absence branch recorded
+    # POSITIVE, which is COVER. These cases are written in the tree's spelling.
+
+    ("a QUOTED command substitution is still a count", """
+_m="$(grep -ac 'QCOUNT' <<<"$OUT")"
+[ "$_m" -eq 0 ] \\
+  && check "it is absent" 0 \\
+  || check "it is absent" 1
+""", {"QCOUNT": NEGATIVE}, ["QCOUNT"]),
+
+    ("...and `| wc -l` counts as well as `grep -c`", """
+_k="$(grep 'WCCOUNT' "$OUT" | wc -l)"
+[ "$_k" -eq 0 ] \\
+  && check "it is absent" 0 \\
+  || check "it is absent" 1
+""", {"WCCOUNT": NEGATIVE}, ["WCCOUNT"]),
+
+    ("...and the count form written as an `if` rather than as a chain", """
+_n="$(grep -c 'IFCOUNT' "$OUT")"
+if [ "$_n" -eq 0 ]; then
+  check "it is absent" 0
+else
+  check "it is absent" 1
+fi
+""", {"IFCOUNT": NEGATIVE}, ["IFCOUNT"]),
+
+    ("...while a count REQUIRED to be non-zero stays a positive", """
+_p="$(grep -ac 'GECOUNT' "$OUT")"
+[ "$_p" -ge 1 ] \\
+  && check "it is emitted" 0 \\
+  || check "it is emitted" 1
+""", {"GECOUNT": POSITIVE}, []),
+
+    ("a `!` INSIDE the brackets inverts, exactly as one before them does", """
+[[ ! "$OUT" == *"BANGINSIDE"* ]] \\
+  && check "it is gone" 0 \\
+  || check "it is gone" 1
+""", {"BANGINSIDE": NEGATIVE}, ["BANGINSIDE"]),
+
+    ("a `!` negates a whole PIPELINE, not just the word after it", """
+if ! printf '%s' "$OUT" | grep -q 'BANGPIPE'; then
+  check "it is gone" 0
+fi
+""", {"BANGPIPE": NEGATIVE}, ["BANGPIPE"]),
+
+    ("...and a whole BRACE GROUP", """
+if ! { grep -q 'BANGGROUP' "$F"; }; then
+  check "it is gone" 0
+fi
+""", {"BANGGROUP": NEGATIVE}, ["BANGGROUP"]),
+
+    # THE CONVERSE, and it is the one the tool found for itself: the sweep
+    # reported tests/test_n09_guide.sh:246 the moment the count rule was
+    # widened, because the last `&&` on that line sits INSIDE a quoted awk
+    # program and a naive scan started the command segment at the `!` that
+    # follows it. A POSITIVE assertion read as a negated one.
+    ("a `!` inside a QUOTED awk program is not a shell negation", """
+STEPS="$(printf '%s' "$SECTION" | awk '/^### 9b\\./{f=1} f&&/^### /&&!/^### 9b\\./{exit} f' | grep -E 'INAWK')"
+[ -n "$STEPS" ] \\
+  && ok "the section has runnable steps" \\
+  || bad "the section has runnable steps"
+""", {"INAWK": POSITIVE}, []),
+
 
 ]
 
@@ -1726,6 +2954,44 @@ def selftest():
         got = verdict(*args)
         if got != want:
             failures.append(f"verdict: {name}: got {got}, expected {want}")
+
+    # MATCH SITES, BOTH DIRECTIONS. `match_sites() == 0` is what lets a suite
+    # out of the blind gate without an UNREADABLE_IDIOM entry, so it is an
+    # exemption route and the fail-open it could become is the converse: a
+    # suite whose patterns all fail to resolve must still COUNT as having
+    # assertions, or it would be waved through as "asserts nothing".
+    for name, text, want in (
+        ("a golden-file diff suite has no match site at all", """
+ACTUAL="$(bash "$REPORT" "$FIXTURE")"
+DIFF_OUTPUT="$(diff <(printf '%s\\n' "$ACTUAL") "$EXPECTED" 2>&1)"
+if [ -z "$DIFF_OUTPUT" ]; then
+  check "it matches the golden file byte for byte" 0
+else
+  check "it matches the golden file byte for byte" 1
+fi
+""", 0),
+        ("...but an UNRESOLVED grep pattern is still a site", """
+grep -q "$_derived" "$OUT" \\
+  && check "x" 1 \\
+  || check "x" 0
+""", 1),
+        ("...and so is a bracket test whose needle does not resolve", """
+[[ $OUT == *"$_derived"* ]] && check "x" 0
+""", 1),
+        ("a DISPATCH arm is not a site", """
+case "$1" in
+  console) run_it ;;
+esac
+""", 0),
+        ("...but a wildcard arm is", """
+case "$OUT" in
+  *"X"*) ok "a" ;;
+esac
+""", 1),
+    ):
+        got = match_sites(text)
+        if got != want:
+            failures.append(f"match_sites: {name}: got {got}, expected {want}")
 
     for name, text, expect, want_flagged in CASES:
         found = scan(text)

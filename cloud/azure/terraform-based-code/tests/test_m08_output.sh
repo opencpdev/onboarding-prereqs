@@ -168,6 +168,31 @@ run_output() {  # run_output <projdir> <stubdir> [env...] -> OUT, RC
   RC=$?
 }
 
+# ---------------------------------------------------------------------------
+# R-67 PATTERN WITNESSES. Each string below is asserted ABSENT somewhere in
+# this suite and NOTHING here requires the tool under test to emit it, so the
+# absence branch would pass just as happily against a traceback, an empty
+# file, or a typo in its own pattern. The witness closes the typo route and
+# NOTHING ELSE, which is why it is named rather than counted as a positive:
+# the pattern is bound ONCE, the absence assertion uses that binding, and the
+# SAME binding is proven here still to match a hand-written sample. Misspell
+# the pattern and this witness goes red; repoint it and tests/negative_only.py
+# reports the orphaned spelling as uncovered.
+# ---------------------------------------------------------------------------
+P_R67_CANNOT_RESOLVE_THE_PROJECT='cannot resolve the project directory'
+SAMPLE_R67_CANNOT_RESOLVE_THE_PROJECT='<cannot resolve the project directory>'
+P_R67_NO_OUTPUTS_ARE_DEFINED='no outputs are defined'
+SAMPLE_R67_NO_OUTPUTS_ARE_DEFINED='<no outputs are defined>'
+P_R67_OUTPUT='output'
+SAMPLE_R67_OUTPUT='<output>'
+P_R67_THE_INPUT_HOLDS='the input holds'
+SAMPLE_R67_THE_INPUT_HOLDS='<the input holds>'
+case "$SAMPLE_R67_CANNOT_RESOLVE_THE_PROJECT" in *"$P_R67_CANNOT_RESOLVE_THE_PROJECT"*) check "WITNESS: P_R67_CANNOT_RESOLVE_THE_PROJECT still matches the string it forbids (SAMPLE_R67_CANNOT_RESOLVE_THE_PROJECT)" 0;; *) check "WITNESS: P_R67_CANNOT_RESOLVE_THE_PROJECT still matches the string it forbids (SAMPLE_R67_CANNOT_RESOLVE_THE_PROJECT)" 1;; esac
+case "$SAMPLE_R67_NO_OUTPUTS_ARE_DEFINED" in *"$P_R67_NO_OUTPUTS_ARE_DEFINED"*) check "WITNESS: P_R67_NO_OUTPUTS_ARE_DEFINED still matches the string it forbids (SAMPLE_R67_NO_OUTPUTS_ARE_DEFINED)" 0;; *) check "WITNESS: P_R67_NO_OUTPUTS_ARE_DEFINED still matches the string it forbids (SAMPLE_R67_NO_OUTPUTS_ARE_DEFINED)" 1;; esac
+case "$SAMPLE_R67_OUTPUT" in *"$P_R67_OUTPUT"*) check "WITNESS: P_R67_OUTPUT still matches the string it forbids (SAMPLE_R67_OUTPUT)" 0;; *) check "WITNESS: P_R67_OUTPUT still matches the string it forbids (SAMPLE_R67_OUTPUT)" 1;; esac
+case "$SAMPLE_R67_THE_INPUT_HOLDS" in *"$P_R67_THE_INPUT_HOLDS"*) check "WITNESS: P_R67_THE_INPUT_HOLDS still matches the string it forbids (SAMPLE_R67_THE_INPUT_HOLDS)" 0;; *) check "WITNESS: P_R67_THE_INPUT_HOLDS still matches the string it forbids (SAMPLE_R67_THE_INPUT_HOLDS)" 1;; esac
+
+
 # =============================================================================
 # CASES: 1-19 — the case set this file declares. check_refs.py asserts that the
 # banners it finds EQUAL this set, so a `# CASE n —` the author did not intend
@@ -262,7 +287,7 @@ has "$OUT" "Treat the JSON section as secret material" \
 # tests positively. Forcing its guard true left the suite green while every
 # normal run printed "no outputs are defined in the current state" directly
 # under a table listing two of them — a flatly false statement to the operator.
-has "$OUT" "no outputs are defined" \
+has "$OUT" "$P_R67_NO_OUTPUTS_ARE_DEFINED" \
   && check "a run WITH outputs does not claim there are none" 1 \
   || check "a run WITH outputs does not claim there are none" 0
 
@@ -476,7 +501,7 @@ else
   has "$OUT" "takes no positional arguments" \
     && check "the task-level refusal is the POSITIONAL-ARG guard" 0 \
     || check "the task-level refusal is the POSITIONAL-ARG guard" 1
-  file_has "$WORK/calls.log" "output" \
+  file_has "$WORK/calls.log" "$P_R67_OUTPUT" \
     && check "a refused task invocation does NOT reach terraform" 1 \
     || check "a refused task invocation does NOT reach terraform" 0
 fi
@@ -516,7 +541,7 @@ OUT="$(cd "$P/scripts" && env -i PATH="$WORK/bin18" HOME="$WORK" \
 RC=$?
 check "invoked as a bare basename from scripts/, it still succeeds" \
   "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
-has "$OUT" "cannot resolve the project directory" \
+has "$OUT" "$P_R67_CANNOT_RESOLVE_THE_PROJECT" \
   && check "the basename invocation does not fail to resolve" 1 \
   || check "the basename invocation does not fail to resolve" 0
 
@@ -570,7 +595,7 @@ has "$OUT" "output: FAILED" \
 has "$OUT" "produced 2 JSON documents, not one" \
   && check "the failure says how many documents the COMMAND produced" 0 \
   || check "the failure says how many documents the COMMAND produced" 1
-has "$OUT" "the input holds" \
+has "$OUT" "$P_R67_THE_INPUT_HOLDS" \
   && check "the refusal did NOT come from report.sh's count guard downstream" 1 \
   || check "the refusal did NOT come from report.sh's count guard downstream" 0
 # SELF-PROOF: the stub's output really is multi-document AND really does pass

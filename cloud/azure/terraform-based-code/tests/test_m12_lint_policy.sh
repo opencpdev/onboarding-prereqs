@@ -919,6 +919,64 @@ make_testiac() {
   chmod +x "$d/terraform"
 }
 
+# ---------------------------------------------------------------------------
+# R-67 PATTERN WITNESSES. Each string below is asserted ABSENT somewhere in
+# this suite and NOTHING here requires the tool under test to emit it, so the
+# absence branch would pass just as happily against a traceback, an empty
+# file, or a typo in its own pattern. The witness closes the typo route and
+# NOTHING ELSE, which is why it is named rather than counted as a positive:
+# the pattern is bound ONCE, the absence assertion uses that binding, and the
+# SAME binding is proven here still to match a hand-written sample. Misspell
+# the pattern and this witness goes red; repoint it and tests/negative_only.py
+# reports the orphaned spelling as uncovered.
+# ---------------------------------------------------------------------------
+P_R67_APPLY=' apply'
+SAMPLE_R67_APPLY='< apply>'
+P_R67_OPA_TEST_PASS='(opa test)              PASS'
+SAMPLE_R67_OPA_TEST_PASS='<(opa test)              PASS>'
+P_R67_N0_SUITE_S_DID_NOT_PASS='0 suite(s) did not pass'
+SAMPLE_R67_N0_SUITE_S_DID_NOT_PASS='<0 suite(s) did not pass>'
+P_R67_FAILED='FAILED'
+SAMPLE_R67_FAILED='<FAILED>'
+P_R67_ALL_SUITES_PASSED='all suites passed'
+SAMPLE_R67_ALL_SUITES_PASSED='<all suites passed>'
+P_R67_CHECK_REFS_CHECKS_THIS_REP='check_refs checks this REPO'
+SAMPLE_R67_CHECK_REFS_CHECKS_THIS_REP='<check_refs checks this REPO>'
+P_R67_CUE_VET_CHECKS_STRUCTURE='cue vet checks STRUCTURE'
+SAMPLE_R67_CUE_VET_CHECKS_STRUCTURE='<cue vet checks STRUCTURE>'
+P_R67_HELPERS_REGO='helpers.rego'
+SAMPLE_R67_HELPERS_REGO='<helpers.rego>'
+P_R67_LINT_OK='lint: OK'
+SAMPLE_R67_LINT_OK='<lint: OK>'
+P_R67_PACKAGE_NONE='package=none'
+SAMPLE_R67_PACKAGE_NONE='<package=none>'
+P_R67_PLAN_OUT='plan -out'
+SAMPLE_R67_PLAN_OUT='<plan -out>'
+P_R67_POLICY_OK='policy: OK'
+SAMPLE_R67_POLICY_OK='<policy: OK>'
+P_R67_SHOW_JSON='show -json'
+SAMPLE_R67_SHOW_JSON='<show -json>'
+P_R67_YAMLLINT_CHECKS_STYLE='yamllint checks STYLE'
+SAMPLE_R67_YAMLLINT_CHECKS_STYLE='<yamllint checks STYLE>'
+P_R67_OPA_EVAL='| opa | eval'
+SAMPLE_R67_OPA_EVAL='<| opa | eval>'
+case "$SAMPLE_R67_APPLY" in *"$P_R67_APPLY"*) check "WITNESS: P_R67_APPLY still matches the string it forbids (SAMPLE_R67_APPLY)" 0;; *) check "WITNESS: P_R67_APPLY still matches the string it forbids (SAMPLE_R67_APPLY)" 1;; esac
+case "$SAMPLE_R67_OPA_TEST_PASS" in *"$P_R67_OPA_TEST_PASS"*) check "WITNESS: P_R67_OPA_TEST_PASS still matches the string it forbids (SAMPLE_R67_OPA_TEST_PASS)" 0;; *) check "WITNESS: P_R67_OPA_TEST_PASS still matches the string it forbids (SAMPLE_R67_OPA_TEST_PASS)" 1;; esac
+case "$SAMPLE_R67_N0_SUITE_S_DID_NOT_PASS" in *"$P_R67_N0_SUITE_S_DID_NOT_PASS"*) check "WITNESS: P_R67_N0_SUITE_S_DID_NOT_PASS still matches the string it forbids (SAMPLE_R67_N0_SUITE_S_DID_NOT_PASS)" 0;; *) check "WITNESS: P_R67_N0_SUITE_S_DID_NOT_PASS still matches the string it forbids (SAMPLE_R67_N0_SUITE_S_DID_NOT_PASS)" 1;; esac
+case "$SAMPLE_R67_FAILED" in *"$P_R67_FAILED"*) check "WITNESS: P_R67_FAILED still matches the string it forbids (SAMPLE_R67_FAILED)" 0;; *) check "WITNESS: P_R67_FAILED still matches the string it forbids (SAMPLE_R67_FAILED)" 1;; esac
+case "$SAMPLE_R67_ALL_SUITES_PASSED" in *"$P_R67_ALL_SUITES_PASSED"*) check "WITNESS: P_R67_ALL_SUITES_PASSED still matches the string it forbids (SAMPLE_R67_ALL_SUITES_PASSED)" 0;; *) check "WITNESS: P_R67_ALL_SUITES_PASSED still matches the string it forbids (SAMPLE_R67_ALL_SUITES_PASSED)" 1;; esac
+case "$SAMPLE_R67_CHECK_REFS_CHECKS_THIS_REP" in *"$P_R67_CHECK_REFS_CHECKS_THIS_REP"*) check "WITNESS: P_R67_CHECK_REFS_CHECKS_THIS_REP still matches the string it forbids (SAMPLE_R67_CHECK_REFS_CHECKS_THIS_REP)" 0;; *) check "WITNESS: P_R67_CHECK_REFS_CHECKS_THIS_REP still matches the string it forbids (SAMPLE_R67_CHECK_REFS_CHECKS_THIS_REP)" 1;; esac
+case "$SAMPLE_R67_CUE_VET_CHECKS_STRUCTURE" in *"$P_R67_CUE_VET_CHECKS_STRUCTURE"*) check "WITNESS: P_R67_CUE_VET_CHECKS_STRUCTURE still matches the string it forbids (SAMPLE_R67_CUE_VET_CHECKS_STRUCTURE)" 0;; *) check "WITNESS: P_R67_CUE_VET_CHECKS_STRUCTURE still matches the string it forbids (SAMPLE_R67_CUE_VET_CHECKS_STRUCTURE)" 1;; esac
+case "$SAMPLE_R67_HELPERS_REGO" in *"$P_R67_HELPERS_REGO"*) check "WITNESS: P_R67_HELPERS_REGO still matches the string it forbids (SAMPLE_R67_HELPERS_REGO)" 0;; *) check "WITNESS: P_R67_HELPERS_REGO still matches the string it forbids (SAMPLE_R67_HELPERS_REGO)" 1;; esac
+case "$SAMPLE_R67_LINT_OK" in *"$P_R67_LINT_OK"*) check "WITNESS: P_R67_LINT_OK still matches the string it forbids (SAMPLE_R67_LINT_OK)" 0;; *) check "WITNESS: P_R67_LINT_OK still matches the string it forbids (SAMPLE_R67_LINT_OK)" 1;; esac
+case "$SAMPLE_R67_PACKAGE_NONE" in *"$P_R67_PACKAGE_NONE"*) check "WITNESS: P_R67_PACKAGE_NONE still matches the string it forbids (SAMPLE_R67_PACKAGE_NONE)" 0;; *) check "WITNESS: P_R67_PACKAGE_NONE still matches the string it forbids (SAMPLE_R67_PACKAGE_NONE)" 1;; esac
+case "$SAMPLE_R67_PLAN_OUT" in *"$P_R67_PLAN_OUT"*) check "WITNESS: P_R67_PLAN_OUT still matches the string it forbids (SAMPLE_R67_PLAN_OUT)" 0;; *) check "WITNESS: P_R67_PLAN_OUT still matches the string it forbids (SAMPLE_R67_PLAN_OUT)" 1;; esac
+case "$SAMPLE_R67_POLICY_OK" in *"$P_R67_POLICY_OK"*) check "WITNESS: P_R67_POLICY_OK still matches the string it forbids (SAMPLE_R67_POLICY_OK)" 0;; *) check "WITNESS: P_R67_POLICY_OK still matches the string it forbids (SAMPLE_R67_POLICY_OK)" 1;; esac
+case "$SAMPLE_R67_SHOW_JSON" in *"$P_R67_SHOW_JSON"*) check "WITNESS: P_R67_SHOW_JSON still matches the string it forbids (SAMPLE_R67_SHOW_JSON)" 0;; *) check "WITNESS: P_R67_SHOW_JSON still matches the string it forbids (SAMPLE_R67_SHOW_JSON)" 1;; esac
+case "$SAMPLE_R67_YAMLLINT_CHECKS_STYLE" in *"$P_R67_YAMLLINT_CHECKS_STYLE"*) check "WITNESS: P_R67_YAMLLINT_CHECKS_STYLE still matches the string it forbids (SAMPLE_R67_YAMLLINT_CHECKS_STYLE)" 0;; *) check "WITNESS: P_R67_YAMLLINT_CHECKS_STYLE still matches the string it forbids (SAMPLE_R67_YAMLLINT_CHECKS_STYLE)" 1;; esac
+case "$SAMPLE_R67_OPA_EVAL" in *"$P_R67_OPA_EVAL"*) check "WITNESS: P_R67_OPA_EVAL still matches the string it forbids (SAMPLE_R67_OPA_EVAL)" 0;; *) check "WITNESS: P_R67_OPA_EVAL still matches the string it forbids (SAMPLE_R67_OPA_EVAL)" 1;; esac
+
+
 # CASE 1 — `lint` runs BOTH tools, over the input file, and says so.
 # =============================================================================
 P="$WORK/c1"; scratch_m12 "$P" yes yes
@@ -971,7 +1029,7 @@ has "$_cue_line" "inputs/input.example.yaml" \
 file_has "$WORK/calls.log" "inputs/schema.cue" \
   && check "cue is given the schema to vet against" 0 \
   || check "cue is given the schema to vet against" 1
-has "$OUT" "FAILED" && check "a clean lint does not announce a failure" 1 \
+has "$OUT" "$P_R67_FAILED" && check "a clean lint does not announce a failure" 1 \
                     || check "a clean lint does not announce a failure" 0
 
 # CASE 2 — a YAML style violation FAILS the task, and the tool's own message
@@ -1001,10 +1059,10 @@ has "$OUT" "too many blank lines" \
 has "$OUT" "yamllint rejected this tree" \
   && check "the summary names yamllint as the failing gate" 0 \
   || check "the summary names yamllint as the failing gate" 1
-has "$OUT" "cue vet checks STRUCTURE" \
+has "$OUT" "$P_R67_CUE_VET_CHECKS_STRUCTURE" \
   && check "and does NOT blame cue vet, which passed" 1 \
   || check "and does NOT blame cue vet, which passed" 0
-has "$OUT" "check_refs checks this REPO" \
+has "$OUT" "$P_R67_CHECK_REFS_CHECKS_THIS_REP" \
   && check "and does NOT blame check_refs, which passed" 1 \
   || check "and does NOT blame check_refs, which passed" 0
 has "$OUT" "BOTH input-file gates failed" \
@@ -1035,7 +1093,7 @@ has "$OUT" "conflicting values" \
 has "$OUT" "cue-vet rejected this tree" \
   && check "the summary names cue-vet as the failing gate" 0 \
   || check "the summary names cue-vet as the failing gate" 1
-has "$OUT" "yamllint checks STYLE" \
+has "$OUT" "$P_R67_YAMLLINT_CHECKS_STYLE" \
   && check "and does NOT blame yamllint, which passed" 1 \
   || check "and does NOT blame yamllint, which passed" 0
 has "$OUT" "BOTH input-file gates failed" \
@@ -1136,7 +1194,7 @@ has "$OUT" "check_refs rejected this tree" \
 has "$OUT" "nothing to do with inputs/input.example.yaml" \
   && check "and says it is not about the input file" 0 \
   || check "and says it is not about the input file" 1
-has "$OUT" "yamllint checks STYLE" \
+has "$OUT" "$P_R67_YAMLLINT_CHECKS_STYLE" \
   && check "and does NOT blame the gates that passed" 1 \
   || check "and does NOT blame the gates that passed" 0
 has "$OUT" "BOTH input-file gates failed" \
@@ -1581,7 +1639,7 @@ check "opa test running ZERO cases FAILS task policy" \
 has "$OUT" "ZERO test cases" \
   && check "and policy says so rather than evaluating the plan" 0 \
   || check "and policy says so rather than evaluating the plan" 1
-file_has "$WORK/calls.log" "show -json" \
+file_has "$WORK/calls.log" "$P_R67_SHOW_JSON" \
   && check "and never reaches the plan at all" 1 \
   || check "and never reaches the plan at all" 0
 
@@ -1614,7 +1672,7 @@ make_stubs "$WORK/bin6c" terraform; make_tools "$WORK/bin6c" ok ok ok
 run_task policy.sh "$P" "$WORK/bin6c"
 check "a package line with a trailing comment still parses" \
   "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
-has "$OUT" "package=none" \
+has "$OUT" "$P_R67_PACKAGE_NONE" \
   && check "and is never reported as having no package" 1 \
   || check "and is never reported as having no package" 0
 
@@ -1754,7 +1812,7 @@ has "$OUT" "rego_parse_error" && check "and opa's own error reaches the operator
 # PINNED TO THE SUCCESS LINE, not to the words "no violations": the failure
 # message legitimately uses that phrase to say the result is NOT one, and the
 # first version of this assertion flagged the script's own correct wording.
-has "$OUT" "policy: OK" && check "it does NOT report a clean result" 1 \
+has "$OUT" "$P_R67_POLICY_OK" && check "it does NOT report a clean result" 1 \
                         || check "it does NOT report a clean result" 0
 has "$OUT" "opa exited" \
   && check "and it is diagnosed as an opa FAILURE, not an empty result" 0 \
@@ -1771,7 +1829,7 @@ check "an UNDEFINED query FAILS rather than reporting clean" \
   "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
 has "$OUT" "UNDEFINED" && check "and says the query was undefined" 0 \
                        || check "and says the query was undefined" 1
-has "$OUT" "policy: OK" && check "and does NOT report success" 1 \
+has "$OUT" "$P_R67_POLICY_OK" && check "and does NOT report success" 1 \
                         || check "and does NOT report success" 0
 
 # A FAILED `show -json` is a failure too, not an empty plan. Nothing exercised
@@ -1813,7 +1871,7 @@ check "a NON-SET deny FAILS rather than counting zero" \
 has "$OUT" "SET of messages" \
   && check "and says the rule must be a set" 0 \
   || check "and says the rule must be a set" 1
-has "$OUT" "policy: OK" && check "and does NOT report success" 1 \
+has "$OUT" "$P_R67_POLICY_OK" && check "and does NOT report success" 1 \
                         || check "and does NOT report success" 0
 
 # A STATE FILE IS NOT A PLAN. `show -json` reads one and exits 0, and the
@@ -1903,7 +1961,7 @@ printf 'package opencp.policy.helpers\n\nis_cluster(t) if { t == "azurerm_kubern
 make_stubs "$WORK/bin9k" terraform; make_tools "$WORK/bin9k" ok ok ok
 run_task policy.sh "$P" "$WORK/bin9k"
 check "a legitimate SUBPACKAGE is accepted" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
-has "$OUT" "helpers.rego" && check "and is not named as an offender" 1 \
+has "$OUT" "$P_R67_HELPERS_REGO" && check "and is not named as an offender" 1 \
                           || check "and is not named as an offender" 0
 
 # THE PACK'S OWN UNIT TESTS ARE A GATE (PRD §14 T5/T8). Nothing in this repo
@@ -1925,7 +1983,7 @@ has "$OUT" "does not pass its own unit tests" \
   && check "and says so" 0 || check "and says so" 1
 has "$OUT" "FAIL: 2/8" && check "and opa test's own output reaches the operator" 0 \
                        || check "and opa test's own output reaches the operator" 1
-file_has "$WORK/calls.log" "| opa | eval" \
+file_has "$WORK/calls.log" "$P_R67_OPA_EVAL" \
   && check "and NO plan is evaluated after the tests fail" 1 \
   || check "and NO plan is evaluated after the tests fail" 0
 
@@ -2057,7 +2115,7 @@ check "a missing opa FAILS policy" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
 has "$OUT" "policy: FAILED — opa is not on PATH" \
   && check "and the failure is policy's own, naming opa" 0 \
   || check "and the failure is policy's own, naming opa" 1
-file_has "$WORK/calls.log" "show -json" \
+file_has "$WORK/calls.log" "$P_R67_SHOW_JSON" \
   && check "and it refuses BEFORE converting the plan" 1 \
   || check "and it refuses BEFORE converting the plan" 0
 
@@ -2195,7 +2253,7 @@ has "$OUT" "Rego unit-test layer" \
 # increments `failed`. Kept because it pins the operator-facing wording that
 # motivated the counting, and it would become load-bearing again if the
 # counting were removed.
-has "$OUT" "0 suite(s) did not pass" \
+has "$OUT" "$P_R67_N0_SUITE_S_DID_NOT_PASS" \
   && check "and does not claim 0 suites failed" 1 \
   || check "and does not claim 0 suites failed" 0
 # AND THE SUMMARY ROW SAYS FAIL. tests/test_m05_tasks.sh pins the PASS row;
@@ -2212,7 +2270,7 @@ has "$OUT" "policy/*_test.rego (opa test)" \
 has "$OUT" "(opa test)              FAIL" \
   && check "and its row reads FAIL, not PASS" 0 \
   || check "and its row reads FAIL, not PASS" 1
-has "$OUT" "(opa test)              PASS" \
+has "$OUT" "$P_R67_OPA_TEST_PASS" \
   && check "and never reads PASS on the same run" 1 \
   || check "and never reads PASS on the same run" 0
 
@@ -2251,7 +2309,7 @@ check "a MISSING policy/ FAILS task test" \
 has "$OUT" "no policy/ directory" \
   && check "and says the Rego layer ran nothing" 0 \
   || check "and says the Rego layer ran nothing" 1
-has "$OUT" "all suites passed" \
+has "$OUT" "$P_R67_ALL_SUITES_PASSED" \
   && check "and never claims all suites passed" 1 \
   || check "and never claims all suites passed" 0
 
@@ -2291,7 +2349,7 @@ has "$OUT" "ACCEPTS a wrong-typed value for FIELD(S)" \
 has "$OUT" "dnsResolver" \
   && check "and lists the LAST section as well as the first" 0 \
   || check "and lists the LAST section as well as the first" 1
-has "$OUT" "lint: OK" \
+has "$OUT" "$P_R67_LINT_OK" \
   && check "and lint does not also report OK" 1 \
   || check "and lint does not also report OK" 0
 
@@ -2419,7 +2477,7 @@ has "$OUT" "rejected the field probe for" \
 has "$OUT" "project: access.enabled" \
   && check "and probe A quotes cue's message for its FIRST failing section" 0 \
   || check "and probe A quotes cue's message for its FIRST failing section" 1
-has "$OUT" "lint: OK" \
+has "$OUT" "$P_R67_LINT_OK" \
   && check "and lint does not also report OK" 1 \
   || check "and lint does not also report OK" 0
 
@@ -2454,10 +2512,10 @@ has "$OUT" "no *_test.rego" \
 EVERY_CALL=''
 [ -r "$WORK/all_calls.log" ] && IFS= read -r -d '' 2>/dev/null EVERY_CALL < "$WORK/all_calls.log"
 [ -n "$EVERY_CALL" ] || die "the accumulated call log is empty — nothing was verified"
-has "$EVERY_CALL" " apply" \
+has "$EVERY_CALL" "$P_R67_APPLY" \
   && check "neither task ever applies anything" 1 \
   || check "neither task ever applies anything" 0
-has "$EVERY_CALL" "plan -out" \
+has "$EVERY_CALL" "$P_R67_PLAN_OUT" \
   && check "neither task ever creates a plan" 1 \
   || check "neither task ever creates a plan" 0
 has "$EVERY_CALL" "| opa |" \

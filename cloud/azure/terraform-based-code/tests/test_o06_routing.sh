@@ -78,6 +78,46 @@ run_approve_pipe() { # answer, [extra args]
 }
 
 # ---------------------------------------------------------------------------
+# R-67 PATTERN WITNESSES. Each string below is asserted ABSENT somewhere in
+# this suite and NOTHING here requires the tool under test to emit it, so the
+# absence branch would pass just as happily against a traceback, an empty
+# file, or a typo in its own pattern. The witness closes the typo route and
+# NOTHING ELSE, which is why it is named rather than counted as a positive:
+# the pattern is bound ONCE, the absence assertion uses that binding, and the
+# SAME binding is proven here still to match a hand-written sample. Misspell
+# the pattern and this witness goes red; repoint it and tests/negative_only.py
+# reports the orphaned spelling as uncovered.
+# ---------------------------------------------------------------------------
+P_R67_PLAN=' plan '
+SAMPLE_R67_PLAN='< plan >'
+P_R67_APPLY='apply'
+SAMPLE_R67_APPLY='<apply>'
+P_R67_HAVE_BEEN_DESTROYED='have been destroyed'
+SAMPLE_R67_HAVE_BEEN_DESTROYED='<have been destroyed>'
+P_R67_NETWORK='network'
+SAMPLE_R67_NETWORK='<network>'
+P_R67_NO_SAVED_PLAN='no saved plan'
+SAMPLE_R67_NO_SAVED_PLAN='<no saved plan>'
+P_R67_NOT_A_TERMINAL='not a terminal'
+SAMPLE_R67_NOT_A_TERMINAL='<not a terminal>'
+P_R67_PLAN_OUT='plan -out'
+SAMPLE_R67_PLAN_OUT='<plan -out>'
+P_R67_SET_LIFECYCLE_DELETE_TRUE='set lifecycle.delete: true'
+SAMPLE_R67_SET_LIFECYCLE_DELETE_TRUE='<set lifecycle.delete: true>'
+P_R67_TASK_PLAN='task plan'
+SAMPLE_R67_TASK_PLAN='<task plan>'
+case "$SAMPLE_R67_PLAN" in *"$P_R67_PLAN"*) ok "WITNESS: P_R67_PLAN still matches the string it forbids (SAMPLE_R67_PLAN)";; *) bad "WITNESS: P_R67_PLAN still matches the string it forbids (SAMPLE_R67_PLAN)";; esac
+case "$SAMPLE_R67_APPLY" in *"$P_R67_APPLY"*) ok "WITNESS: P_R67_APPLY still matches the string it forbids (SAMPLE_R67_APPLY)";; *) bad "WITNESS: P_R67_APPLY still matches the string it forbids (SAMPLE_R67_APPLY)";; esac
+case "$SAMPLE_R67_HAVE_BEEN_DESTROYED" in *"$P_R67_HAVE_BEEN_DESTROYED"*) ok "WITNESS: P_R67_HAVE_BEEN_DESTROYED still matches the string it forbids (SAMPLE_R67_HAVE_BEEN_DESTROYED)";; *) bad "WITNESS: P_R67_HAVE_BEEN_DESTROYED still matches the string it forbids (SAMPLE_R67_HAVE_BEEN_DESTROYED)";; esac
+case "$SAMPLE_R67_NETWORK" in *"$P_R67_NETWORK"*) ok "WITNESS: P_R67_NETWORK still matches the string it forbids (SAMPLE_R67_NETWORK)";; *) bad "WITNESS: P_R67_NETWORK still matches the string it forbids (SAMPLE_R67_NETWORK)";; esac
+case "$SAMPLE_R67_NO_SAVED_PLAN" in *"$P_R67_NO_SAVED_PLAN"*) ok "WITNESS: P_R67_NO_SAVED_PLAN still matches the string it forbids (SAMPLE_R67_NO_SAVED_PLAN)";; *) bad "WITNESS: P_R67_NO_SAVED_PLAN still matches the string it forbids (SAMPLE_R67_NO_SAVED_PLAN)";; esac
+case "$SAMPLE_R67_NOT_A_TERMINAL" in *"$P_R67_NOT_A_TERMINAL"*) ok "WITNESS: P_R67_NOT_A_TERMINAL still matches the string it forbids (SAMPLE_R67_NOT_A_TERMINAL)";; *) bad "WITNESS: P_R67_NOT_A_TERMINAL still matches the string it forbids (SAMPLE_R67_NOT_A_TERMINAL)";; esac
+case "$SAMPLE_R67_PLAN_OUT" in *"$P_R67_PLAN_OUT"*) ok "WITNESS: P_R67_PLAN_OUT still matches the string it forbids (SAMPLE_R67_PLAN_OUT)";; *) bad "WITNESS: P_R67_PLAN_OUT still matches the string it forbids (SAMPLE_R67_PLAN_OUT)";; esac
+case "$SAMPLE_R67_SET_LIFECYCLE_DELETE_TRUE" in *"$P_R67_SET_LIFECYCLE_DELETE_TRUE"*) ok "WITNESS: P_R67_SET_LIFECYCLE_DELETE_TRUE still matches the string it forbids (SAMPLE_R67_SET_LIFECYCLE_DELETE_TRUE)";; *) bad "WITNESS: P_R67_SET_LIFECYCLE_DELETE_TRUE still matches the string it forbids (SAMPLE_R67_SET_LIFECYCLE_DELETE_TRUE)";; esac
+case "$SAMPLE_R67_TASK_PLAN" in *"$P_R67_TASK_PLAN"*) ok "WITNESS: P_R67_TASK_PLAN still matches the string it forbids (SAMPLE_R67_TASK_PLAN)";; *) bad "WITNESS: P_R67_TASK_PLAN still matches the string it forbids (SAMPLE_R67_TASK_PLAN)";; esac
+
+
+# ---------------------------------------------------------------------------
 # CASE 1 — humanInteraction:false makes approve a NO-OP that SUCCEEDS.
 # This is the whole point of the `approve` task existing: a CI pipeline runs
 # plan -> approve -> up unconditionally, and `approve` must simply step aside.
@@ -90,7 +130,7 @@ hasnt "y/n/a/q" "$OUT" "CASE 1c: and never prompts"
 # CASE 2 — AND IT DOES THAT OVER A PIPE. The U7 tty gate must not fire first:
 # a CI runner has no terminal, and if the tty refusal won the race the task
 # would fail every CI run. CASE 1 already pipes; this pins the ORDER explicitly.
-hasnt "not a terminal" "$OUT" "CASE 2: the no-op precedes the tty gate (CI has no terminal)"
+hasnt "$P_R67_NOT_A_TERMINAL" "$OUT" "CASE 2: the no-op precedes the tty gate (CI has no terminal)"
 
 # CASE 3 — humanInteraction:true still prompts, at a terminal
 mkinput true
@@ -162,8 +202,8 @@ mk_console "$RESOLVED_NONE"
 OUT="$(run_decom)"
 hasnt "rc=0" "$OUT" "CASE 8: no level with delete:true => refuses"
 has "lifecycle" "$OUT" "CASE 8b: and tells the operator which key to set"
-hasnt "task plan" "$OUT" "CASE 8c: and it refuses BEFORE delegating (rc!=0 alone is satisfied by a CRASH on a missing plan.sh -- the same shape CASE 11/12/18e fix by name, applied to three cases and not to these two)"
-case "$(cat "$CALL_LOG")" in *apply*) bad "CASE 8c: and applies nothing";; *) ok "CASE 8c: and applies nothing";; esac
+hasnt "$P_R67_TASK_PLAN" "$OUT" "CASE 8c: and it refuses BEFORE delegating (rc!=0 alone is satisfied by a CRASH on a missing plan.sh -- the same shape CASE 11/12/18e fix by name, applied to three cases and not to these two)"
+case "$(cat "$CALL_LOG")" in *"$P_R67_APPLY"*) bad "CASE 8c: and applies nothing";; *) ok "CASE 8c: and applies nothing";; esac
 
 # CASE 9 — a DL-16 conflict is refused, for the reason retain.sh records:
 # `terraform console` evaluates locals only, so it does NOT run the validation
@@ -172,13 +212,13 @@ mk_console "$RESOLVED_CONFLICT"
 OUT="$(run_decom)"
 hasnt "rc=0" "$OUT" "CASE 9: a create&&delete conflict is refused"
 has "conflict" "$OUT" "CASE 9b: and names it"
-hasnt "task plan" "$OUT" "CASE 9c: and it refuses BEFORE delegating (see CASE 8c)"
+hasnt "$P_R67_TASK_PLAN" "$OUT" "CASE 9c: and it refuses BEFORE delegating (see CASE 8c)"
 
 # CASE 10 — with a real decommission set it NAMES the levels before acting
 mk_console "$RESOLVED_ONE"
 OUT="$(run_decom --dry-run)"
 has "aks" "$OUT" "CASE 10: the decommission set is named"
-hasnt "network" "$OUT" "CASE 10b: and a level that is NOT being decommissioned is not listed"
+hasnt "$P_R67_NETWORK" "$OUT" "CASE 10b: and a level that is NOT being decommissioned is not listed"
 
 # CASE 11 — --dry-run STOPS BEFORE DELEGATING. The first version of this case
 # only asserted that no `apply` reached the stub, and it SURVIVED mutation:
@@ -187,8 +227,8 @@ hasnt "network" "$OUT" "CASE 10b: and a level that is NOT being decommissioned i
 # to apply. The case passed for the wrong reason -- "apply did not happen"
 # was true because the delegation CRASHED, not because --dry-run stopped it.
 # Assert the delegation never STARTS, which is what --dry-run actually claims.
-case "$(cat "$CALL_LOG")" in *apply*) bad "CASE 11: --dry-run must not apply";; *) ok "CASE 11: --dry-run applies nothing";; esac
-hasnt "task plan" "$OUT" "CASE 11b: and --dry-run does not even reach the plan/up delegation"
+case "$(cat "$CALL_LOG")" in *"$P_R67_APPLY"*) bad "CASE 11: --dry-run must not apply";; *) ok "CASE 11: --dry-run applies nothing";; esac
+hasnt "$P_R67_TASK_PLAN" "$OUT" "CASE 11b: and --dry-run does not even reach the plan/up delegation"
 has "dry-run" "$OUT" "CASE 11c: and says it stopped there"
 
 # CASE 12 — THE DELEGATION ITSELF, WHICH CARRIES THE ENTIRE SAFETY ARGUMENT.
@@ -251,7 +291,7 @@ case "$(cat "$CALL_LOG")" in
   *"DELEGATED up.sh"*) : ;;
   *) bad "CASE 13: PRECONDITION — the delegation must have completed";;
 esac
-case "$(cat "$CALL_LOG")" in *"apply"*) bad "CASE 13: decommission must not call apply itself";; *) ok "CASE 13: decommission never calls apply itself (on a COMPLETED delegation)";; esac
+case "$(cat "$CALL_LOG")" in *"$P_R67_APPLY"*) bad "CASE 13: decommission must not call apply itself";; *) ok "CASE 13: decommission never calls apply itself (on a COMPLETED delegation)";; esac
 
 # CASE 14 — an unreadable console payload FAILS CLOSED
 CONSOLE_OUT=""; export CONSOLE_OUT
@@ -269,7 +309,7 @@ rm -f "$WORK/cwd/tfplan"
 OUT="$( cd "$WORK/cwd" && printf 'q\n' | PATH="$WORK/bin" PLAN_OUT=other.tfplan PLAN_JSON="$P_ONE" \
         script -qec "bash scripts/approve.sh" /dev/null 2>&1 | tr -d '\r' )"
 has "other.tfplan" "$OUT" "CASE 15: PLAN_OUT selects THAT plan file"
-hasnt "no saved plan" "$OUT" "CASE 15b: and it is not looking for the default tfplan"
+hasnt "$P_R67_NO_SAVED_PLAN" "$OUT" "CASE 15b: and it is not looking for the default tfplan"
 touch "$WORK/cwd/tfplan"
 
 # CASE 16 — A RENAMED LIFECYCLE KEY IS A SHAPE ERROR, NOT "nothing to
@@ -280,7 +320,7 @@ mk_console '{"aks":{"create":false,"destroy":true,"intent":"decommission"}}'
 OUT="$(run_decom)"
 hasnt "rc=0" "$OUT" "CASE 16: a renamed key is refused"
 has "SHAPE" "$OUT" "CASE 16b: and it is reported as a shape/code mismatch"
-hasnt "set lifecycle.delete: true" "$OUT" "CASE 16c: and does NOT send the operator to edit a correct config"
+hasnt "$P_R67_SET_LIFECYCLE_DELETE_TRUE" "$OUT" "CASE 16c: and does NOT send the operator to edit a correct config"
 
 # CASE 17 — the full-converge warning is PRESENT. PRD.md:325 says "the
 # delete:true set", but this applies the whole plan, so `present` levels may be
@@ -332,7 +372,7 @@ else
 
   # (b) `task approve` NEVER plans — Taskfile.yml promises "it only REVIEWS"
   : > "$CALL_LOG"; _task approve >/dev/null 2>&1
-  case "$(cat "$CALL_LOG")" in *" plan "*|*"plan -out"*) bad "CASE 18b: 'task approve' must never plan";; *) ok "CASE 18b: 'task approve' never plans";; esac
+  case "$(cat "$CALL_LOG")" in *"$P_R67_PLAN"*|*"$P_R67_PLAN_OUT"*) bad "CASE 18b: 'task approve' must never plan";; *) ok "CASE 18b: 'task approve' never plans";; esac
 
   # (c) {{.CLI_ARGS}} really flows: -- --dry-run must reach decommission.sh
   mk_console "$RESOLVED_ONE"
@@ -385,7 +425,7 @@ else
   # fallback happened.
   mv "$TP/tfplan" "$TP/tfplan.hidden"
   OUT="$(_task approve PLAN_OUT=other.tfplan)"
-  hasnt "no saved plan" "$OUT" "CASE 18j: and with NO default tfplan present it still finds PLAN_OUT"
+  hasnt "$P_R67_NO_SAVED_PLAN" "$OUT" "CASE 18j: and with NO default tfplan present it still finds PLAN_OUT"
   mv "$TP/tfplan.hidden" "$TP/tfplan"
 
   # CASE 18k — PLAN_OUT REACHES decommission's CHILDREN (round-4 F2). The env
@@ -431,7 +471,7 @@ mkinput true
 mk_console "$RESOLVED_ONE"
 : > "$CALL_LOG"
 OUT="$(run_decom_env PLAN_RC=0 UP_RC=0)"
-hasnt "have been destroyed" "$OUT" "CASE 20: the final message does not claim an outcome it cannot observe"
+hasnt "$P_R67_HAVE_BEEN_DESTROYED" "$OUT" "CASE 20: the final message does not claim an outcome it cannot observe"
 has "may have" "$OUT" "CASE 20b: and says the plan MAY have destroyed nothing"
 
 echo "test_o06_routing: $PASS passed, $FAIL failed"

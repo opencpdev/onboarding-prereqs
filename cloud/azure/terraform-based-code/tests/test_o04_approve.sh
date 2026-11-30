@@ -98,6 +98,40 @@ run_approve() { # stdin-answer, plan-json  -> stdout+stderr, then rc=N
 touch "$WORK/cwd/tfplan"
 
 # ---------------------------------------------------------------------------
+# R-67 PATTERN WITNESSES. Each string below is asserted ABSENT somewhere in
+# this suite and NOTHING here requires the tool under test to emit it, so the
+# absence branch would pass just as happily against a traceback, an empty
+# file, or a typo in its own pattern. The witness closes the typo route and
+# NOTHING ELSE, which is why it is named rather than counted as a positive:
+# the pattern is bound ONCE, the absence assertion uses that binding, and the
+# SAME binding is proven here still to match a hand-written sample. Misspell
+# the pattern and this witness goes red; repoint it and tests/negative_only.py
+# reports the orphaned spelling as uncovered.
+# ---------------------------------------------------------------------------
+P_R67_UNEXPECTED='UNEXPECTED'
+SAMPLE_R67_UNEXPECTED='<UNEXPECTED>'
+P_R67_AZURERM_SUBNET_QUIET='azurerm_subnet.quiet'
+SAMPLE_R67_AZURERM_SUBNET_QUIET='<azurerm_subnet.quiet>'
+P_R67_NAME='name'
+SAMPLE_R67_NAME='<name>'
+P_R67_SKU_UNKNOWN='sku(unknown)'
+SAMPLE_R67_SKU_UNKNOWN='<sku(unknown)>'
+P_R67_TAGS_UNKNOWN='tags(unknown)'
+SAMPLE_R67_TAGS_UNKNOWN='<tags(unknown)>'
+P_R67_TIER='tier'
+SAMPLE_R67_TIER='<tier>'
+P_R67_TYPE_YES='type yes'
+SAMPLE_R67_TYPE_YES='<type yes>'
+case "$SAMPLE_R67_UNEXPECTED" in *"$P_R67_UNEXPECTED"*) ok "WITNESS: P_R67_UNEXPECTED still matches the string it forbids (SAMPLE_R67_UNEXPECTED)";; *) bad "WITNESS: P_R67_UNEXPECTED still matches the string it forbids (SAMPLE_R67_UNEXPECTED)";; esac
+case "$SAMPLE_R67_AZURERM_SUBNET_QUIET" in *"$P_R67_AZURERM_SUBNET_QUIET"*) ok "WITNESS: P_R67_AZURERM_SUBNET_QUIET still matches the string it forbids (SAMPLE_R67_AZURERM_SUBNET_QUIET)";; *) bad "WITNESS: P_R67_AZURERM_SUBNET_QUIET still matches the string it forbids (SAMPLE_R67_AZURERM_SUBNET_QUIET)";; esac
+case "$SAMPLE_R67_NAME" in *"$P_R67_NAME"*) ok "WITNESS: P_R67_NAME still matches the string it forbids (SAMPLE_R67_NAME)";; *) bad "WITNESS: P_R67_NAME still matches the string it forbids (SAMPLE_R67_NAME)";; esac
+case "$SAMPLE_R67_SKU_UNKNOWN" in *"$P_R67_SKU_UNKNOWN"*) ok "WITNESS: P_R67_SKU_UNKNOWN still matches the string it forbids (SAMPLE_R67_SKU_UNKNOWN)";; *) bad "WITNESS: P_R67_SKU_UNKNOWN still matches the string it forbids (SAMPLE_R67_SKU_UNKNOWN)";; esac
+case "$SAMPLE_R67_TAGS_UNKNOWN" in *"$P_R67_TAGS_UNKNOWN"*) ok "WITNESS: P_R67_TAGS_UNKNOWN still matches the string it forbids (SAMPLE_R67_TAGS_UNKNOWN)";; *) bad "WITNESS: P_R67_TAGS_UNKNOWN still matches the string it forbids (SAMPLE_R67_TAGS_UNKNOWN)";; esac
+case "$SAMPLE_R67_TIER" in *"$P_R67_TIER"*) ok "WITNESS: P_R67_TIER still matches the string it forbids (SAMPLE_R67_TIER)";; *) bad "WITNESS: P_R67_TIER still matches the string it forbids (SAMPLE_R67_TIER)";; esac
+case "$SAMPLE_R67_TYPE_YES" in *"$P_R67_TYPE_YES"*) ok "WITNESS: P_R67_TYPE_YES still matches the string it forbids (SAMPLE_R67_TYPE_YES)";; *) bad "WITNESS: P_R67_TYPE_YES still matches the string it forbids (SAMPLE_R67_TYPE_YES)";; esac
+
+
+# ---------------------------------------------------------------------------
 # CASE 1 — one row per resource change, carrying ACTION and ADDRESS
 P_TWO="$(mkplan "$(rc '["create"]' 'module.network.azurerm_virtual_network.vnet' 'null' '{"name":"vnet"}'),$(rc '["update"]' 'module.aks.azurerm_kubernetes_cluster.this' '{"node_count":3}' '{"node_count":5}')")"
 OUT="$(run_approve no "$P_TWO")"
@@ -123,12 +157,12 @@ has "delete" "$OUT" "CASE 3b: with its action"
 P_DIFF="$(mkplan "$(rc '["update"]' 'module.aks.azurerm_kubernetes_cluster.this' '{"node_count":3,"tier":"free"}' '{"node_count":5,"tier":"free"}')")"
 OUT="$(run_approve no "$P_DIFF")"
 has "node_count" "$OUT" "CASE 4: the changed attribute is named in the diff"
-case "$OUT" in *tier*) bad "CASE 4b: an UNCHANGED attribute must not be listed as a diff";; *) ok "CASE 4b: an unchanged attribute is not listed";; esac
+case "$OUT" in *"$P_R67_TIER"*) bad "CASE 4b: an UNCHANGED attribute must not be listed as a diff";; *) ok "CASE 4b: an unchanged attribute is not listed";; esac
 
 # CASE 5 — an EMPTY plan approves trivially and asks nothing
 OUT="$(run_approve_tty "" "$(mkplan '')")"
 has "rc=0" "$OUT" "CASE 5: an empty plan exits 0 AT A TERMINAL"
-case "$OUT" in *"type yes"*) bad "CASE 5b: an empty plan must not prompt";; *) ok "CASE 5b: and does not prompt";; esac
+case "$OUT" in *"$P_R67_TYPE_YES"*) bad "CASE 5b: an empty plan must not prompt";; *) ok "CASE 5b: and does not prompt";; esac
 
 # CASE 6 — THE GATE IS PRESERVED: an affirmative approves, anything else
 # refuses. THE ANSWER VOCABULARY CHANGED AT O-05: this said `yes` because
@@ -174,7 +208,7 @@ case "$OUT" in *rc=0*) bad "CASE 9: unparseable show output must not be approved
 # possible defect here, and only the argument log can see it.
 run_approve yes "$P_TWO" >/dev/null
 case "$(cat "$CALL_LOG")" in
-  *UNEXPECTED*) bad "CASE 10: approve.sh invoked an unexpected subcommand: $(grep UNEXPECTED "$CALL_LOG" | sed -n '1p')";;
+  *"$P_R67_UNEXPECTED"*) bad "CASE 10: approve.sh invoked an unexpected subcommand: $(grep UNEXPECTED "$CALL_LOG" | sed -n '1p')";;
   *) ok "CASE 10: only 'show -json' is invoked";;
 esac
 has "show -json" "$(cat "$CALL_LOG")" "CASE 10b: and it really did call the IaC binary"
@@ -226,7 +260,7 @@ has "rc=0" "$OUT" "CASE 14: a plan omitting resource_changes is valid and exits 
 # this whole gate exists to prevent.
 P_NOOP="$(mkplan "$(rc '["no-op"]' 'module.network.azurerm_subnet.quiet' '{"k":1}' '{"k":1}'),$(rc '["create"]' 'module.network.azurerm_virtual_network.vnet' 'null' '{"name":"v"}')")"
 OUT="$(run_approve no "$P_NOOP")"
-case "$OUT" in *azurerm_subnet.quiet*) bad "CASE 15: a no-op must not be listed for approval";; *) ok "CASE 15: no-op entries are not offered for approval";; esac
+case "$OUT" in *"$P_R67_AZURERM_SUBNET_QUIET"*) bad "CASE 15: a no-op must not be listed for approval";; *) ok "CASE 15: no-op entries are not offered for approval";; esac
 has "azurerm_virtual_network.vnet" "$OUT" "CASE 15b: while the real change beside it still renders"
 
 # CASE 16 — A PIPED "yes" IS NOT APPROVAL (review F3, the gate this item
@@ -333,9 +367,9 @@ has "REFUSED" "$OUT" "CASE 24b: and says so"
 P_MIX="$(printf '{%s,"resource_changes":[{"address":"a.b","change":{"actions":["update"],"before":{"sku":"free","name":"n"},"after":{"sku":"paid","name":"n"},"after_unknown":{"fqdn":true}}}]}' "$FV")"
 OUT="$(run_approve no "$P_MIX")"
 has "fqdn(unknown)" "$OUT" "CASE 25: a genuinely unknown attribute is marked (unknown)"
-case "$OUT" in *"sku(unknown)"*) bad "CASE 25b: a CHANGED attribute must NOT be marked (unknown)";; *) ok "CASE 25b: a changed attribute is not mislabelled as unknown";; esac
+case "$OUT" in *"$P_R67_SKU_UNKNOWN"*) bad "CASE 25b: a CHANGED attribute must NOT be marked (unknown)";; *) ok "CASE 25b: a changed attribute is not mislabelled as unknown";; esac
 has "sku" "$OUT" "CASE 25c: and the changed attribute IS named"
-case "$OUT" in *name*) bad "CASE 25d: an UNCHANGED attribute must not appear at all";; *) ok "CASE 25d: the unchanged attribute is omitted";; esac
+case "$OUT" in *"$P_R67_NAME"*) bad "CASE 25d: an UNCHANGED attribute must not appear at all";; *) ok "CASE 25d: the unchanged attribute is omitted";; esac
 
 # CASE 26 — after_unknown IS A DEEP MIRROR. terraform reports a KNOWN
 # collection as {} / [] / [{k:false}], never false, so `select(.value != false)`
@@ -344,7 +378,7 @@ case "$OUT" in *name*) bad "CASE 25d: an UNCHANGED attribute must not appear at 
 P_DEEP="$(printf '{%s,"resource_changes":[{"address":"a.c","change":{"actions":["update"],"before":{"x":1},"after":{"x":2},"after_unknown":{"tags":{},"fqdn":true}}}]}' "$FV")"
 OUT="$(run_approve no "$P_DEEP")"
 has "fqdn(unknown)" "$OUT" "CASE 26: a truly unknown key is marked"
-case "$OUT" in *"tags(unknown)"*) bad "CASE 26b: a KNOWN collection mirrored as {} must not read as unknown";; *) ok "CASE 26b: a known collection mirrored as {} is not marked unknown";; esac
+case "$OUT" in *"$P_R67_TAGS_UNKNOWN"*) bad "CASE 26b: a KNOWN collection mirrored as {} must not read as unknown";; *) ok "CASE 26b: a known collection mirrored as {} is not marked unknown";; esac
 
 # CASE 27 — AN IMPORT THAT ALSO CHANGES SOMETHING. Round 2 measured a real
 # `import {}` plan emitting `{"actions":["update"],"importing":{...}}`; gating

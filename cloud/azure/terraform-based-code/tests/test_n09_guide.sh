@@ -445,12 +445,25 @@ if grep -qE 'task output +(--|[a-z_]+)' "$GUIDE"; then
 else
   ok "no 'task output <arg>' anywhere (scripts/output.sh rejects positional args)"
 fi
+# ---------------------------------------------------------------------------
+# R-67 PATTERN WITNESS for the `task output | jq` detector below. Nothing can
+# require the guide to CONTAIN that recommendation -- the assertion exists
+# because it must not -- so the pattern is bound once here, used by both the
+# detector and its failure message, and proven below still to match a line that
+# carries what it forbids. Misspell it and this witness goes red.
+# ---------------------------------------------------------------------------
+P_N09_PIPE_JQ='task output *\| *jq'
+SAMPLE_N09_PIPE_JQ='then run `task output | jq .outputs` to read them'
+grep -qE "$P_N09_PIPE_JQ" <<< "$SAMPLE_N09_PIPE_JQ" \
+  && ok 'WITNESS: P_N09_PIPE_JQ still matches the recommendation it forbids (SAMPLE_N09_PIPE_JQ)' \
+  || bad 'WITNESS: P_N09_PIPE_JQ still matches the recommendation it forbids (SAMPLE_N09_PIPE_JQ)'
+
 # AND it must not be piped into jq. Measured: scripts/report.sh emits JSON, a
 # blank line, THEN an aligned table, so `task output | jq` exits 5 with a parse
 # error. A fix for the argument form introduced exactly this pipeline, which is
 # why it is asserted rather than trusted.
-if grep -nE 'task output *\| *jq' "$GUIDE" | grep -v 'not.*pipeable\|parse error' >/dev/null; then
-  bad "the guide never pipes 'task output' into jq" "$(grep -nE 'task output *\| *jq' "$GUIDE" | sed -n '1,2p')"
+if grep -nE "$P_N09_PIPE_JQ" "$GUIDE" | grep -v 'parse error' >/dev/null; then
+  bad "the guide never pipes 'task output' into jq" "$(grep -nE "$P_N09_PIPE_JQ" "$GUIDE" | sed -n '1,2p')"
 else
   ok "no 'task output | jq' recommendation (the report is JSON + a table, jq exits 5)"
 fi
@@ -1584,6 +1597,22 @@ claimed_for() {       # $1 = the yaml basename as §8a spells it, $2 = terminato
 EX_CLAIMED="$(claimed_for 'input\.example\.yaml' ', and `inputs\/input\.minimal\.yaml`')"
 MIN_CLAIMED="$(claimed_for 'input\.minimal\.yaml' ', so ')"
 
+# ---------------------------------------------------------------------------
+# R-67 PATTERN WITNESSES. Each string below is asserted ABSENT somewhere in
+# this suite and NOTHING here requires the tool under test to emit it, so the
+# absence branch would pass just as happily against a traceback, an empty
+# file, or a typo in its own pattern. The witness closes the typo route and
+# NOTHING ELSE, which is why it is named rather than counted as a positive:
+# the pattern is bound ONCE, the absence assertion uses that binding, and the
+# SAME binding is proven here still to match a hand-written sample. Misspell
+# the pattern and this witness goes red; repoint it and tests/negative_only.py
+# reports the orphaned spelling as uncovered.
+# ---------------------------------------------------------------------------
+P_R67_JOIN="\${join"
+SAMPLE_R67_JOIN="<\${join>"
+case "$SAMPLE_R67_JOIN" in *"$P_R67_JOIN"*) ok "WITNESS: P_R67_JOIN still matches the string it forbids (SAMPLE_R67_JOIN)";; *) bad "WITNESS: P_R67_JOIN still matches the string it forbids (SAMPLE_R67_JOIN)";; esac
+
+
 [ -n "$EX_DERIVED" ] && [ -n "$MIN_DERIVED" ] \
   && ok 'SELF-PROOF: both shipped inputs do reach retain (derived from the files)' \
   || bad 'SELF-PROOF: both shipped inputs do reach retain (derived from the files)' 'the comparisons below would be vacuous'
@@ -1707,7 +1736,7 @@ ADVISORY_EXPECT="$(printf '%s' "$ADVISORY_FULL" | sed 's/\${join([^}]*)}/bastion
 # SELF-PROOF: the interpolation really was substituted, so the comparison is
 # against renderable text rather than against literal Terraform source.
 case "$ADVISORY_EXPECT" in
-  *'${join'*) bad 'SELF-PROOF: the ${join(...)} interpolation was substituted' 'interpolation still present' ;;
+  *"$P_R67_JOIN"*) bad 'SELF-PROOF: the ${join(...)} interpolation was substituted' 'interpolation still present' ;;
   *)          ok  'SELF-PROOF: the ${join(...)} interpolation was substituted' ;;
 esac
 # WHITESPACE-INSENSITIVE ON PURPOSE. Terraform emits the message as ONE long

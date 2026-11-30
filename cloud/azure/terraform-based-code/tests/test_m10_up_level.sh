@@ -300,6 +300,37 @@ ORDER="network identity egress aks bastion access remote_dns"
 
 plan_file_for() { echo "up_$1.tfplan"; }
 
+# ---------------------------------------------------------------------------
+# R-67 PATTERN WITNESSES. Each string below is asserted ABSENT somewhere in
+# this suite and NOTHING here requires the tool under test to emit it, so the
+# absence branch would pass just as happily against a traceback, an empty
+# file, or a typo in its own pattern. The witness closes the typo route and
+# NOTHING ELSE, which is why it is named rather than counted as a positive:
+# the pattern is bound ONCE, the absence assertion uses that binding, and the
+# SAME binding is proven here still to match a hand-written sample. Misspell
+# the pattern and this witness goes red; repoint it and tests/negative_only.py
+# reports the orphaned spelling as uncovered.
+# ---------------------------------------------------------------------------
+P_R67_OUT_TFPLAN='-out=tfplan '
+SAMPLE_R67_OUT_TFPLAN='<-out=tfplan >'
+P_R67_FAILED='FAILED'
+SAMPLE_R67_FAILED='<FAILED>'
+P_R67_APPLY_AUTO_APPROVE='apply -auto-approve'
+SAMPLE_R67_APPLY_AUTO_APPROVE='<apply -auto-approve>'
+P_R67_DEPENDS_ON_ARE_NOT_CREATED='depends on are NOT created'
+SAMPLE_R67_DEPENDS_ON_ARE_NOT_CREATED='<depends on are NOT created>'
+P_R67_PLAN='plan'
+SAMPLE_R67_PLAN='<plan>'
+P_R67_APPLY='| apply'
+SAMPLE_R67_APPLY='<| apply>'
+case "$SAMPLE_R67_OUT_TFPLAN" in *"$P_R67_OUT_TFPLAN"*) check "WITNESS: P_R67_OUT_TFPLAN still matches the string it forbids (SAMPLE_R67_OUT_TFPLAN)" 0;; *) check "WITNESS: P_R67_OUT_TFPLAN still matches the string it forbids (SAMPLE_R67_OUT_TFPLAN)" 1;; esac
+case "$SAMPLE_R67_FAILED" in *"$P_R67_FAILED"*) check "WITNESS: P_R67_FAILED still matches the string it forbids (SAMPLE_R67_FAILED)" 0;; *) check "WITNESS: P_R67_FAILED still matches the string it forbids (SAMPLE_R67_FAILED)" 1;; esac
+case "$SAMPLE_R67_APPLY_AUTO_APPROVE" in *"$P_R67_APPLY_AUTO_APPROVE"*) check "WITNESS: P_R67_APPLY_AUTO_APPROVE still matches the string it forbids (SAMPLE_R67_APPLY_AUTO_APPROVE)" 0;; *) check "WITNESS: P_R67_APPLY_AUTO_APPROVE still matches the string it forbids (SAMPLE_R67_APPLY_AUTO_APPROVE)" 1;; esac
+case "$SAMPLE_R67_DEPENDS_ON_ARE_NOT_CREATED" in *"$P_R67_DEPENDS_ON_ARE_NOT_CREATED"*) check "WITNESS: P_R67_DEPENDS_ON_ARE_NOT_CREATED still matches the string it forbids (SAMPLE_R67_DEPENDS_ON_ARE_NOT_CREATED)" 0;; *) check "WITNESS: P_R67_DEPENDS_ON_ARE_NOT_CREATED still matches the string it forbids (SAMPLE_R67_DEPENDS_ON_ARE_NOT_CREATED)" 1;; esac
+case "$SAMPLE_R67_PLAN" in *"$P_R67_PLAN"*) check "WITNESS: P_R67_PLAN still matches the string it forbids (SAMPLE_R67_PLAN)" 0;; *) check "WITNESS: P_R67_PLAN still matches the string it forbids (SAMPLE_R67_PLAN)" 1;; esac
+case "$SAMPLE_R67_APPLY" in *"$P_R67_APPLY"*) check "WITNESS: P_R67_APPLY still matches the string it forbids (SAMPLE_R67_APPLY)" 0;; *) check "WITNESS: P_R67_APPLY still matches the string it forbids (SAMPLE_R67_APPLY)" 1;; esac
+
+
 # CASE 1 — the level reaches -target, as a module address, on EVERY level.
 # =============================================================================
 for lvl in $LEVELS; do
@@ -313,7 +344,7 @@ for lvl in $LEVELS; do
   # AND SAYS NOTHING ABOUT FAILURE. Deleting the `if [ "$UP_RC" -ne 0 ]` test
   # gives a run that applies successfully, prints "FAILED — scripts/up.sh
   # exited 0", exits 0 — and survived the battery until this line existed.
-  has "$OUT" "FAILED" \
+  has "$OUT" "$P_R67_FAILED" \
     && check "[$lvl] a SUCCESSFUL run does not announce a failure" 1 \
     || check "[$lvl] a SUCCESSFUL run does not announce a failure" 0
 done
@@ -354,7 +385,7 @@ for rc in 2 0; do
   [ "$_order_ok" = "1" ] \
     && check "[rc-$rc] and told AFTER the plan and BEFORE up.sh speaks" 0 \
     || check "[rc-$rc] and told AFTER the plan and BEFORE up.sh speaks" 1
-  file_has "$WORK/calls.log" "| apply" \
+  file_has "$WORK/calls.log" "$P_R67_APPLY" \
     && check "[rc-$rc] the task NEVER applies by itself" 1 \
     || check "[rc-$rc] the task NEVER applies by itself" 0
   [ -f "$P/$(plan_file_for network)" ] \
@@ -375,7 +406,7 @@ has "$OUT" "netwrok" && check "the error quotes what was actually passed" 0 \
                      || check "the error quotes what was actually passed" 1
 has "$OUT" "network" && check "and lists the valid levels" 0 \
                      || check "and lists the valid levels" 1
-file_has "$WORK/calls.log" "plan" \
+file_has "$WORK/calls.log" "$P_R67_PLAN" \
   && check "an unknown level does NOT even plan" 1 \
   || check "an unknown level does NOT even plan" 0
 
@@ -387,13 +418,13 @@ P="$WORK/c4"; scratch_project "$P" yes false
 make_stubs "$WORK/bin4" terraform
 run_task up_level.sh "$P" "$WORK/bin4"
 check "no level at all FAILS" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-file_has "$WORK/calls.log" "plan" \
+file_has "$WORK/calls.log" "$P_R67_PLAN" \
   && check "and it does NOT plan without a level" 1 \
   || check "and it does NOT plan without a level" 0
 make_stubs "$WORK/bin4b" terraform
 run_task up_level.sh "$P" "$WORK/bin4b" network identity
 check "two levels at once FAILS" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-file_has "$WORK/calls.log" "plan" \
+file_has "$WORK/calls.log" "$P_R67_PLAN" \
   && check "and two levels does NOT plan either" 1 \
   || check "and two levels does NOT plan either" 0
 
@@ -422,7 +453,7 @@ has "$OUT" "also plans everything" \
 has "$OUT" "depend on this one" \
   && check "and that DEPENDENTS are not updated" 0 \
   || check "and that DEPENDENTS are not updated" 1
-has "$OUT" "depends on are NOT created" \
+has "$OUT" "$P_R67_DEPENDS_ON_ARE_NOT_CREATED" \
   && check "and does NOT repeat the backwards claim" 1 \
   || check "and does NOT repeat the backwards claim" 0
 
@@ -817,7 +848,7 @@ done
 [ -z "$_offered" ] \
   && check "no Creates: line offers a resource nothing in the tree creates" 0 \
   || check "no Creates: line offers a resource nothing in the tree creates ($_offered)" 1
-has "$TASKFILE_TXT" "depends on are NOT created" \
+has "$TASKFILE_TXT" "$P_R67_DEPENDS_ON_ARE_NOT_CREATED" \
   && check "and none of them repeats the backwards claim" 1 \
   || check "and none of them repeats the backwards claim" 0
 CAVEAT_BEFORE=1
@@ -860,7 +891,7 @@ has "$OUT" "task install" && check "it names 'task install'" 0 \
 has "$OUT" "task init" \
   && check "the providers failure does NOT also name 'task init'" 1 \
   || check "the providers failure does NOT also name 'task init'" 0
-file_has "$WORK/calls.log" "plan" \
+file_has "$WORK/calls.log" "$P_R67_PLAN" \
   && check "and it does NOT plan" 1 || check "and it does NOT plan" 0
 
 P="$WORK/c7b"; scratch_project "$P" providers false
@@ -869,7 +900,7 @@ run_task up_level.sh "$P" "$WORK/bin7b" network
 check "no backend => fails" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
 has "$OUT" "task init" && check "it names 'task init'" 0 \
                        || check "it names 'task init'" 1
-file_has "$WORK/calls.log" "plan" \
+file_has "$WORK/calls.log" "$P_R67_PLAN" \
   && check "a backend-less run does NOT plan" 1 \
   || check "a backend-less run does NOT plan" 0
 
@@ -881,7 +912,7 @@ check "a missing input file FAILS" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
 has "$OUT" "up:network: FAILED — the input file \"inputs/input.example.yaml\" does not exist" \
   && check "the missing-input failure NAMES the file, and owns it" 0 \
   || check "the missing-input failure NAMES the file, and owns it" 1
-file_has "$WORK/calls.log" "plan" \
+file_has "$WORK/calls.log" "$P_R67_PLAN" \
   && check "a missing input file means it does NOT plan" 1 \
   || check "a missing input file means it does NOT plan" 0
 
@@ -892,7 +923,7 @@ run_task up_level.sh "$P" "$WORK/bin7d" network
 check "a missing up.sh FAILS" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
 has "$OUT" "M-07" && check "it names the row that owns up.sh" 0 \
                   || check "it names the row that owns up.sh" 1
-file_has "$WORK/calls.log" "plan" \
+file_has "$WORK/calls.log" "$P_R67_PLAN" \
   && check "a missing up.sh means it does NOT even plan" 1 \
   || check "a missing up.sh means it does NOT even plan" 0
 
@@ -1376,10 +1407,10 @@ fi
 EVERY_CALL=''
 [ -r "$WORK/all_calls.log" ] && IFS= read -r -d '' 2>/dev/null EVERY_CALL < "$WORK/all_calls.log"
 [ -n "$EVERY_CALL" ] || die "the accumulated call log is empty — nothing was verified"
-has "$EVERY_CALL" "apply -auto-approve" \
+has "$EVERY_CALL" "$P_R67_APPLY_AUTO_APPROVE" \
   && check "no run in this file ever applied with -auto-approve" 1 \
   || check "no run in this file ever applied with -auto-approve" 0
-has "$EVERY_CALL" "-out=tfplan " \
+has "$EVERY_CALL" "$P_R67_OUT_TFPLAN" \
   && check "no run ever wrote the default tfplan" 1 \
   || check "no run ever wrote the default tfplan" 0
 has "$EVERY_CALL" "plan -target=module." \

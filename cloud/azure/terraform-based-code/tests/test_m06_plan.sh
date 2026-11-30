@@ -197,6 +197,31 @@ run_plan() {  # run_plan <projdir> <stubdir> [env assignments...] -> OUT, RC
   RC=$?
 }
 
+# ---------------------------------------------------------------------------
+# R-67 PATTERN WITNESSES. Each string below is asserted ABSENT somewhere in
+# this suite and NOTHING here requires the tool under test to emit it, so the
+# absence branch would pass just as happily against a traceback, an empty
+# file, or a typo in its own pattern. The witness closes the typo route and
+# NOTHING ELSE, which is why it is named rather than counted as a positive:
+# the pattern is bound ONCE, the absence assertion uses that binding, and the
+# SAME binding is proven here still to match a hand-written sample. Misspell
+# the pattern and this witness goes red; repoint it and tests/negative_only.py
+# reports the orphaned spelling as uncovered.
+# ---------------------------------------------------------------------------
+P_R67_APPLY=' apply'
+SAMPLE_R67_APPLY='< apply>'
+P_R67_INPUT_FILE_INPUTS_INPUT_EX='input_file=inputs/input.example.yaml'
+SAMPLE_R67_INPUT_FILE_INPUTS_INPUT_EX='<input_file=inputs/input.example.yaml>'
+P_R67_NOT_YET_BUILT='not yet built'
+SAMPLE_R67_NOT_YET_BUILT='<not yet built>'
+P_R67_PLAN='plan'
+SAMPLE_R67_PLAN='<plan>'
+case "$SAMPLE_R67_APPLY" in *"$P_R67_APPLY"*) check "WITNESS: P_R67_APPLY still matches the string it forbids (SAMPLE_R67_APPLY)" 0;; *) check "WITNESS: P_R67_APPLY still matches the string it forbids (SAMPLE_R67_APPLY)" 1;; esac
+case "$SAMPLE_R67_INPUT_FILE_INPUTS_INPUT_EX" in *"$P_R67_INPUT_FILE_INPUTS_INPUT_EX"*) check "WITNESS: P_R67_INPUT_FILE_INPUTS_INPUT_EX still matches the string it forbids (SAMPLE_R67_INPUT_FILE_INPUTS_INPUT_EX)" 0;; *) check "WITNESS: P_R67_INPUT_FILE_INPUTS_INPUT_EX still matches the string it forbids (SAMPLE_R67_INPUT_FILE_INPUTS_INPUT_EX)" 1;; esac
+case "$SAMPLE_R67_NOT_YET_BUILT" in *"$P_R67_NOT_YET_BUILT"*) check "WITNESS: P_R67_NOT_YET_BUILT still matches the string it forbids (SAMPLE_R67_NOT_YET_BUILT)" 0;; *) check "WITNESS: P_R67_NOT_YET_BUILT still matches the string it forbids (SAMPLE_R67_NOT_YET_BUILT)" 1;; esac
+case "$SAMPLE_R67_PLAN" in *"$P_R67_PLAN"*) check "WITNESS: P_R67_PLAN still matches the string it forbids (SAMPLE_R67_PLAN)" 0;; *) check "WITNESS: P_R67_PLAN still matches the string it forbids (SAMPLE_R67_PLAN)" 1;; esac
+
+
 # =============================================================================
 # CASES: 1-23 — the case set this file declares. check_refs.py asserts that the
 # banners it finds EQUAL this set, so a `# CASE n —` the author did not intend —
@@ -399,7 +424,7 @@ run_plan "$P" "$WORK/bin13"
 check "an uninitialised tree fails" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
 has "$OUT" "task install" && check "it names 'task install' as the remedy" 0 \
                           || check "it names 'task install' as the remedy" 1
-file_has "$WORK/calls.log" "plan" \
+file_has "$WORK/calls.log" "$P_R67_PLAN" \
   && check "it does NOT invoke terraform plan" 1 \
   || check "it does NOT invoke terraform plan" 0
 
@@ -504,7 +529,7 @@ else
   file_has "$WORK/calls.log" "input_file=inputs/other.yaml" \
     && check "task plan INPUT=<path> reaches terraform (not the default)" 0 \
     || check "task plan INPUT=<path> reaches terraform (not the default)" 1
-  file_has "$WORK/calls.log" "input_file=inputs/input.example.yaml" \
+  file_has "$WORK/calls.log" "$P_R67_INPUT_FILE_INPUTS_INPUT_EX" \
     && check "task plan did NOT fall back to the default input" 1 \
     || check "task plan did NOT fall back to the default input" 0
 
@@ -537,7 +562,7 @@ check "an install-only tree (no backend) fails" \
 has "$OUT" "task init" \
   && check "the backend failure names 'task init' as the remedy" 0 \
   || check "the backend failure names 'task init' as the remedy" 1
-file_has "$WORK/calls.log" "plan" \
+file_has "$WORK/calls.log" "$P_R67_PLAN" \
   && check "an install-only tree does NOT reach terraform plan" 1 \
   || check "an install-only tree does NOT reach terraform plan" 0
 
@@ -599,10 +624,10 @@ has "$OUT" "M-10" \
 has "$OUT" "task up:" \
   && check "and points at the up:<level> tasks, which now exist" 0 \
   || check "and points at the up:<level> tasks, which now exist" 1
-has "$OUT" "not yet built" \
+has "$OUT" "$P_R67_NOT_YET_BUILT" \
   && check "and does NOT still say targeting is unbuilt" 1 \
   || check "and does NOT still say targeting is unbuilt" 0
-file_has "$WORK/calls.log" "plan" \
+file_has "$WORK/calls.log" "$P_R67_PLAN" \
   && check "a refused invocation does NOT reach terraform" 1 \
   || check "a refused invocation does NOT reach terraform" 0
 
@@ -634,7 +659,7 @@ else
   has "$OUT" "takes no positional arguments" \
     && check "the task-level refusal is the POSITIONAL-ARG guard" 0 \
     || check "the task-level refusal is the POSITIONAL-ARG guard" 1
-  file_has "$WORK/calls.log" "plan" \
+  file_has "$WORK/calls.log" "$P_R67_PLAN" \
     && check "a refused task invocation does NOT reach terraform" 1 \
     || check "a refused task invocation does NOT reach terraform" 0
 fi
@@ -651,7 +676,7 @@ fi
 EVERY_CALL=''
 [ -r "$WORK/all_calls.log" ] && IFS= read -r -d '' 2>/dev/null EVERY_CALL < "$WORK/all_calls.log"
 [ -n "$EVERY_CALL" ] || die "the accumulated call log is empty — nothing was verified"
-has "$EVERY_CALL" " apply" \
+has "$EVERY_CALL" "$P_R67_APPLY" \
   && check "the plan task NEVER invokes apply, in ANY arm (U1 keeps plan a gate)" 1 \
   || check "the plan task NEVER invokes apply, in ANY arm (U1 keeps plan a gate)" 0
 # Not vacuous: the log must actually hold plan invocations, and must hold the

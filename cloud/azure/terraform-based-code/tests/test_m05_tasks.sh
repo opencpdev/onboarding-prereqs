@@ -503,6 +503,31 @@ run_test_sh() { # <projdir> <stubdir>
   RC=$?
 }
 
+# ---------------------------------------------------------------------------
+# R-67 PATTERN WITNESSES. Each string below is asserted ABSENT somewhere in
+# this suite and NOTHING here requires the tool under test to emit it, so the
+# absence branch would pass just as happily against a traceback, an empty
+# file, or a typo in its own pattern. The witness closes the typo route and
+# NOTHING ELSE, which is why it is named rather than counted as a positive:
+# the pattern is bound ONCE, the absence assertion uses that binding, and the
+# SAME binding is proven here still to match a hand-written sample. Misspell
+# the pattern and this witness goes red; repoint it and tests/negative_only.py
+# reports the orphaned spelling as uncovered.
+# ---------------------------------------------------------------------------
+P_R67_OPENCP_RC='__OPENCP_RC__'
+SAMPLE_R67_OPENCP_RC='<__OPENCP_RC__>'
+P_R67_GUARD_UNSET='guard=unset'
+SAMPLE_R67_GUARD_UNSET='<guard=unset>'
+P_R67_INSTALL_RAN='install ran'
+SAMPLE_R67_INSTALL_RAN='<install ran>'
+P_R67_NOT_THE_FULL_GATE='not the full gate'
+SAMPLE_R67_NOT_THE_FULL_GATE='<not the full gate>'
+case "$SAMPLE_R67_OPENCP_RC" in *"$P_R67_OPENCP_RC"*) check "WITNESS: P_R67_OPENCP_RC still matches the string it forbids (SAMPLE_R67_OPENCP_RC)" 0;; *) check "WITNESS: P_R67_OPENCP_RC still matches the string it forbids (SAMPLE_R67_OPENCP_RC)" 1;; esac
+case "$SAMPLE_R67_GUARD_UNSET" in *"$P_R67_GUARD_UNSET"*) check "WITNESS: P_R67_GUARD_UNSET still matches the string it forbids (SAMPLE_R67_GUARD_UNSET)" 0;; *) check "WITNESS: P_R67_GUARD_UNSET still matches the string it forbids (SAMPLE_R67_GUARD_UNSET)" 1;; esac
+case "$SAMPLE_R67_INSTALL_RAN" in *"$P_R67_INSTALL_RAN"*) check "WITNESS: P_R67_INSTALL_RAN still matches the string it forbids (SAMPLE_R67_INSTALL_RAN)" 0;; *) check "WITNESS: P_R67_INSTALL_RAN still matches the string it forbids (SAMPLE_R67_INSTALL_RAN)" 1;; esac
+case "$SAMPLE_R67_NOT_THE_FULL_GATE" in *"$P_R67_NOT_THE_FULL_GATE"*) check "WITNESS: P_R67_NOT_THE_FULL_GATE still matches the string it forbids (SAMPLE_R67_NOT_THE_FULL_GATE)" 0;; *) check "WITNESS: P_R67_NOT_THE_FULL_GATE still matches the string it forbids (SAMPLE_R67_NOT_THE_FULL_GATE)" 1;; esac
+
+
 # =============================================================================
 # CASES: 1-31 — the case set this file declares. check_refs.py asserts that the
 # banners it finds EQUAL this set, so a `# CASE n —` the author did not intend —
@@ -727,7 +752,7 @@ check "the guard-probe run succeeds" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
 has "$OUT" 'guard=1' \
   && check "the runner EXPORTS the guard to its child suites (producer half)" 0 \
   || check "the runner EXPORTS the guard to its child suites (producer half)" 1
-has "$OUT" 'guard=unset' \
+has "$OUT" "$P_R67_GUARD_UNSET" \
   && check "the child did NOT see an unset guard" 1 \
   || check "the child did NOT see an unset guard" 0
 
@@ -819,7 +844,7 @@ has_line "$OUT" '^  tests/test_backend\.sh +EXCLUDED$' \
 # hermetic drops TWO suites, and review measured that dropping test_install
 # from the exclusion list SURVIVED — only test_backend's exclusion was pinned,
 # so half the documented behaviour was unverified.
-has "$OUT" 'install ran' \
+has "$OUT" "$P_R67_INSTALL_RAN" \
   && check "hermetic scope EXCLUDES test_install too" 1 \
   || check "hermetic scope EXCLUDES test_install too" 0
 has_line "$OUT" '^  tests/test_install\.sh +EXCLUDED$' \
@@ -846,7 +871,7 @@ run_test_sh "$P13" "$WORK/bin13"
 has "$OUT" 'backend ran' \
   && check "the DEFAULT scope runs the network-dependent suites too" 0 \
   || check "the DEFAULT scope runs the network-dependent suites too" 1
-has_i "$OUT" 'not the full gate' \
+has_i "$OUT" "$P_R67_NOT_THE_FULL_GATE" \
   && check "a default run does NOT claim to be partial (neither site)" 1 \
   || check "a default run does NOT claim to be partial (neither site)" 0
 
@@ -1159,7 +1184,7 @@ has_line "$OUT" '^  tests/\*\.tftest\.hcl \(native\) +PASS$' \
 has "$OUT" 'Failure! 100 passed, 24 failed' \
   && check "the unterminated final line is still surfaced to the operator" 0 \
   || check "the unterminated final line is still surfaced to the operator" 1
-has "$OUT" '__OPENCP_RC__' \
+has "$OUT" "$P_R67_OPENCP_RC" \
   && check "the status sentinel never leaks into the operator's output" 1 \
   || check "the status sentinel never leaks into the operator's output" 0
 
