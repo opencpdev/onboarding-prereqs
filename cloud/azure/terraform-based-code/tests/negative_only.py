@@ -402,6 +402,10 @@ WITNESS = "WITNESS"
 # vacuity family: an assertion nothing can redden.
 ABSENT = "ABSENT"
 
+# What a test of a CAPTURED grep's variable says about the match (R-69).
+DIRECT = "DIRECT"
+INVERT = "INVERT"
+
 
 def _resolve_rhs(rhs):
     r"""Read a shell assignment's right-hand side -> (value, None) | (None, why).
@@ -433,13 +437,22 @@ def _resolve_rhs(rhs):
       * adjacent segments -- CONCATENATE, as the shell does. `"a""b"` is `ab`
                              and `'a'"'"'b'` is `a'b`.
 
-    A BARE `$` INSIDE SINGLE QUOTES IS REFUSED ON PURPOSE, under its own
-    reason. It is determined -- the shell expands nothing there -- but in a
-    grep pattern it is almost always an ERE ANCHOR (`'^foo$'`), and resolving
-    those would surface a large set of patterns this row did not triage. The
-    rule the operator agreed for R-68 is "strip `\$` and ask whether a `$`
-    remains"; that is the rule, and the residue it leaves is COUNTED in the
-    banner rather than left to be discovered.
+    A `$` INSIDE SINGLE QUOTES IS NO LONGER REFUSED AT ALL (R-69, closing
+    finding (a) of R-68's triage). R-68 refused the class on a scope
+    argument -- in a grep pattern a bare `$` is usually an ERE anchor
+    (`'^foo$'`), and resolving every one would surface patterns that row had
+    not triaged. MEASURED when this row went to triage them: the refusal's
+    ENTIRE population tree-wide was three values, and not one of them is an
+    anchor -- `'[ "$SHOW_RC" -ne 0 ]'` and `'-z "$OUT"'` in
+    tests/test_r45_shell_surface.sh, bound precisely so this sweep could read
+    them and still invisible to it, and `'budget:$('` in
+    tests/test_o08_golden.sh, whose name is refused for other reasons anyway.
+    A narrowed-to-the-anchor version of this rule was written first and
+    deleted: it refused nothing in the tree except a binding this row had
+    just added, which is new surface with no evidence, the thing this tool
+    exists to object to. The shell expands nothing inside single quotes, so
+    the value is determined whatever it holds; a `$` in the PATTERN is the
+    pattern's business, not the binder's.
     """
     out, i, n = [], 0, len(rhs)
     while i < n:
@@ -449,8 +462,6 @@ def _resolve_rhs(rhs):
             if j < 0:
                 return None, "an unterminated quote"
             seg = rhs[i + 1:j]
-            if "$" in seg.replace(r"\$", ""):
-                return None, "a bare $ in a single-quoted value"
             out.append(seg)
             i = j + 1
         elif ch == '"':
@@ -485,6 +496,67 @@ def _resolve_rhs(rhs):
     if not out:
         return None, "no value at all"
     return "".join(out), None
+
+
+_FOR_OPEN = re.compile(r"^\s*for\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\s+(.*)$")
+_WORD = re.compile(r"""(?:'[^']*'|"[^"]*"|[^\s;])+""")
+
+
+def _literal_loop_vars(text):
+    """-> {name: [values]} for each `for VAR in <literals>` loop.
+
+    THE WITNESS DEMOTION ASKS WHETHER A `SAMPLE_` SUBJECT RESOLVES TO A
+    HAND-WRITTEN LITERAL, and until R-69 it could only ask that of an
+    ASSIGNMENT. MEASURED at R-68 and carried into this row as finding (b):
+    the per-branch witness loop in tests/test_n09_guide.sh binds its sample
+    through a `for`, so each branch scored a full POSITIVE -- apparatus
+    counted as real cover, which is the uncounted-exemption shape F4 raised
+    twice, one binder further out.
+
+    A loop whose word list carries ANY live expansion binds nothing here, so
+    `for x in $(cat "$F")` keeps a real subject and cannot be relabelled as
+    apparatus by naming the variable SAMPLE_something.
+    """
+    lines = text.split("\n")
+    out, i = {}, 0
+    while i < len(lines):
+        m = _FOR_OPEN.match(lines[i])
+        if not m:
+            i += 1
+            continue
+        rest, j = m.group(2), i
+        # THE CONTINUATION CHARACTER IS NOT PART OF THE WORD LIST. The first
+        # version joined the lines and left the `\` in, so the next "word" was
+        # a bare backslash, `_resolve_rhs` refused it as unquoted syntax, and
+        # EVERY multi-line `for` in the tree bound nothing. It passed its own
+        # selftest because that fixture spelled the loop on ONE line -- a
+        # spelling no tracked suite uses, which is R-30's per-axis
+        # fixture-distinctness rule broken inside the surface added to honour
+        # it. The case below now carries the tree's spelling.
+        while rest.rstrip().endswith("\\") and j + 1 < len(lines):
+            rest = rest.rstrip()[:-1]
+            j += 1
+            rest += " " + lines[j].strip()
+        rest = re.split(r";\s*do\b", rest)[0].strip()
+        values, k, ok = [], 0, True
+        while k < len(rest):
+            if rest[k] in " \t":
+                k += 1
+                continue
+            w = _WORD.match(rest, k)
+            if not w:
+                ok = False
+                break
+            value, why = _resolve_rhs(rest[k:w.end()])
+            if why:
+                ok = False
+                break
+            values.append(value)
+            k = w.end()
+        if ok and values:
+            out[m.group(1)] = values
+        i = j + 1
+    return out
 
 
 def bindings(text, drops=None):
@@ -721,7 +793,260 @@ def _predicate(lines, i, counts=()):
     return None
 
 
-def polarity(lines, i, counts=()):
+def _operators(text):
+    r"""-> [(index, '&&' or '||')] for each UNQUOTED shell list operator.
+
+    QUOTE-AWARE, for the reason `_brace_events` and `_negated_at` each had to
+    learn separately: an awk or jq program is a QUOTED argument and routinely
+    contains `&&`. The same line that taught `_negated_at` teaches this --
+    `STEPS="$(... | awk '/^### 9b\./{f=1} f&&/^### /&&!/^### 9b\./{exit} f'
+    | grep -E ...)"` in tests/test_n09_guide.sh -- where a naive scan takes
+    the awk program's `&&` for the chain's and then reads "the branch after
+    it", which is the rest of the awk program.
+    """
+    out, quote, esc, k = [], None, False, 0
+    while k < len(text):
+        ch = text[k]
+        if esc:
+            esc = False
+        elif quote == '"' and ch == "\\":
+            esc = True
+        elif quote:
+            if ch == quote:
+                quote = None
+        elif ch in "'\"":
+            quote = ch
+        elif text.startswith("&&", k) or text.startswith("||", k):
+            out.append((k, text[k:k + 2]))
+            k += 2
+            continue
+        k += 1
+    return out
+
+
+_THEN = re.compile(r";\s*then\b")
+
+
+def _disjunction(text):
+    r"""Does a `||` stand BEFORE the first `&&`, so the `&&` branch is
+    reachable without the match ever being attempted?
+
+    THE SHELL PARSES `A || B && C` AS `(A || B) && C`. When A succeeds, B
+    never runs and C runs anyway -- so a verdict on C does NOT require B's
+    string, and recording it as a POSITIVE is COVER. MEASURED (round-1
+    review of R-69, finding 1), and the error was mine twice over: I traced
+    the branches of `tests/test_m10_up_level.sh:1058` correctly and still
+    called it a positive, because I asked "does the found branch reach a
+    pass" instead of "does the pass REQUIRE the find". Those differ exactly
+    on a disjunction. Three sites carried it, all NEW -- the fourteen-line
+    walk had left them UNCLASSIFIED, so this row would have replaced a
+    counted exemption route with silent cover.
+    """
+    ops = _operators(text)
+    first_and = next((k for k, op in ops if op == "&&"), None)
+    first_or = next((k for k, op in ops if op == "||"), None)
+    return first_and is not None and first_or is not None and first_or < first_and
+
+
+def _cond_disjunction(line):
+    """...and the same question for an `if`/`elif` CONDITION: `if A || B;
+    then ok` passes on A alone, so B's string is not required either."""
+    m = _THEN.search(line)
+    cond = line[:m.start()] if m else line
+    return any(op == "||" for _k, op in _operators(cond))
+
+
+def _own_command(lines, i):
+    """-> (text, last line) of the ONE logical command starting at line i.
+
+    Backslash continuations, plus brace depth so the `&& { ... }` diagnostic
+    form -- which spans plain unbackslashed lines -- stays inside the command
+    that opened it."""
+    own_end, depth = i, 0
+    for n, line in enumerate(lines[i:i + 14]):
+        own_end = i + n
+        for _col, _ch in _brace_events(line):
+            depth += 1 if _ch == "{" else -1
+        depth = max(depth, 0)
+        if depth == 0 and not line.rstrip().endswith("\\"):
+            break
+    return "\n".join(lines[i:own_end + 1]), own_end
+
+
+_CAPTURE_ASSIGN = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)=[\"\']?\$\((.*)\)")
+_TEST_CMD = re.compile(r"(?:^|\s)\[\[?(?:\s|$)")
+
+
+def _captured_grep(line):
+    """VAR, when `VAR=$( ... grep ... )` puts a grep's OUTPUT in a variable."""
+    m = _CAPTURE_ASSIGN.search(line)
+    if m and re.search(r"\bgrep\b", m.group(2)):
+        return m.group(1)
+    return None
+
+
+def _capture_sense(line, var, counts=()):
+    """-> DIRECT / INVERT / None: what a test of `$var` on this line says
+    about the MATCH, given that an absent string leaves the capture EMPTY and
+    its count ZERO.
+
+    DERIVED FROM THE TREE rather than from the shapes a fixture happens to
+    use: these are the operators a sweep of every `VAR=$(... grep ...)` in
+    the tracked suites found testing such a variable. Everything else --
+    above all a comparison against ANOTHER variable, where nothing here knows
+    what the other side holds -- returns None, and the site stays
+    UNCLASSIFIED, which counts as cover and is printed as its own route.
+
+    `-n` and `-z` win over any numeric comparison on the same line, because a
+    chain like `[ -n "$A" ] && [ "$A" -lt "$B" ]` cannot reach its `&&`
+    branch at all unless the capture is non-empty; the ordering assertions in
+    this tree are written exactly that way.
+    """
+    v = re.escape(var)
+    # A COUNT IS NEVER EMPTY. `grep -c` prints `0` on no match, so
+    # `[ -n "$(grep -c X f)" ]` is true whatever the file holds and `-z` is
+    # false whatever it holds -- neither says anything about the match.
+    # Round-1 review of R-69, finding 5: the emptiness mapping was applied
+    # without asking which kind of capture it was, and the docstring's own
+    # justification ("an absent string leaves the capture EMPTY and its count
+    # ZERO") licenses the two forms separately, not interchangeably. Not
+    # instantiated in the tree today, so nothing was masked; it is surface
+    # this row added, and a latent fail-open is still a fail-open.
+    emptiness = (re.search(r"-n\s+\"?\$\{?%s\}?" % v, line)
+                 or re.search(r"-z\s+\"?\$\{?%s\}?" % v, line))
+    if emptiness and var in counts:
+        return None
+    if re.search(r"-n\s+\"?\$\{?%s\}?" % v, line):
+        return DIRECT
+    if re.search(r"-z\s+\"?\$\{?%s\}?" % v, line):
+        return INVERT
+    m = re.search(r"\"?\$\{?%s\}?\"?\s*-(eq|ge|gt)\s+([0-9]+)\b" % v, line)
+    if not m:
+        # `[ "$n" = "3" ]` carries exactly what `-eq 3` carries. The tree
+        # writes a count comparison BOTH ways -- tests/test_n06_opentofu.sh
+        # uses `=` on the same kind of `grep -c` capture that
+        # tests/test_validate.sh tests with `-eq` -- so reading only the
+        # arithmetic spelling would be R-30's per-axis fixture mistake, one
+        # spelling short of the paths it reaches.
+        m = re.search(r"\"?\$\{?%s\}?\"?\s*(==?|!=)\s*\"?([0-9]+)\"?" % v, line)
+        if not m:
+            return None
+        eq, n = m.group(1) in ("=", "=="), int(m.group(2))
+        if n == 0:
+            return INVERT if eq else DIRECT
+        return DIRECT if eq else None
+    op, n = m.group(1), int(m.group(2))
+    if op == "eq":
+        return INVERT if n == 0 else DIRECT
+    if op == "ge":
+        return DIRECT if n >= 1 else None
+    if op == "gt":
+        return DIRECT if n >= 0 else None
+    return None
+
+
+def _chain_verdict(lines, j):
+    """-> (class, end) for the logical command at line j, read as a chain or,
+    when it opens with `if`/`elif`, from its then-branch. NO absence handling:
+    the caller owns the direction, which is why this is not polarity()."""
+    own, end = _own_command(lines, j)
+    if re.match(r"\s*(?:if|elif)\b", lines[j]):
+        if _cond_disjunction(lines[j]):
+            return UNCLASSIFIED, end
+        for n, line in enumerate(lines[j:j + 14]):
+            v = _branch_verdict(line)
+            if v:
+                return v, j + n
+            if n and re.match(r"\s*(?:fi|else|elif)\b", line):
+                break
+        return UNCLASSIFIED, end
+    ops = _operators(own)
+    first_and = next((k for k, op in ops if op == "&&"), None)
+    if first_and is not None and not _disjunction(own):
+        stop = next((k for k, op in ops if op == "||" and k > first_and), None)
+        branch = own[first_and + 2:stop] if stop is not None else own[first_and + 2:]
+        v = _branch_verdict(branch)
+        if v:
+            return v, end
+    return UNCLASSIFIED, end
+
+
+def _capture_verdict(lines, i, binds=None, helps=None, counts=()):
+    """A grep whose output is CAPTURED is judged by the command that tests the
+    variable -- linked BY NAME, not by proximity.
+
+    THIS IS THE HALF OF R-69 THAT IS EASY TO MISS. Delimiting each chain to
+    its own logical command is correct, and on its own it loses every
+    assertion of the form `N=$(grep -c X f)` ... `[ "$N" -ge 1 ] && check
+    "..." 0`, because the verdict genuinely is NOT in the grep's command. The
+    old fourteen-line walk reached those verdicts BY ACCIDENT -- the same
+    accident that read a later construct's `check` as this grep's -- so
+    replacing proximity with the variable name is what lets the delimiting be
+    right in both directions at once instead of trading a misreading for a
+    blind spot. MEASURED: without this, five of the tool's own selftest cases
+    go from classified to UNCLASSIFIED.
+    """
+    var = _captured_grep(lines[i])
+    if not var:
+        return None
+    ref = re.compile(r"\$\{?%s\}?\b" % re.escape(var))
+    rebind = re.compile(r"^\s*%s=" % re.escape(var))
+    for n in range(1, 15):
+        j = i + n
+        if j >= len(lines):
+            break
+        line = lines[j]
+        if line.strip().startswith("#"):
+            continue
+        if rebind.match(line):
+            break           # a new value: a later test is not about this grep
+        if not ref.search(line):
+            continue
+        if _TEST_CMD.search(line):
+            sense = _capture_sense(line, var, counts)
+            if not sense:
+                return None
+            v, end = _chain_verdict(lines, j)
+            if v not in (POSITIVE, NEGATIVE):
+                return None
+            if sense == INVERT:
+                v = POSITIVE if v == NEGATIVE else NEGATIVE
+            return v, end
+        # THE SAME LINK WORN THE OTHER WAY ROUND: the capture is the HAYSTACK
+        # of a substring test rather than an operand of `[ ]`. An absent
+        # string leaves the capture EMPTY, and no substring test succeeds
+        # against an empty haystack -- so a verdict on the test's success
+        # branch REQUIRES the grep to have matched, and a verdict on its
+        # failure branch is reached WITHOUT it. DIRECT and INVERT again, read
+        # off the inner test instead of off an operator.
+        if var in counts:
+            # ...EXCEPT FOR A COUNT, which is `0` and not empty on no match,
+            # so a substring test against it succeeds whether or not the
+            # string was there. Round-2 review, finding 4: the guard added
+            # for round-1's finding 5 reached only the `[ ]` path, while this
+            # branch's own justification -- "an absent string leaves the
+            # capture EMPTY" -- is false for exactly this case. Latent today
+            # (every haystack-linked capture in the tree is a plain grep),
+            # which is the standing finding 5 was given, one branch over.
+            return None
+        for _col, (_pat, subj, mode, value) in _other_matches(line, binds or {},
+                                                              helps or {}):
+            if not re.fullmatch(r"\$\{?%s\}?" % re.escape(var),
+                                (subj or "").strip()):
+                continue
+            if mode == VERDICT:
+                return value, j
+            v, end = _chain_verdict(lines, j)
+            if v not in (POSITIVE, NEGATIVE):
+                return None
+            if value:                       # `! has "$VAR" ...`
+                v = POSITIVE if v == NEGATIVE else NEGATIVE
+            return v, end
+        return None
+    return None
+
+
+def polarity(lines, i, counts=(), binds=None, helps=None):
     """-> (class, last line of the construct).
 
     Does the found-branch of the grep on line i PASS or FAIL? The construct is
@@ -765,18 +1090,10 @@ def polarity(lines, i, counts=()):
     # instances in five suites that the old reader had been crediting with a
     # `check` belonging to something else. Those are real and R-69 owns them
     # -- the same reason R-68 was split out of R-66 rather than folded in.
-    own_end, depth = i, 0
-    for n, line in enumerate(lines[i:i + 14]):
-        own_end = i + n
-        for _col, _ch in _brace_events(line):
-            depth += 1 if _ch == "{" else -1
-        depth = max(depth, 0)
-        if depth == 0 and not line.rstrip().endswith("\\"):
-            break
-    own = "\n".join(lines[i:own_end + 1])
-    m_own = re.search(r"&&", own)
-    if m_own:
-        branch = own[m_own.end():]
+    own, own_end = _own_command(lines, i)
+    m_own = next((k for k, op in _operators(own) if op == "&&"), None)
+    if m_own is not None:
+        branch = own[m_own + 2:]
         if _ASSIGN_ANY.match(branch.strip()) and not _branch_verdict(branch):
             return UNCLASSIFIED, own_end
 
@@ -797,8 +1114,7 @@ def polarity(lines, i, counts=()):
     # the tree and found it reclassifying sites that carry no negation at all;
     # every reclassification was correct, but the characterisation was not, so
     # it is deleted rather than re-argued (STOPPING RULE 3).
-    if (re.match(r"\s*(?:if|elif)\b", lines[i])
-            and "&&" not in own and "||" not in own):
+    if re.match(r"\s*(?:if|elif)\b", lines[i]) and not _cond_disjunction(lines[i]):
         for n, line in enumerate(lines[i:i + 14]):
             v = _branch_verdict(line)
             if v:
@@ -806,20 +1122,14 @@ def polarity(lines, i, counts=()):
             if n and re.match(r"\s*(?:fi|else|elif)\b", line):
                 break
 
-    blob = []
-    end = i
-    for n, line in enumerate(lines[i:i + 14]):
-        blob.append(line)
-        end = i + n
-        if "||" in line:
-            break
-    text = "\n".join(blob)
+    text = own
+    end = own_end
 
-    m_and = re.search(r"&&", text)
-    if m_and:
-        after = text[m_and.end():]
-        m_or = re.search(r"\|\|", after)
-        branch = after[:m_or.start()] if m_or else after
+    ops = _operators(text)
+    m_and = next((k for k, op in ops if op == "&&"), None)
+    if m_and is not None and not _disjunction(text):
+        stop = next((k for k, op in ops if op == "||" and k > m_and), None)
+        branch = text[m_and + 2:stop] if stop is not None else text[m_and + 2:]
         verdict = _branch_verdict(branch)
         if not verdict:
             # `grep X f && return 1` has no check/ok/bad token, so the chain
@@ -832,13 +1142,13 @@ def polarity(lines, i, counts=()):
         if verdict:
             # ...unless the CONDITION is itself an absence test, in which case a
             # passing check means the string was NOT there.
-            if _is_absence(text[:m_and.start()], counts):
+            if _is_absence(text[:m_and], counts):
                 verdict = POSITIVE if verdict == NEGATIVE else NEGATIVE
             return verdict, end
         return UNCLASSIFIED, end
 
     # `if grep -q X f; then check "..." N`
-    if re.search(r"\bif\b", lines[i]):
+    if re.search(r"\bif\b", lines[i]) and not _cond_disjunction(lines[i]):
         for n, line in enumerate(lines[i:i + 14]):
             v = _branch_verdict(line)
             if v:
@@ -856,6 +1166,10 @@ def polarity(lines, i, counts=()):
             return (NEGATIVE if _is_absence(head, counts) else POSITIVE), i + n
         if n and re.search(r"\bgrep\b", line):
             break        # the next assertion has started
+
+    cap = _capture_verdict(lines, i, binds, helps, counts)
+    if cap:
+        return cap
 
     # `_n="$(grep -c X f)"` then `if [ "$_n" -eq 0 ]; then check "..." 0`.
     # The count form written as an `if` rather than as a chain: the grep sits
@@ -1827,6 +2141,11 @@ def scan(text):
     binds = bindings(text)
     helps = helpers(text)
     counts = _count_vars(text)
+    # A name is APPARATUS when it resolves to a hand-written literal, by
+    # EITHER binder: an assignment or a `for` over literals (R-69, finding
+    # (b)). `binds` stays untouched so `pattern_of` cannot resolve a loop
+    # variable, which takes several values, to one of them.
+    samples = set(binds) | set(_literal_loop_vars(text))
     lines = text.split("\n")
     arms = _case_assertions(lines, binds)
     found = {}
@@ -1835,7 +2154,7 @@ def scan(text):
         if line.strip().startswith("#"):
             continue
         for pat, verdict, subj in arms.get(i, ()):
-            _record(found, pat, subj, verdict, binds, i)
+            _record(found, pat, subj, verdict, samples, i)
         bare = _mask_expansions(line)
         events = [(col, ch, None) for col, ch in _brace_events(line)]
         events += [(col, "grep", args) for col, args in _grep_calls(line)]
@@ -1860,21 +2179,21 @@ def scan(text):
                     # here rather than giving the idiom a reader of its own.
                     pat, subj, mode, value = payload
                     if mode == VERDICT:
-                        _record(found, pat, subj, value, binds, i)
+                        _record(found, pat, subj, value, samples, i)
                         continue
-                    verdict, _end = polarity(lines, i, counts)
+                    verdict, _end = polarity(lines, i, counts, binds, helps)
                     if value and verdict in (POSITIVE, NEGATIVE):
                         verdict = POSITIVE if verdict == NEGATIVE else NEGATIVE
                     if verdict == UNCLASSIFIED and _compared_to_literal(lines, i, pat):
                         verdict = POSITIVE
-                    _record(found, pat, subj, verdict, binds, i)
+                    _record(found, pat, subj, verdict, samples, i)
                     continue
                 if _is_capture(payload):
                     continue    # output captured to a file: a fixture, not an assertion
                 pat = pattern_of(payload, binds)
                 if not pat:
                     continue
-                verdict, _end = polarity(lines, i, counts)
+                verdict, _end = polarity(lines, i, counts, binds, helps)
                 if _negated_at(line, col) and verdict in (POSITIVE, NEGATIVE):
                     verdict = POSITIVE if verdict == NEGATIVE else NEGATIVE
                 if verdict == UNCLASSIFIED and _compared_to_literal(lines, i, pat):
@@ -1898,11 +2217,11 @@ def scan(text):
                 # guarantee itself is intact and was re-measured then: no
                 # SAMPLE_ binding changed, and `SAMPLE_OUT` -- the file that
                 # real tool output is written to -- still does not resolve.
-                _record(found, pat, subj, verdict, binds, i)
+                _record(found, pat, subj, verdict, samples, i)
     return found
 
 
-def _record(found, pat, subj, verdict, binds, i):
+def _record(found, pat, subj, verdict, samples, i):
     """Add one classified occurrence, applying the WITNESS demotion.
 
     ONE PLACE, so the rule cannot hold for greps and quietly not for the
@@ -1911,7 +2230,7 @@ def _record(found, pat, subj, verdict, binds, i):
     hand-written literal, because keying it on the name alone relabelled a
     real assertion as apparatus once already."""
     m_sample = re.fullmatch(r"\$\{?(SAMPLE_[A-Za-z0-9_]*)\}?", subj or "")
-    if verdict == POSITIVE and m_sample and m_sample.group(1) in binds:
+    if verdict == POSITIVE and m_sample and m_sample.group(1) in samples:
         verdict = WITNESS
     found.setdefault(pat, {}).setdefault(verdict, []).append(i + 1)
 
@@ -2930,6 +3249,305 @@ STEPS="$(printf '%s' "$SECTION" | awk '/^### 9b\\./{f=1} f&&/^### /&&!/^### 9b\\
   && ok "the section has runnable steps" \\
   || bad "the section has runnable steps"
 """, {"INAWK": POSITIVE}, []),
+
+    # ========================================================================
+    # R-69. A CHAIN'S VERDICT BELONGS TO THE GREP'S OWN LOGICAL COMMAND, and
+    # a grep whose output is CAPTURED is judged through the VARIABLE NAME.
+    # Both halves are needed at once: delimiting alone would lose every
+    # `N=$(grep -c ...)` assertion, and the name link alone would leave the
+    # fourteen-line walk reading a later construct's verdict as this one's.
+    # EVERY CASE HERE IS WRITTEN IN BOTH DIRECTIONS, because a one-direction
+    # rule is how a classifier acquires a fail-open it cannot see.
+    # ========================================================================
+    ("a verdict in a LATER construct is not this grep's", """
+grep -q 'OWNCMD' "$F"
+echo "   an unrelated line"
+grep -q 'OTHER' "$F" \\
+  && check "the other construct" 0 \\
+  || check "the other construct" 1
+""", {"OWNCMD": UNCLASSIFIED, "OTHER": POSITIVE}, []),
+
+    ("...while a verdict in the grep's OWN command still decides", """
+grep -q 'SAMECMD' "$F" \\
+  && check "its own" 0 \\
+  || check "its own" 1
+""", {"SAMECMD": POSITIVE}, []),
+
+    ("an `if` CONDITION's `&&` belongs to the condition, not to a chain", """
+if [ -f "$F" ] && grep -q 'IFCHAIN' "$F"; then
+  printf 'found\\n'
+fi
+check "a later assertion entirely" 1
+""", {"IFCHAIN": UNCLASSIFIED}, []),
+
+    ("...and the then-branch decides when the condition carries the grep", """
+if [ -f "$F" ] && grep -q 'IFCOND' "$F"; then
+  ok "it is there"
+else
+  bad "it is there"
+fi
+""", {"IFCOND": POSITIVE}, []),
+
+    ("...and its inverse, where the then-branch is the FAILING one", """
+if [ -f "$F" ] && grep -q 'IFCONDNEG' "$F"; then
+  bad "it is gone"
+else
+  ok "it is gone"
+fi
+""", {"IFCONDNEG": NEGATIVE}, ["IFCONDNEG"]),
+
+    ("a `||` inside a COMMAND SUBSTITUTION does not end the chain", """
+grep -q 'SUBSHELLOR' <<< "$(cat "$F" || true)" \\
+  && check "the substitution's || is not the chain's" 0 \\
+  || check "the substitution's || is not the chain's" 1
+""", {"SUBSHELLOR": POSITIVE}, []),
+
+    ("a captured count REQUIRED to be zero is an absence assertion", """
+_c="$(grep -c 'CAPEQZERO' "$F")"
+[ "$_c" -eq 0 ] \\
+  && check "it is gone" 0 \\
+  || check "it is gone" 1
+""", {"CAPEQZERO": NEGATIVE}, ["CAPEQZERO"]),
+
+    ("a captured match REQUIRED to be non-empty is a positive", """
+_v="$(grep 'CAPNONEMPTY' "$F")"
+[ -n "$_v" ] \\
+  && ok "it is there" \\
+  || bad "it is there"
+""", {"CAPNONEMPTY": POSITIVE}, []),
+
+    ("...and one required to be EMPTY is an absence assertion", """
+_w="$(grep 'CAPEMPTY' "$F")"
+[ -z "$_w" ] \\
+  && ok "it is gone" \\
+  || bad "it is gone"
+""", {"CAPEMPTY": NEGATIVE}, ["CAPEMPTY"]),
+
+    ("a captured count compared to a LITERAL by `=` reads like `-eq`", """
+_n="$(grep -c 'CAPLITERAL' "$F")"
+[ "$_n" = "3" ] \\
+  && ok "all three arrived" \\
+  || bad "all three arrived"
+""", {"CAPLITERAL": POSITIVE}, []),
+
+    ("...and a literal zero by `=` inverts it exactly as `-eq 0` does", """
+_z="$(grep -c 'CAPLITZERO' "$F")"
+[ "$_z" = "0" ] \\
+  && ok "none arrived" \\
+  || bad "none arrived"
+""", {"CAPLITZERO": NEGATIVE}, ["CAPLITZERO"]),
+
+    ("a capture compared to ANOTHER VARIABLE says nothing either way", """
+_s="$(grep -c 'CAPOTHERVAR' "$F")"
+[ "$_s" = "$WANT" ] \\
+  && ok "they agree" \\
+  || bad "they agree"
+""", {"CAPOTHERVAR": UNCLASSIFIED}, []),
+
+    ("a capture used as a HAYSTACK is linked by name too", """
+has() { [[ $1 == *"$2"* ]]; }
+_line="$(grep -a 'CAPHAY' "$CALLS" | tail -1)"
+has "$_line" "CAPNEEDLE" \\
+  && check "the captured line carries it" 0 \\
+  || check "the captured line carries it" 1
+""", {"CAPHAY": POSITIVE, "CAPNEEDLE": POSITIVE}, []),
+
+    ("...and its inverse, where the FAILING substring test is the pass", """
+has() { [[ $1 == *"$2"* ]]; }
+_line2="$(grep -a 'CAPHAYNOT' "$CALLS" | tail -1)"
+has "$_line2" "CAPNEEDLENOT" \\
+  && check "it must NOT carry it" 1 \\
+  || check "it must NOT carry it" 0
+""", {"CAPHAYNOT": NEGATIVE, "CAPNEEDLENOT": NEGATIVE},
+     ["CAPHAYNOT", "CAPNEEDLENOT"]),
+
+    ("a REBOUND variable breaks the link, because the value is not the match", """
+_r="$(grep -c 'CAPREBOUND' "$F")"
+_r="$(printf '%s' 7)"
+[ "$_r" -ge 1 ] \\
+  && ok "seven" \\
+  || bad "seven"
+""", {"CAPREBOUND": UNCLASSIFIED}, []),
+
+    # R-69, closing finding (a) of R-68's triage. A single-quoted value is
+    # verbatim, so a `$` in it is a determined character whatever it means to
+    # the regex engine downstream. BOTH DIRECTIONS, because the rule that was
+    # written first resolved only the literal-dollar case and refused the
+    # anchor -- and then refused nothing in the tree but a binding this row
+    # had itself just added.
+    ("a `$` INSIDE a single-quoted value is a literal dollar, not an anchor", """
+P_LIT='-z "$OUT"'
+grep -qF "$P_LIT" "$SRC" \\
+  && check "the clause is in the source" 0 \\
+  || check "the clause is in the source" 1
+""", {'-z "$OUT"': POSITIVE}, []),
+
+    ("...and a TRAILING `$` resolves too -- single quotes expand nothing", """
+P_ANCHOR='^foo$'
+grep -qE "$P_ANCHOR" "$SRC" \\
+  && check "anchored" 0 \\
+  || check "anchored" 1
+""", {"^foo$": POSITIVE}, []),
+
+    # R-69, finding (b). A `for` over hand-written literals binds its variable
+    # to apparatus exactly as an assignment does, so a witness loop must
+    # demote to WITNESS rather than count as a positive -- the uncounted
+    # exemption shape, one binder further out.
+    ("a witness loop over hand-written literals is apparatus, not a positive", """
+P_ALT='aaa|bbb'
+for SAMPLE_ALT in '  aaa here' '  bbb here'; do
+  grep -qE "$P_ALT" <<< "$SAMPLE_ALT" \\
+    && ok "the pattern still matches it" \\
+    || bad "the pattern still matches it"
+done
+if grep -qE "$P_ALT" "$F"; then
+  bad "it is gone"
+else
+  ok "it is gone"
+fi
+""", {"aaa|bbb": {WITNESS, NEGATIVE}}, []),
+
+    ("...and the TREE'S spelling of it, broken over continuation lines", """
+P_ALT3='eee|fff'
+for SAMPLE_CONT in '  eee here' \\
+                   '  fff here'; do
+  grep -qE "$P_ALT3" <<< "$SAMPLE_CONT" \\
+    && ok "the pattern still matches it" \\
+    || bad "the pattern still matches it"
+done
+if grep -qE "$P_ALT3" "$F"; then
+  bad "it is gone"
+else
+  ok "it is gone"
+fi
+""", {"eee|fff": {WITNESS, NEGATIVE}}, []),
+
+    # ROUND-1 REVIEW, FINDING 1. `A || B && C` parses as `(A || B) && C`, so C
+    # runs with B never attempted. The question a polarity asks is not "does
+    # the found branch reach a pass" but "does the pass REQUIRE the find", and
+    # those differ exactly here.
+    ("a `||` BEFORE the first `&&` means the verdict does not require the match", """
+[ -f "$F" ] || grep -q 'DISJUNCT' "$F" \\
+  && check "either way will do" 0 \\
+  || check "either way will do" 1
+""", {"DISJUNCT": UNCLASSIFIED}, []),
+
+    ("...while the same chain with no leading `||` still requires it", """
+grep -q 'CONJUNCT' "$F" \\
+  && check "only this way" 0 \\
+  || check "only this way" 1
+""", {"CONJUNCT": POSITIVE}, []),
+
+    # ...and the same question asked of a CAPTURE's test line, which is read
+    # by _chain_verdict rather than by polarity's own chain reader. Round-2
+    # ablation caught that guard with no case behind it -- the shape the
+    # round-1 review had just raised twice, in surface added to answer it.
+    ("a `||` in a CAPTURE's test line means the verdict does not require it", """
+_d="$(grep -c 'CAPDISJUNCT' "$F")"
+[ -f "$F" ] || [ "$_d" -ge 1 ] \\
+  && ok "either way will do" \\
+  || bad "either way will do"
+""", {"CAPDISJUNCT": UNCLASSIFIED}, []),
+
+    # ROUND-2 REVIEW, FINDING 2: _chain_verdict's own `if`-condition guard had
+    # no case -- it could be ablated with the suite green. Written in the
+    # tree's spelling, a capture tested through an `if` header.
+    ("a `||` in a CAPTURE's `if` header means the verdict does not require it", """
+_ih="$(grep -c 'CAPIFDISJ' "$F")"
+if [ "$_ih" -ge 1 ] || [ -f other ]; then
+  ok "either way will do"
+fi
+""", {"CAPIFDISJ": UNCLASSIFIED}, []),
+
+    ("...while the same header joined by `&&` does require it", """
+_ic="$(grep -c 'CAPIFCONJ' "$F")"
+if [ "$_ic" -ge 1 ] && [ -f other ]; then
+  ok "both are needed"
+fi
+""", {"CAPIFCONJ": POSITIVE}, []),
+
+    # ROUND-2 REVIEW, FINDING 4. `grep -c` prints `0`, so a count capture is
+    # never empty and a substring test against it says nothing either.
+    ("a COUNT capture used as a HAYSTACK says nothing: it is `0`, not empty", """
+has() { [[ $1 == *"$2"* ]]; }
+_cnt="$(grep -c 'CAPCOUNTHAY' "$F")"
+has "$_cnt" "0" \\
+  && check "the count is zero" 0 \\
+  || check "the count is zero" 1
+""", {"CAPCOUNTHAY": UNCLASSIFIED}, []),
+
+    ("...while a captured MATCH as a haystack still is", """
+has() { [[ $1 == *"$2"* ]]; }
+_mh="$(grep 'CAPMATCHHAY' "$F")"
+has "$_mh" "NEEDLEHAY" \\
+  && check "the captured line carries it" 0 \\
+  || check "the captured line carries it" 1
+""", {"CAPMATCHHAY": POSITIVE, "NEEDLEHAY": POSITIVE}, []),
+
+    ("...and an `if` CONDITION's `||` says the same thing", """
+if [ -f "$F" ] || grep -q 'IFDISJUNCT' "$F"; then
+  ok "either way will do"
+fi
+""", {"IFDISJUNCT": UNCLASSIFIED}, []),
+
+    ("...while an `if` condition joined by `&&` does require it", """
+if [ -f "$F" ] && grep -q 'IFCONJUNCT' "$F"; then
+  ok "both are needed"
+fi
+""", {"IFCONJUNCT": POSITIVE}, []),
+
+    # ROUND-1 REVIEW, FINDING 3: a capture tested through an `if` HEADER, which
+    # is how tests/test_o08_golden.sh writes it, had no case at all -- the
+    # branch could be ablated to `if False:` with the suite still green.
+    ("a captured count tested through an `if` HEADER is read", """
+_h="$(grep -c 'CAPIFHDR' "$F")"
+if [ "$_h" -ge 1 ]; then
+  ok "it is there"
+else
+  bad "it is there"
+fi
+""", {"CAPIFHDR": POSITIVE}, []),
+
+    ("...and its inverse, where the then-branch is the absence", """
+_h2="$(grep -c 'CAPIFHDRNEG' "$F")"
+if [ "$_h2" -eq 0 ]; then
+  ok "it is gone"
+else
+  bad "it is gone"
+fi
+""", {"CAPIFHDRNEG": NEGATIVE}, ["CAPIFHDRNEG"]),
+
+    ("a captured count required to be `-gt 0` is a positive", """
+_g="$(grep -c 'CAPGT' "$F")"
+[ "$_g" -gt 0 ] \\
+  && ok "at least one arrived" \\
+  || bad "at least one arrived"
+""", {"CAPGT": POSITIVE}, []),
+
+    # ROUND-1 REVIEW, FINDING 5. `grep -c` prints `0` on no match, so a COUNT
+    # capture is never empty and the emptiness mapping says nothing at all.
+    ("`-n` on a COUNT capture says nothing: a count is never empty", """
+_cn="$(grep -c 'CAPCOUNTN' "$F")"
+[ -n "$_cn" ] \\
+  && ok "non-empty" \\
+  || bad "non-empty"
+""", {"CAPCOUNTN": UNCLASSIFIED}, []),
+
+    ("...while `-n` on a captured MATCH still is a positive", """
+_mn="$(grep 'CAPMATCHN' "$F")"
+[ -n "$_mn" ] \\
+  && ok "non-empty" \\
+  || bad "non-empty"
+""", {"CAPMATCHN": POSITIVE}, []),
+
+    ("...but a loop over a LIVE expansion is not apparatus", """
+P_ALT2='ccc|ddd'
+for SAMPLE_LIVE in $(cat "$F"); do
+  grep -qE "$P_ALT2" <<< "$SAMPLE_LIVE" \\
+    && ok "it matches" \\
+    || bad "it matches"
+done
+""", {"ccc|ddd": POSITIVE}, []),
 
 
 ]

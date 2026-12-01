@@ -301,9 +301,21 @@ REDERIVE='if this changed on purpose, RE-DERIVE N-06 before trusting its row'
 # the grep misses it (log > source).
 # THE TRADE-OFF, named rather than hidden: the literal 53 is now asserted
 # NOWHERE. Only the log<->source consistency and the literals 3/3/6 remain. That
-# is deliberate -- consistency is the more durable property -- but it does mean
-# this suite would not notice all 53 sites disappearing together.
+# is deliberate -- consistency is the more durable property. This paragraph used
+# to end "but it does mean this suite would not notice all 53 sites disappearing
+# together", which the non-vacuity guard added below at R-69 made false in the
+# same turn it was written: both counts reaching zero now FAILS rather than
+# comparing equal.
 src_mod="$(grep -rh 'target *= *module\.[a-z_]*\[0\]' tests/*.tftest.hcl 2>/dev/null | grep -c .)"
+# NON-VACUITY, ADDED AT R-69. The comment above already names the hole -- "this
+# suite would not notice all 53 sites disappearing together" -- and an equality
+# between two zeroes passes while asserting nothing. Asserting the source sweep
+# derived SOMETHING closes it, and is also what makes the grep above readable:
+# until this line the only thing testing `$src_mod` compared it to another
+# variable, which says nothing about whether the pattern matched.
+[ "$src_mod" -ge 1 ] \
+  && ok "the source sweep found module-instance targets ($src_mod), so the equality below is not vacuous" \
+  || bad 'the source sweep found module-instance targets' "got $src_mod -- two zeroes would compare equal while proving nothing"
 [ "$m" = "$src_mod" ] && ok "module-instance errors ($m) equal the source sites ($src_mod)" \
   || bad 'module-instance errors equal the source sites' "log=$m source=$src_mod -- $REDERIVE"
 [ "$r" = "3"  ] && ok "resource-key targets rejected: 3" || bad 'resource-key targets rejected: 3' "got $r -- $REDERIVE"

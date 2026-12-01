@@ -425,13 +425,20 @@ fi
 # misspelled `vmi` and this suite would stay green while the guide steered an
 # operator to an ungitignored file. The alternation has four branches, so it
 # takes four samples, and each is written to exercise exactly one.
-for _alt in 'cp inputs/input.example.yaml input.yaml' \
-            '$EDITOR input.yaml' \
-            'vim input.yaml' \
-            'nano input.yaml'; do
-  grep -qE "$P_ROOT_INPUT" <<<"  $_alt" \
-    && ok "and the ROOT-input pattern still matches \`$_alt\`" \
-    || bad "and the ROOT-input pattern still matches \`$_alt\`" 'that alternative is misspelt, so this guard is blind to it'
+# R-69, finding (b): the loop variable is named SAMPLE_ and the two leading
+# spaces moved INTO each literal, so the subject of each witness is a bare
+# `$SAMPLE_*` that negative_only.py can resolve to a hand-written literal.
+# These four greps are apparatus, and until this row they counted as four
+# real positives -- witness-grade cover scoring as positive-grade, which is
+# the uncounted-exemption shape. The `\s*` branch is still exercised: the
+# spaces are now part of the sample rather than of the here-string.
+for SAMPLE_ROOT_INPUT in '  cp inputs/input.example.yaml input.yaml' \
+                         '  $EDITOR input.yaml' \
+                         '  vim input.yaml' \
+                         '  nano input.yaml'; do
+  grep -qE "$P_ROOT_INPUT" <<< "$SAMPLE_ROOT_INPUT" \
+    && ok "and the ROOT-input pattern still matches \`$SAMPLE_ROOT_INPUT\`" \
+    || bad "and the ROOT-input pattern still matches \`$SAMPLE_ROOT_INPUT\`" 'that alternative is misspelt, so this guard is blind to it'
 done
 
 # ---------------------------------------------------------------------------

@@ -451,9 +451,51 @@ check "a space-containing module directory does not break the run" "$([ "$RC" -e
 grep -q 'modules/has space' <<< "$(grep '| tflint' "$WORK/calls.log" || true)" \
   && check "tflint linted the space-containing module directory itself" 0 \
   || check "tflint linted the space-containing module directory itself" 1
-grep -qE 'modules/has$|/has$' <<< "$(grep '| tflint' "$WORK/calls.log" || true)" \
+# R-69 PATTERN WITNESS, AND THE ASSERTION IT GUARDS WAS REBUILT.
+#
+# THE PATTERN THIS REPLACES COULD NEVER MATCH ANY INPUT AT ALL. It read
+# `modules/has$` or else `/has$`, but scripts/validate.sh runs
+# `cd "$d" && tflint --config=... --no-color` and make_stubs logs
+# `"$PWD" | tflint | "$*"`, so EVERY `| tflint` line ends in `--no-color`.
+# Neither alternative could fire whatever validate.sh did. That is why the
+# negative-only sweep named this line -- and an earlier version of R-69
+# "closed" it by witnessing the same unmatchable pattern, which silenced the
+# report without touching the vacuity and would have hidden it for good.
+# Round-2 review caught that; the lesson is that a witness proves a pattern
+# matches a SAMPLE, never that the sample resembles the real output.
+#
+# So the samples below are COPIED FROM A REAL RUN's calls.log rather than
+# invented, and the pattern anchors on the PWD FIELD, which is where a split
+# name would actually appear. Nothing can make tflint be invoked with a split
+# name -- proving it never is, is the whole point -- so there is still no
+# positive to be had from the tool under test, and the pattern is witnessed.
+P_V15_SPLIT='/modules/has \| tflint'
+SAMPLE_V15_SPLIT='/tmp/p15/modules/has | tflint | --config=/tmp/p15/.tflint.hcl --no-color'
+SAMPLE_V15_WHOLE='/tmp/p15/modules/has space | tflint | --config=/tmp/p15/.tflint.hcl --no-color'
+grep -qE "$P_V15_SPLIT" <<< "$SAMPLE_V15_SPLIT" \
+  && check "WITNESS: the split-name pattern matches a split invocation" 0 \
+  || check "WITNESS: the split-name pattern matches a split invocation" 1
+grep -qE "$P_V15_SPLIT" <<< "$SAMPLE_V15_WHOLE" \
+  && check "CONTROL: ...and does NOT match the intact directory name" 1 \
+  || check "CONTROL: ...and does NOT match the intact directory name" 0
+grep -qE "$P_V15_SPLIT" <<< "$(grep '| tflint' "$WORK/calls.log" || true)" \
   && check "the directory name was NOT split on the space" 1 \
   || check "the directory name was NOT split on the space" 0
+# ...and a REAL positive beside it, so the case cannot pass against a run that
+# invoked tflint not at all. THE EXPECTED COUNT IS DERIVED, NOT TYPED: the
+# first version of these two lines asserted "exactly twice" from memory and
+# failed on sight, because scratch_project also creates modules/alpha and
+# modules/beta, so the root plus three modules is four. A literal here would
+# go stale the next time the fixture gains a module; the module count is read
+# from the fixture itself.
+_v15_n="$(grep -c '| tflint |' "$WORK/calls.log" || true)"
+[ "$_v15_n" -ge 1 ] \
+  && check "tflint was invoked at all, so this case is not vacuous" 0 \
+  || check "tflint was invoked at all, so this case is not vacuous" 1
+_v15_mods="$(find "$P15/modules" -mindepth 1 -maxdepth 1 -type d | grep -c .)"
+[ "$_v15_n" -eq "$((_v15_mods + 1))" ] \
+  && check "tflint ran once per directory: the root and each of $_v15_mods modules" 0 \
+  || check "tflint ran once per directory: the root and each module (want $((_v15_mods + 1)), saw $_v15_n)" 1
 
 echo
 echo "---------------------------------------------"

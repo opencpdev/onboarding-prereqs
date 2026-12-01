@@ -192,9 +192,27 @@ has "rc=0" "$OUT" "CASE 14: --partial with nothing rejected proceeds"
 # CASE 15 — A STALE TARGETS FILE FROM AN EARLIER RUN MUST NOT LEAK. If run N
 # wrote targets and run N+1 approves everything, a leftover file would make
 # up.sh do a targeted apply of the PREVIOUS run's selection.
-printf 'ghost.address\n' > "$TARGETS"
+# R-69 PATTERN WITNESS. The assertion below is an absence test, so nothing in
+# it requires approve.sh to emit anything -- a typo in the plant or in the
+# pattern leaves it passing whatever approve.sh does. The marker is therefore
+# bound once and the pattern proven, at run time, still to match the line this
+# case plants.
+#
+# IT IS A WITNESS AND NOT A POSITIVE, and the first version of this got that
+# wrong (round-1 review of R-69, finding 8): it grepped "$TARGETS", a file
+# this case had just written from the same variable, so nothing approve.sh
+# does could redden it -- apparatus-grade cover recorded as positive-grade,
+# which is the very shape this row closes as finding (b) in
+# tests/test_n09_guide.sh. Subjecting the grep to the SAMPLE_ literal instead
+# makes negative_only.py count it in the witness route, where it belongs.
+P_O05_GHOST='ghost'
+SAMPLE_O05_GHOST='ghost.address'
+printf '%s\n' "$SAMPLE_O05_GHOST" > "$TARGETS"
+grep -q "$P_O05_GHOST" <<< "$SAMPLE_O05_GHOST" \
+  && ok "WITNESS: the stale-marker pattern still matches the line CASE 15 plants" \
+  || bad "WITNESS: the stale-marker pattern still matches the line CASE 15 plants"
 OUT="$( cd "$WORK/cwd" && printf 'y\ny\n' | PLAN_JSON="$P_TWO" script -qec "bash '$ROOT/scripts/approve.sh' tfplan" /dev/null 2>&1; echo "rc=$?" )"
-if [ -f "$TARGETS" ] && grep -q ghost "$TARGETS" 2>/dev/null; then
+if [ -f "$TARGETS" ] && grep -q "$P_O05_GHOST" "$TARGETS" 2>/dev/null; then
   bad "CASE 15: a stale targets file from a previous run is removed"
 else
   ok "CASE 15: a stale targets file from a previous run is removed"
