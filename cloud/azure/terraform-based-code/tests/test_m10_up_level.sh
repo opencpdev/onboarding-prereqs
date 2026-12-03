@@ -1055,7 +1055,23 @@ check "the hyphen spelling 'remote-dns' is accepted" "$([ "$RC" -eq 0 ] && echo 
 file_has "$WORK/calls.log" "-target=module.remote_dns " \
   && check "and it targets module.remote_dns (underscored address)" 0 \
   || check "and it targets module.remote_dns (underscored address)" 1
-[ -f "$P/up_remote_dns.tfplan" ] || file_has "$WORK/calls.log" "-out=up_remote_dns.tfplan" \
+# THE `[ -f ... ] ||` OPERAND IS GONE (R-70). It read
+# `[ -f "$P/up_remote_dns.tfplan" ] || file_has ... && check 0 || check 1`, and
+# a leading disjunction makes the verdict unattributable to either operand, so
+# negative_only.py classified the `-out=` string not at all and no gate watched
+# whether the plan file is named with the underscore. The operand that was
+# deleted never decides: `consume_plan` in scripts/up.sh removes PLAN_OUT on
+# success AND on failure, so no plan file survives to be tested by the time
+# this line runs, and the `[ -f ]` before the `||` is therefore always FALSE.
+#
+# AN EARLIER VERSION OF THIS COMMENT CITED A BASH -x TRACE for that, and the
+# round-1 review of R-70 was right to reject it: the trace's own grep looked
+# for `[ -f`, while xtrace renders the word as `'['`, so its "0 occurrences"
+# could not tell ABSENT from PRESENT-AND-FALSE. The conclusion survives on the
+# evidence above; the citation did not, and is replaced rather than repeated.
+# Dropping the operand cannot weaken the case either way: the call log is
+# written whether or not a plan file is left behind.
+file_has "$WORK/calls.log" "-out=up_remote_dns.tfplan" \
   && check "and its plan file is normalised too" 0 \
   || check "and its plan file is normalised too" 1
 

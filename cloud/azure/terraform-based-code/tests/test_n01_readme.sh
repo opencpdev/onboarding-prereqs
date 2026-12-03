@@ -407,19 +407,38 @@ has "$BOOTSTRAP" "local" \
   || check "and names that backend" 1
 
 # =============================================================================
-# CASE 5 — the ORDERED zero→plan path, which is N-01's actual acceptance.
+# CASE 5 — the ORDERED "zero to plan" path, which is N-01's actual acceptance.
+# The banner uses the ASCII spelling deliberately: it is the one README.md
+# actually carries and the only one this case accepts (see the binding below).
 # =============================================================================
 # "operator can go zero→plan" is an ORDER claim, not a set claim: bootstrap
 # before init, gates before plan, policy AFTER plan (it reads the saved plan
 # and fails without one). Order is derived from PRD §13's own CI job line.
 # Asserted against the WHOLE README, because the framing lives in the
 # `## Quickstart — zero to plan` heading and _section deliberately strips the
-# heading line from the slice. Written as an `if` rather than a chain: the
-# first version was `has A || has B && check 0 || check 1`, and `||`/`&&` are
-# left-associative with equal precedence in bash, so it did not mean "either
-# phrasing satisfies this" — it went red while the README said exactly the
-# right thing.
-if has "$README" "zero to plan" || has "$README" "zero→plan"; then
+# heading line from the slice. This was written as an `if` over two `has`
+# calls and is now ONE BOUND PATTERN (R-70). An earlier version of this comment
+# also claimed the assertion had once been a `has A || has B && check` chain
+# that "went red while the README said exactly the right thing"; the round-1
+# review of R-70 falsified that twice over -- `check()` above returns 0 on both
+# of its branches, so such a chain would have been correct here, and the
+# assertion's first appearance in git already carries the `if` form. A history
+# that did not happen is deleted rather than softened. What was real:
+#   * a disjunction of two `has` calls is unattributable to either operand, so
+#     negative_only.py classified NEITHER spelling and no gate watched whether
+#     the README frames this path at all;
+#   * one pattern is read as a single positive.
+# THE ARROW SPELLING IS DELETED, NOT KEPT (R-70). The alternation read
+# `zero to plan` or else the arrow form, and a single-branch mutation measured
+# the arrow branch DEAD: breaking only the ASCII spelling turns this assertion
+# RED, which can only happen if the arrow form matches nothing. A branch that
+# cannot be the matcher is a place for a typo to hide, which is why R-67
+# deleted one in tests/test_n09_guide.sh and R-69 another in
+# tests/test_validate.sh. One live pattern is both exact and readable; if the
+# heading is ever reworded to the arrow form, this goes red and a human looks,
+# which is the right outcome rather than a silent pass.
+P_N01_ZERO_PLAN='zero to plan'
+if grep -qE "$P_N01_ZERO_PLAN" <<< "$README"; then
   check "the README frames a zero-to-plan path" 0
 else
   check "the README frames a zero-to-plan path" 1

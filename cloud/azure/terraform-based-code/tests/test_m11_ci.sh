@@ -605,9 +605,34 @@ has "$README" "required reviewers" \
 has "$README" "humanInteraction: false" \
   && check "and that the CI input must set humanInteraction: false (U6/U7)" 0 \
   || check "and that the CI input must set humanInteraction: false (U6/U7)" 1
-has "$README" "read-only token" || has "$README" "Fork pull requests" \
+# TWO ASSERTIONS, NOT ONE DISJUNCTION (R-70). This was
+# `has "read-only token" || has "Fork pull requests" && check 0 || check 1`.
+# MEASURED before changing it: that chain is CORRECT with this suite's `check`,
+# which returns 0 on BOTH branches, so all three input combinations behave as
+# intended -- the defect was never the semantics, it was VISIBILITY, since a
+# leading disjunction leaves the verdict unattributable to either operand and
+# negative_only.py classified neither string.
+#
+# THE FIRST REWRITE MADE IT ONE ALTERNATION AND CALLED THE BRANCHES
+# INTERCHANGEABLE. THEY ARE NOT, and the round-1 review of R-70 showed why:
+# README.md states the CLAIM and its MECHANISM in two different sentences --
+# "Fork pull requests cannot pass the PR gate." and, next line, "receives a
+# read-only token, so `id-token: write` is not granted". An alternation over
+# the two passes when only the mechanism survives, so the assertion NAMED for
+# the claim would not require the README to make it. That is cover.
+#
+# The mistake behind it is worth naming: a single-branch mutation staying GREEN
+# proves only that the OTHER branch matches something. It does not prove the
+# branches say the same thing. Two bound patterns and two checks assert both,
+# and each is read by the gate on its own.
+P_M11_FORK_LIMIT='Fork pull requests cannot pass'
+P_M11_FORK_WHY='read-only token'
+grep -qE "$P_M11_FORK_LIMIT" <<< "$README" \
   && check "and that fork PRs cannot pass the gate (platform limit)" 0 \
   || check "and that fork PRs cannot pass the gate (platform limit)" 1
+grep -qE "$P_M11_FORK_WHY" <<< "$README" \
+  && check "and WHY: the README says a fork receives a read-only token" 0 \
+  || check "and WHY: the README says a fork receives a read-only token" 1
 # The workflow's own comment must not claim the `environment:` line is the
 # approval mechanism — it said exactly that, and it is false: gating comes
 # from the environment's protection rules.

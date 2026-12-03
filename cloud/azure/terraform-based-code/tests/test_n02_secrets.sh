@@ -520,7 +520,22 @@ else
   fi
 fi
 # THE CI PATH, which is what O-1 actually blocks.
-has "$SECRETS_DOC" "OIDC" || has "$SECRETS_DOC" "federated" \
+# TWO WORDINGS OF ONE CLAIM, BOUND ONCE SO THE GATE CAN SEE IT (R-70). The old
+# `has A || has B && check 0 || check 1` is CORRECT with this suite's `check`
+# -- measured, it returns 0 on both branches -- but a leading disjunction left
+# the verdict unattributable, so neither string was classified and nothing
+# watched whether this document names the CI credential path at all.
+#
+# THE REASON IS DERIVED FROM THE DOCUMENT, not borrowed from the matching site
+# in tests/test_m11_ci.sh, where the round-1 review of R-70 showed the two
+# strings were a CLAIM and its MECHANISM and had to be split. Here they are not:
+# counted in the "## Secrets and state" slice this case reads, both land in the
+# SAME SENTENCE -- "In CI, OIDC / workload identity federation, so the pipeline
+# holds no long-lived secret at all: the provider accepts a short-lived
+# federated token". Either wording names the same credential path, so the
+# alternation asserts one claim rather than hiding a second one.
+P_N02_CI_CRED='OIDC|federated'
+grep -qE "$P_N02_CI_CRED" <<< "$SECRETS_DOC" \
   && check "and names the CI credential path (no long-lived secret)" 0 \
   || check "and names the CI credential path (no long-lived secret)" 1
 
