@@ -529,12 +529,23 @@ fi
 # THE REASON IS DERIVED FROM THE DOCUMENT, not borrowed from the matching site
 # in tests/test_m11_ci.sh, where the round-1 review of R-70 showed the two
 # strings were a CLAIM and its MECHANISM and had to be split. Here they are not:
-# counted in the "## Secrets and state" slice this case reads, both land in the
-# SAME SENTENCE -- "In CI, OIDC / workload identity federation, so the pipeline
-# holds no long-lived secret at all: the provider accepts a short-lived
-# federated token". Either wording names the same credential path, so the
-# alternation asserts one claim rather than hiding a second one.
-P_N02_CI_CRED='OIDC|federated'
+# in the "## Secrets and state" slice this case reads, both wordings belong to
+# the same sentence -- the one that says CI authenticates by workload identity
+# federation and so carries no long-lived secret.
+#
+# THE PATTERN ANCHORS ON THAT PROSE, NOT ON `OIDC` (R-71). It used to be
+# `OIDC` or else `federated`, and `OIDC` is ALSO the spelling of the env-var
+# names this same slice documents -- `ARM_USE_OIDC`, `ARM_OIDC_TOKEN` and
+# siblings in code spans, plus a fenced `grep` example listing them. MEASURED
+# by mutating the DOCUMENT rather than the pattern: deleting every PROSE
+# mention of the credential path, while leaving those env-var names exactly
+# where they are, left this assertion GREEN. It was satisfied by a variable
+# name, not by the README making the claim.
+#
+# BOTH ANCHORS ARE SINGLE-LINE PROSE, which is not a stylistic choice: the
+# claim sentence wraps, so "workload identity federation" spans a newline and
+# a line-based grep could never match it whole.
+P_N02_CI_CRED='workload identity|short-lived federated token'
 grep -qE "$P_N02_CI_CRED" <<< "$SECRETS_DOC" \
   && check "and names the CI credential path (no long-lived secret)" 0 \
   || check "and names the CI credential path (no long-lived secret)" 1

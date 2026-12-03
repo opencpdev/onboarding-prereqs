@@ -3124,11 +3124,22 @@ prefixed "$OUT" 'MIXEDNEEDLE' \\
     # Both were found by the round-1 review and they had to move TOGETHER. The
     # ignored `!` recorded an absence branch as POSITIVE -- cover, which keeps
     # a real instance off the report -- while the over-broad `-eq 0` recorded a
-    # plain presence assertion as NEGATIVE. At tests/test_n02_secrets.sh:858
-    # the two cancelled and produced the right answer for two wrong reasons, so
-    # fixing either alone would have BROKEN that site. That is R-30's "decide
-    # which of the three causes before writing anything into the record",
-    # arriving as two defects at once.
+    # plain presence assertion as NEGATIVE. In tests/test_n02_secrets.sh, at the
+    # output-masking branch spelt `[ "$N02_RC" -eq 0 ] && ! has ...`, the two
+    # cancelled and produced the right answer for two wrong reasons, so fixing
+    # either alone would have BROKEN that site. That is R-30's "decide which of
+    # the three causes before writing anything into the record", arriving as
+    # two defects at once.
+    #
+    # THE LINE NUMBER IS GONE, NOT UPDATED (R-71). This cited that suite by
+    # line, and the citation was ALREADY WRONG before it was touched -- the
+    # line it named held an unrelated `bash scripts/output.sh`. What exposed it
+    # was an unrelated two-line deletion elsewhere in that file shifting the
+    # number onto a BLANK line, which is the only thing check_refs can see: it
+    # verifies a cited line is not blank, never that it is the right line. A
+    # citation that drifts silently until it happens to land on whitespace is
+    # worth less than naming the construct, which is what this now does -- the
+    # same reason R-67 deleted the line numbers from its own tracker cell.
 
     ("a leading `!` inverts the branch: `! has ... && check 0` is an ABSENCE", """
 has() { [[ $1 == *"$2"* ]]; }
