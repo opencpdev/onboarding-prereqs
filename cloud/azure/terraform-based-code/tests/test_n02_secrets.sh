@@ -547,8 +547,124 @@ fi
 # a line-based grep could never match it whole.
 P_N02_CI_CRED='workload identity|short-lived federated token'
 grep -qE "$P_N02_CI_CRED" <<< "$SECRETS_DOC" \
-  && check "and names the CI credential path (no long-lived secret)" 0 \
-  || check "and names the CI credential path (no long-lived secret)" 1
+  && check "and names the credential path" 0 \
+  || check "and names the credential path" 1
+# PER-BRANCH WITNESS, WITH THE ALTERNATION SPLIT OUT OF THE BOUND PATTERN AT
+# RUN TIME (R-72). A PRESENCE assertion normally reddens on a typo, which is
+# why most of them need no witness. An ALTERNATION does not: misspell either
+# wording and the other branch carries the match, leaving a dead branch that
+# nothing watches. MEASURED on the shipped bytes -- misspelling either
+# alternative left every assertion in this suite green.
+# THE SAMPLES' PADDING IS INDEPENDENT -- that is the property doing the work,
+# and the earlier wording ("independent spellings") overstated it. Each sample
+# must embed its alternative VERBATIM or the witness could not match, so the
+# anchor is necessarily the README's own wording; what is hand-written, and
+# shared with neither the README nor `$P_N02_CI_CRED`, is the text around it.
+# They are not DERIVED from the pattern, which is the trap `_KV_TYPE` fell
+# into further up this file: a fixture built out of the thing under test
+# co-mutates with it and proves nothing.
+# Requiring a 1:1 map in BOTH directions makes each side the other's control:
+# misspell an alternative and it witnesses nothing, drop one and its sample
+# goes unmatched, widen the pattern and the new alternative arrives without a
+# sample. Neither count is written down; both are derived on every run.
+# THE RESIDUE IT DOES NOT COVER is DEGENERATION: shortening an alternative to
+# a fragment of itself keeps the 1:1 map, passes the literal guard and stays
+# live against the section, while matching far more than it should. That is
+# hand co-mutation of pattern and sample together, which no witness built from
+# the pattern can catch; it is named here rather than left to be discovered.
+SAMPLE_N02_CI_CRED_WIF='the pipeline signs in by workload identity federation'
+SAMPLE_N02_CI_CRED_TOKEN='the provider is handed a short-lived federated token per job'
+_cc_samples=( "$SAMPLE_N02_CI_CRED_WIF" "$SAMPLE_N02_CI_CRED_TOKEN" )
+# THE APPENDED BAR IS LOAD-BEARING. `read` DROPS a trailing empty field, so
+# splitting `a|b|` yields two alternatives and a stray trailing bar is
+# invisible to everything below -- while `grep -E` reads it as an EMPTY
+# alternative that matches ANY document, making the assertion vacuous.
+# Appending one bar makes the field `read` drops the one we added, so a stray
+# bar in the pattern survives as a genuine empty alternative and the guard
+# below reddens on it.
+# WHAT THIS SUITE ACTUALLY RUNS IS GNU grep. An earlier version of this
+# comment said a trailing bar was a no-op here, measured against ugrep -- that
+# was WRONG and is corrected rather than deleted, because the mistake is the
+# instructive part: ugrep is what an interactive shell resolves, while a
+# script resolves /usr/bin/grep. A measurement taken at a prompt is not a
+# measurement of what the suite does.
+# A NEWLINE IS THE OTHER HALF, and `read` cannot see past it: without `-d` it
+# stops at the first one, so every alternative after a newline -- and the bar
+# appended above -- vanishes from the witness while the live `grep -E` still
+# reads them. Guarded below rather than split around.
+IFS='|' read -r -a _cc_alts <<< "$P_N02_CI_CRED|"
+# `case` matches GLOBS, so the 1:1 map below only reads an alternative the way
+# `grep -E` does while that alternative is a non-empty plain literal. This
+# guard asserts exactly that and nothing more -- it does NOT license the
+# conclusion on its own, which is why the split above is fixed rather than
+# explained.
+_cc_meta=""
+case "$P_N02_CI_CRED" in *$'\n'*) _cc_meta="$_cc_meta [NEWLINE]" ;; esac
+for _a in "${_cc_alts[@]}"; do
+  if [ -z "$_a" ]; then _cc_meta="$_cc_meta [EMPTY]"
+  else case "$_a" in *[^A-Za-z0-9\ -]*) _cc_meta="$_cc_meta [$_a]" ;; esac
+  fi
+done
+_cc_d="WITNESS: P_N02_CI_CRED carries no newline and every alternative is non-empty and free of regex metacharacters"
+[ -z "$_cc_meta" ] \
+  && check "$_cc_d" 0 \
+  || { echo "   non-literal alternatives:$_cc_meta"; check "$_cc_d" 1; }
+_cc_unwitnessed=""; _cc_ambiguous=""
+for _a in "${_cc_alts[@]}"; do
+  _n=0
+  for _s in "${_cc_samples[@]}"; do
+    case "$_s" in *"$_a"*) _n=$((_n + 1)) ;; esac
+  done
+  [ "$_n" -eq 1 ] || _cc_unwitnessed="$_cc_unwitnessed [$_a]=$_n"
+done
+for _s in "${_cc_samples[@]}"; do
+  _n=0
+  for _a in "${_cc_alts[@]}"; do
+    case "$_s" in *"$_a"*) _n=$((_n + 1)) ;; esac
+  done
+  [ "$_n" -eq 1 ] || _cc_ambiguous="$_cc_ambiguous [$_s]=$_n"
+done
+_cc_w="WITNESS: each P_N02_CI_CRED alternative still matches exactly one hand-written sample, and each sample exactly one alternative"
+[ -z "$_cc_unwitnessed$_cc_ambiguous" ] \
+  && check "$_cc_w" 0 \
+  || { echo "   unwitnessed:$_cc_unwitnessed ambiguous:$_cc_ambiguous"; \
+       check "$_cc_w" 1; }
+# AND EVERY ALTERNATIVE MUST BE LIVE AGAINST THE DOCUMENT. The witness above
+# proves an alternative still matches a SAMPLE; it cannot prove it still
+# matches the README. Each sample pads its alternative, so growing an
+# alternative into that padding stays witnessed while going dead against the
+# document -- which is the dead branch this case exists to stop, one level
+# out. Raised by the round-1 review of R-72 and reproduced before fixing.
+# THE DECISION THIS ENCODES, AND WHAT IT SUPERSEDES: the pattern may carry
+# either wording, and every wording it carries must be one the section
+# actually uses. That is stricter than the disjunction the live assertion
+# runs -- deliberately, because an alternative no document matches is not a
+# fallback, it is unreachable code. The consequence is that BOTH wordings are
+# now required of the README, so the alternation no longer buys the document
+# any freedom: R-71's row recorded that removing either wording alone left the
+# claim carried, and that is no longer true of these bytes. That row is
+# corrected to say so rather than left standing.
+_cc_dead=""
+for _a in "${_cc_alts[@]}"; do
+  has "$SECRETS_DOC" "$_a" || _cc_dead="$_cc_dead [$_a]"
+done
+_cc_l="WITNESS: every P_N02_CI_CRED alternative is live against the README section, so no branch is unreachable"
+[ -z "$_cc_dead" ] \
+  && check "$_cc_l" 0 \
+  || { echo "   alternatives matching nothing in the section:$_cc_dead"; \
+       check "$_cc_l" 1; }
+# THE DESCRIPTION'S OTHER CLAIM, NOW ITS OWN ASSERTION (R-72). The message
+# above used to read "(no long-lived secret)", which the pattern never
+# required: the phrase sits on the line BETWEEN the two wordings the pattern
+# matches, so deleting it left this check green while its own description
+# went on claiming it. MEASURED. The same overclaiming-description shape
+# tests/test_m11_ci.sh carries, and the same remedy -- the claim gets its own
+# pattern rather than a quieter sentence. Single-line prose, for the reason
+# given above: the credential sentence wraps.
+P_N02_NO_LONGLIVED='holds no long-lived secret'
+grep -qE "$P_N02_NO_LONGLIVED" <<< "$SECRETS_DOC" \
+  && check "and says no long-lived secret is held" 0 \
+  || check "and says no long-lived secret is held" 1
 
 # =============================================================================
 # CASE 4 — THE DECISION IS ENFORCED, NOT JUST STATED.
@@ -937,9 +1053,24 @@ has "$N02_OUT" "UNMASKED" \
   && check "and the raw default still warns that the JSON is unmasked" 0 \
   || check "and the raw default still warns that the JSON is unmasked" 1
 
-has "$SECRETS_DOC" "OUTPUT_JSON" \
-  && check "and the README documents the control where the decision lives" 0 \
-  || check "and the README documents the control where the decision lives" 1
+# THE CONTROL, NOT THE BARE NAME (R-72). `OUTPUT_JSON` on its own was
+# satisfied by the closing "tests/test_n02_secrets.sh enforces all of the
+# above" paragraph, which names the variable while documenting nothing about
+# it: MEASURED, deleting the ENTIRE control subsection -- prose, fenced
+# example and the M-11 directive together -- left every assertion in this
+# suite green. Requiring the masked SETTING is the same correction the
+# Taskfile assertion below already carries, applied to the copy that never
+# got it.
+# THE FENCE QUESTION, DECIDED FROM THE DOCUMENT: a fenced example DOES count
+# as the README documenting this control. That block names the variable, both
+# values, which one is the default and what each does, in copy-pasteable
+# form -- a reader who sees only the fence can operate the control. So this
+# assertion deliberately does
+# NOT demand prose: deleting the surrounding sentences while keeping the fence
+# leaves it green, and that is a recorded decision, not an oversight.
+has "$SECRETS_DOC" "OUTPUT_JSON=masked" \
+  && check "and the README documents OUTPUT_JSON=masked where the decision lives" 0 \
+  || check "and the README documents OUTPUT_JSON=masked where the decision lives" 1
 # THE SURFACE THE OPERATOR ACTUALLY READS. `task --list` shows the Taskfile's
 # own desc, which asserted flatly that the JSON section is never masked and
 # did not mention the control at all — the same stale-doc class N-02 fixed in
